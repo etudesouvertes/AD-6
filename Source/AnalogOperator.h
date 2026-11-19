@@ -1,0 +1,80 @@
+#pragma once
+
+#include <juce_core/juce_core.h>
+#include <cmath>
+
+// アナログVCO風のオペレーター。
+// - 位相は負方向にも進める（スルーゼロFM対応）
+// - 波形: サイン波 ⇔ 三角波（アナログVCOのサイン波は三角波を整形して作るため、その中間も出せる）
+// - ドリフト: ローパスをかけたノイズによるゆっくりしたピッチの揺らぎ＋ノートごとの固定ずれ
+// - ドライブ: tanh による飽和
+class AnalogOperator
+{
+public:
+    void prepare (double sampleRate, juce::int64 seed)
+    {
+        rng.setSeed (seed);
+        // ドリフトは kDriftInterval サンプルごとに更新（揺れの速さ 約0.7Hz）
+        const double updateRate = sampleRate / kDriftInterval;
+        driftCoef = std::exp (-juce::MathConstants<double>::twoPi * 0.7 / updateRate);
+        driftNorm = std::sqrt ((1.0 + driftCoef) / (1.0 - driftCoef)) * std::sqrt (3.0);
+        driftState = 0.0;
+        driftCounter = 0;
+        driftRatio = 1.0;
+    }
+
+    // 発音時に呼ぶ。driftAmount > 0 なら初期位相をランダムにする（フリーランのVCO風）
+    void noteOn (float driftAmount)
+    {
+        phase = driftAmount > 0.0f ? rng.nextDouble() : 0.0;
+        staticCents = (rng.nextDouble() * 2.0 - 1.0) * kStaticCents * driftAmount;
+        driftCounter = 0;
+    }
+
+    // 周波数に掛ける揺らぎの倍率。1サンプルに1回呼ぶ
+    double nextDriftRatio (float driftAmount)
+    {
+        if (driftCounter-- <= 0)
+        {
+            driftCounter = kDriftInterval - 1;
+            const double white = rng.nextDouble() * 2.0 - 1.0;
+            driftState = driftCoef * driftState + (1.0 - driftCoef) * white;
+            const double cents = staticCents + driftState * driftNorm * kDriftCents * driftAmount;
+            driftRatio = std::exp2 (cents / 1200.0);
+        }
+        return driftRatio;
+    }
+
+    // inc: 1サンプルあたりの位相増分（周波数 / サンプルレート）。負の値も可
+    float tick (double inc, float shape, float drive)
+    {
+        const double p = phase;
+        phase += inc;
+        phase -= std::floor (phase);
+
+        const float s = (float) std::sin (juce::MathConstants<double>::twoPi * p);
+        double tp = p + 0.75;
+        tp -= std::floor (tp);
+        const float t = (float) (4.0 * std::abs (tp - 0.5) - 1.0);
+
+        float out = s + (t - s) * shape;
+
+        if (drive > 0.0f)
+        {
+            const float g = 1.0f + drive * 5.0f;
+            out = std::tanh (g * out) / std::tanh (g);
+        }
+        return out;
+    }
+
+private:
+    static constexpr int    kDriftInterval = 32;
+    static constexpr double kDriftCents    = 6.0; // 揺らぎの幅（セント, 1σ程度）
+    static constexpr double kStaticCents   = 4.0; // ノートごとの固定ずれの最大幅
+
+    double phase = 0.0;
+    double driftCoef = 0.0, driftNorm = 1.0, driftState = 0.0, driftRatio = 1.0;
+    double staticCents = 0.0;
+    int driftCounter = 0;
+    juce::Random rng;
+};
