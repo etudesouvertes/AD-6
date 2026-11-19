@@ -4,6 +4,8 @@ namespace
 {
 // 指数FM: 変調指数(rad) 1あたりのオクターブ数
 constexpr double kExpOctavesPerIndex = 0.25;
+// 差し替え・強制停止時のフェードアウト時間
+constexpr double kFadeSeconds = 0.005;
 } // namespace
 
 void FMVoice::setCurrentPlaybackSampleRate (double sr)
@@ -14,83 +16,113 @@ void FMVoice::setCurrentPlaybackSampleRate (double sr)
 
     for (size_t i = 0; i < 6; ++i)
     {
-        ops[i].prepare (sr, seedBase * 8 + (int) i);
-        envs[i].setSampleRate (sr);
+        state.ops[i].prepare (sr, seedBase * 8 + (int) i);
+        state.envs[i].setSampleRate (sr);
     }
-    pitchEnv.setSampleRate (sr);
+    state.pitchEnv.setSampleRate (sr);
+    fadeLength = juce::jmax (1, (int) (kFadeSeconds * sr));
+    fadeRemaining = 0;
 }
 
 // 出力レベル＋レベルスケーリング＋ベロシティ（DX7と同じ計算）
-int FMVoice::outLevelFor (size_t op) const
+int FMVoice::outLevelFor (const VoiceState& s, size_t op) const
 {
-    const int lv = std::min (127, DX7::scaleOutLevel (params.ops[op].level) + levelScaling[op]);
-    return std::max (0, (lv << 5) + velOffset[op]);
+    const int lv = std::min (127, DX7::scaleOutLevel (params.ops[op].level) + s.levelScaling[op]);
+    return std::max (0, (lv << 5) + s.velOffset[op]);
 }
 
-void FMVoice::updateEnvelopes()
+void FMVoice::updateEnvelopes (VoiceState& s) const
 {
     for (size_t i = 0; i < 6; ++i)
     {
         const auto& o = params.ops[i];
-        envs[i].setParameters (o.rates, o.levels, outLevelFor (i), rateScaling[i]);
+        s.envs[i].setParameters (o.rates, o.levels, outLevelFor (s, i), s.rateScaling[i]);
     }
+}
+
+// 今鳴っている音をフェードアウト用にコピーする
+void FMVoice::startFadeOut()
+{
+    if (! isVoiceActive())
+        return;
+    fading = state;
+    fadeRemaining = fadeLength;
 }
 
 void FMVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, int pitchWheel)
 {
-    playedNote = juce::jlimit (0, 127, midiNote + params.transpose);
-    midiVelocity = juce::jlimit (0, 127, juce::roundToInt (vel * 127.0f));
-    setBend (pitchWheel);
-    fbHist[0] = fbHist[1] = 0.0f;
-    lfoDelayState = 0.0;
+    auto& s = state;
+    s.playedNote = juce::jlimit (0, 127, midiNote + params.transpose);
+    const int midiVelocity = juce::jlimit (0, 127, juce::roundToInt (vel * 127.0f));
+    s.bendRatio = bendFromWheel (pitchWheel);
+    s.fbHist[0] = s.fbHist[1] = 0.0f;
+    s.lfoDelayState = 0.0;
     feed.lfo.keyDown();
-    pitchEnv.setParameters (params.pegRates, params.pegLevels);
-    pitchEnv.noteOn();
+    s.pitchEnv.setParameters (params.pegRates, params.pegLevels);
+    s.pitchEnv.noteOn();
 
     for (size_t i = 0; i < 6; ++i)
     {
         const auto& o = params.ops[i];
-        levelScaling[i] = DX7::scaleLevel (playedNote, o.breakPoint, o.leftDepth, o.rightDepth, o.leftCurve, o.rightCurve);
-        velOffset[i]    = DX7::scaleVelocity (midiVelocity, o.velSens);
-        rateScaling[i]  = DX7::scaleRate (playedNote, o.rateScale);
-        ops[i].noteOn (params.drift, params.keySync);
+        s.levelScaling[i] = DX7::scaleLevel (s.playedNote, o.breakPoint, o.leftDepth, o.rightDepth, o.leftCurve, o.rightCurve);
+        s.velOffset[i]    = DX7::scaleVelocity (midiVelocity, o.velSens);
+        s.rateScaling[i]  = DX7::scaleRate (s.playedNote, o.rateScale);
+        s.ops[i].noteOn (params.drift, params.keySync);
     }
-    updateEnvelopes();
-    for (auto& e : envs)
+    updateEnvelopes (s);
+    for (auto& e : s.envs)
         e.noteOn();
 }
 
 void FMVoice::stopNote (float, bool allowTailOff)
 {
-    for (auto& e : envs)
-        e.noteOff();
-    pitchEnv.noteOff();
-
     if (! allowTailOff)
     {
-        for (auto& e : envs)
+        // 即停止（音の差し替え・All Notes Off など）: ブツッと切らずに短くフェードアウト
+        startFadeOut();
+        for (auto& e : state.envs)
+            e.reset();
+        clearCurrentNote();
+        return;
+    }
+
+    for (auto& e : state.envs)
+        e.noteOff();
+    state.pitchEnv.noteOff();
+}
+
+void FMVoice::pitchWheelMoved (int value)
+{
+    state.bendRatio = bendFromWheel (value);
+}
+
+void FMVoice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, int numSamples)
+{
+    if (fadeRemaining > 0)
+    {
+        const int n = juce::jmin (numSamples, fadeRemaining);
+        const float step = 1.0f / (float) fadeLength;
+        render (fading, out, startSample, n, (float) fadeRemaining * step, -step);
+        fadeRemaining -= n;
+    }
+
+    if (isVoiceActive() && ! render (state, out, startSample, numSamples, 1.0f, 0.0f))
+    {
+        for (auto& e : state.envs)
             e.reset();
         clearCurrentNote();
     }
 }
 
-void FMVoice::pitchWheelMoved (int value)
+bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSample, int numSamples, float gain, float gainStep)
 {
-    setBend (value);
-}
-
-void FMVoice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, int numSamples)
-{
-    if (! isVoiceActive())
-        return;
-
-    updateEnvelopes();
-    pitchEnv.setParameters (params.pegRates, params.pegLevels);
+    updateEnvelopes (st);
+    st.pitchEnv.setParameters (params.pegRates, params.pegLevels);
 
     const auto& p = params;
     const auto& alg = AlgorithmTable::get()[(size_t) juce::jlimit (0, 31, p.algorithm)];
     const double invSr = 1.0 / getSampleRate();
-    const double noteHz = juce::MidiMessage::getMidiNoteInHertz (playedNote);
+    const double noteHz = juce::MidiMessage::getMidiNoteInHertz (st.playedNote);
 
     // ブロック中は固定の値
     std::array<double, 6> nominalHz {};
@@ -106,7 +138,7 @@ void FMVoice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, i
         else
         {
             const double ratio = (o.coarse == 0 ? 0.5 : (double) o.coarse) * (1.0 + o.fine / 100.0);
-            nominalHz[i] = noteHz * bendRatio * ratio * detune;
+            nominalHz[i] = noteHz * st.bendRatio * ratio * detune;
         }
         followsPitch[i] = ! o.fixed;
     }
@@ -132,10 +164,10 @@ void FMVoice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, i
 
         // LFOディレイ: 前半は揺れなし、後半で深さが0→最大
         double delayAmt = 1.0;
-        if (lfoDelayState < 1.0)
+        if (st.lfoDelayState < 1.0)
         {
-            lfoDelayState += lfoDelayState < 0.5 ? delayInc1 : delayInc2;
-            delayAmt = lfoDelayState < 0.5 ? 0.0 : std::min (1.0, (lfoDelayState - 0.5) * 2.0);
+            st.lfoDelayState += st.lfoDelayState < 0.5 ? delayInc1 : delayInc2;
+            delayAmt = st.lfoDelayState < 0.5 ? 0.0 : std::min (1.0, (st.lfoDelayState - 0.5) * 2.0);
         }
 
         // 音程: ピッチエンベロープ + LFO（PMDとホイールの大きい方）
@@ -143,7 +175,7 @@ void FMVoice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, i
         const double lfoPm1 = pmd * delayAmt * pitchSens * (lfo - 0.5);
         const double lfoPm2 = mwPitch * pitchSens * (lfo - 0.5);
         const double lfoOct = std::abs (lfoPm1) >= std::abs (lfoPm2) ? lfoPm1 : lfoPm2;
-        const double pitchRatio = std::exp2 (pitchEnv.next() + lfoOct);
+        const double pitchRatio = std::exp2 (st.pitchEnv.next() + lfoOct);
 
         // 音量の揺れ（0〜1）。オペレーターごとの感度を掛けて減衰量にする
         const double ampMod = std::max (amd * delayAmt, mwAmp) * lfo;
@@ -151,7 +183,7 @@ void FMVoice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, i
         for (int i = 5; i >= 0; --i)
         {
             const auto ui = (size_t) i;
-            const double hz = nominalHz[ui] * (followsPitch[ui] ? pitchRatio : 1.0) * ops[ui].nextDriftRatio (p.drift);
+            const double hz = nominalHz[ui] * (followsPitch[ui] ? pitchRatio : 1.0) * st.ops[ui].nextDriftRatio (p.drift);
 
             // このオペレーターに入る変調の合計
             double devHz = 0.0, devIdx = 0.0;
@@ -165,7 +197,7 @@ void FMVoice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, i
             }
             if (i == alg.fbDst && fbAmount > 0.0)
             {
-                const double y = 0.5 * (fbHist[0] + fbHist[1]) * fbAmount;
+                const double y = 0.5 * (st.fbHist[0] + st.fbHist[1]) * fbAmount;
                 devHz += y * hz;
                 devIdx += y;
             }
@@ -179,10 +211,10 @@ void FMVoice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, i
             }
 
             const auto& o = p.ops[ui];
-            float amp = envs[ui].next();
+            float amp = st.envs[ui].next();
             if (ampSens[ui] > 0.0 && ampMod > 0.0)
                 amp *= (float) std::exp2 (-ampMod * ampSens[ui]);
-            const float y = ops[ui].tick (instHz * invSr, o.shape, o.drive) * amp;
+            const float y = st.ops[ui].tick (instHz * invSr, o.shape, o.drive) * amp;
 
             // 変調指数 = 振幅 × 4π。モジュレーター周波数に比例した偏移にすることで位相変調(DX7)と同じ効き方になる
             modIdx[ui] = y * DX7::kMaxModIndex;
@@ -190,29 +222,72 @@ void FMVoice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, i
 
             if (i == alg.fbSrc)
             {
-                fbHist[1] = fbHist[0];
-                fbHist[0] = y;
+                st.fbHist[1] = st.fbHist[0];
+                st.fbHist[0] = y;
             }
             if ((alg.carrierMask >> ui) & 1u)
                 mix += y;
         }
 
-        const float s = mix * outGain;
+        const float s = mix * outGain * gain;
+        gain += gainStep;
         for (int ch = 0; ch < out.getNumChannels(); ++ch)
             out.addSample (ch, startSample + n, s);
 
         // キャリアのエンベロープがすべて終わったら発音終了
         bool anyCarrierActive = false;
         for (size_t i = 0; i < 6; ++i)
-            if (((alg.carrierMask >> i) & 1u) && envs[i].isActive())
+            if (((alg.carrierMask >> i) & 1u) && st.envs[i].isActive())
                 anyCarrierActive = true;
 
         if (! anyCarrierActive)
-        {
-            for (auto& e : envs)
-                e.reset();
-            clearCurrentNote();
-            break;
-        }
+            return false;
     }
+    return true;
+}
+
+//==============================================================================
+void FMSynth::renderVoices (juce::AudioBuffer<float>& buffer, int startSample, int numSamples)
+{
+    if ((int) feed.lfoValues.size() < numSamples)
+        feed.lfoValues.resize ((size_t) numSamples); // 通常は起きない（prepareModulationで確保済み）
+
+    feed.lfo.setParameters (params.lfoSpeed, params.lfoWave, params.lfoSync);
+    for (int i = 0; i < numSamples; ++i)
+        feed.lfoValues[(size_t) i] = feed.lfo.next();
+
+    // 同時発音数を減らしたとき、範囲外で鳴っている音を止める（フェードアウト付き）
+    for (int i = activeVoiceCount(); i < getNumVoices(); ++i)
+        if (auto* v = getVoice (i); v != nullptr && v->isVoiceActive())
+            v->stopNote (0.0f, false);
+
+    juce::Synthesiser::renderVoices (buffer, startSample, numSamples);
+}
+
+juce::SynthesiserVoice* FMSynth::findFreeVoice (juce::SynthesiserSound* sound, int midiChannel, int midiNoteNumber,
+                                                bool stealIfNoneAvailable) const
+{
+    const juce::ScopedLock sl (lock);
+    for (int i = 0; i < activeVoiceCount(); ++i)
+        if (auto* v = getVoice (i); ! v->isVoiceActive() && v->canPlaySound (sound))
+            return v;
+
+    return stealIfNoneAvailable ? findVoiceToSteal (sound, midiChannel, midiNoteNumber) : nullptr;
+}
+
+// 奪う音の優先順位: 離鍵済み（余韻）の古い音 → 押されている古い音
+juce::SynthesiserVoice* FMSynth::findVoiceToSteal (juce::SynthesiserSound* sound, int, int) const
+{
+    juce::SynthesiserVoice* oldestReleased = nullptr;
+    juce::SynthesiserVoice* oldestHeld = nullptr;
+    for (int i = 0; i < activeVoiceCount(); ++i)
+    {
+        auto* v = getVoice (i);
+        if (! v->canPlaySound (sound))
+            continue;
+        auto& slot = v->isPlayingButReleased() ? oldestReleased : oldestHeld;
+        if (slot == nullptr || v->wasStartedBefore (*slot))
+            slot = v;
+    }
+    return oldestReleased != nullptr ? oldestReleased : oldestHeld;
 }

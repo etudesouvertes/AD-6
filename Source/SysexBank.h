@@ -127,7 +127,7 @@ inline ParseResult parse (const juce::MemoryBlock& data)
         return r;
     }
 
-    r.error = "DX7の音色データ（32音色バンクまたは1音色）が見つかりません";
+    r.error = juce::String::fromUTF8 ("DX7の音色データ（32音色バンクまたは1音色）が見つかりません");
     return r;
 }
 } // namespace DX7Sysex

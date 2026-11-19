@@ -29,6 +29,7 @@ struct VoiceParams
     float drift = 0.3f;
     int transpose = 0;           // 半音
     bool keySync = true;         // 発音ごとにオシレーターの位相を0に戻す
+    int numVoices = 16;          // 同時発音数（1〜kMaxVoices）
 
     // LFO
     int lfoSpeed = 35, lfoDelay = 0, lfoPmd = 0, lfoAmd = 0, lfoWave = 0, pms = 3;
@@ -41,11 +42,27 @@ struct VoiceParams
     int mwPitch = 50, mwAmp = 0;
 };
 
+constexpr int kMaxVoices = 32;
+
 class FMSound final : public juce::SynthesiserSound
 {
 public:
     bool appliesToNote (int) override { return true; }
     bool appliesToChannel (int) override { return true; }
+};
+
+// 1音分の音作りの状態（オシレーター・エンベロープなど）。
+// 音を差し替えるときはこれをコピーし、古い音を短くフェードアウトさせる。
+struct VoiceState
+{
+    std::array<AnalogOperator, 6> ops;
+    std::array<DX7Envelope, 6> envs;
+    DX7PitchEnvelope pitchEnv;
+    std::array<int, 6> levelScaling {}, velOffset {}, rateScaling {};
+    float fbHist[2] {};
+    int playedNote = 60;   // トランスポーズ後のノート番号
+    double bendRatio = 1.0;
+    double lfoDelayState = 0.0;  // LFOディレイの進み（0〜1、発音ごとにリセット）
 };
 
 // 6オペレーターのFMボイス
@@ -63,26 +80,27 @@ public:
     void setCurrentPlaybackSampleRate (double sr) override;
 
 private:
-    void setBend (int wheel) { bendRatio = std::exp2 ((wheel - 8192) / 8192.0 * 2.0 / 12.0); }
-    int outLevelFor (size_t op) const;
-    void updateEnvelopes();
+    static double bendFromWheel (int wheel) { return std::exp2 ((wheel - 8192) / 8192.0 * 2.0 / 12.0); }
+    int outLevelFor (const VoiceState& s, size_t op) const;
+    void updateEnvelopes (VoiceState& s) const;
+    void startFadeOut();
+
+    // s を鳴らして out に加える。gain は開始時の音量、gainStep は1サンプルごとの変化。
+    // 鳴り終わったら false を返す
+    bool render (VoiceState& s, juce::AudioBuffer<float>& out, int startSample, int numSamples, float gain, float gainStep);
 
     const VoiceParams& params;
     ModFeed& feed;
     const int seedBase;
 
-    std::array<AnalogOperator, 6> ops;
-    std::array<DX7Envelope, 6> envs;
-    DX7PitchEnvelope pitchEnv;
-    std::array<int, 6> levelScaling {}, velOffset {}, rateScaling {};
-    float fbHist[2] {};
-    int playedNote = 60;   // トランスポーズ後のノート番号
-    int midiVelocity = 100;
-    double bendRatio = 1.0;
-    double lfoDelayState = 0.0;  // LFOディレイの進み（0〜1、発音ごとにリセット）
+    VoiceState state;
+
+    // 差し替え・強制停止された音のフェードアウト
+    VoiceState fading;
+    int fadeRemaining = 0, fadeLength = 1;
 };
 
-// LFOとモジュレーションホイールを全ボイスへ配るシンセ本体
+// LFOとモジュレーションホイールを全ボイスへ配り、同時発音数を制限するシンセ本体
 class FMSynth final : public juce::Synthesiser
 {
 public:
@@ -104,19 +122,16 @@ public:
     }
 
 protected:
-    void renderVoices (juce::AudioBuffer<float>& buffer, int startSample, int numSamples) override
-    {
-        if ((int) feed.lfoValues.size() < numSamples)
-            feed.lfoValues.resize ((size_t) numSamples); // 通常は起きない（prepareModulationで確保済み）
+    void renderVoices (juce::AudioBuffer<float>& buffer, int startSample, int numSamples) override;
 
-        feed.lfo.setParameters (params.lfoSpeed, params.lfoWave, params.lfoSync);
-        for (int i = 0; i < numSamples; ++i)
-            feed.lfoValues[(size_t) i] = feed.lfo.next();
-
-        juce::Synthesiser::renderVoices (buffer, startSample, numSamples);
-    }
+    // 先頭の numVoices 個のボイスだけを使う
+    juce::SynthesiserVoice* findFreeVoice (juce::SynthesiserSound*, int midiChannel, int midiNoteNumber,
+                                           bool stealIfNoneAvailable) const override;
+    juce::SynthesiserVoice* findVoiceToSteal (juce::SynthesiserSound*, int midiChannel, int midiNoteNumber) const override;
 
 private:
+    int activeVoiceCount() const { return juce::jlimit (1, juce::jmin (kMaxVoices, getNumVoices()), params.numVoices); }
+
     const VoiceParams& params;
     ModFeed feed;
 };

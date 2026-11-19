@@ -45,6 +45,9 @@ public:
     bool loadSyx (const juce::MemoryBlock& data, const juce::String& name, juce::String& message);
     void applyBankVoice (int index);
     void initVoice();  // 全パラメーターを初期値へ（サイン波1つ）
+
+    // PCキーボードの Z キーに割り当てるオクターブ（MIDIノート = 12 × この値）。画面の設定、状態に保存する
+    std::atomic<int> pcKeyOctave { 5 }; // 5 → Z = C3 (ノート60)
     juce::StringArray getBankVoiceNames() const;
     juce::String getBankName() const { return bankName; }
     int getBankVoiceIndex() const { return bankVoiceIndex; }
@@ -74,6 +77,7 @@ private:
     std::array<std::atomic<float>*, 4> pegRateRaw {}, pegLevelRaw {};
     std::atomic<float>* transposeRaw {};
     std::atomic<float>* keySyncRaw {};
+    std::atomic<float>* voicesRaw {};
 
     std::vector<DX7Sysex::Voice> bankVoices;
     juce::MemoryBlock bankData;

@@ -31,8 +31,9 @@ AnalogFMProcessor::AnalogFMProcessor()
     }
     transposeRaw     = apvts.getRawParameterValue ("transpose");
     keySyncRaw       = apvts.getRawParameterValue ("keySync");
+    voicesRaw        = apvts.getRawParameterValue ("voices");
 
-    for (int i = 0; i < 16; ++i)
+    for (int i = 0; i < kMaxVoices; ++i)
         synth.addVoice (new FMVoice (voiceParams, synth.getFeed(), i));
     synth.addSound (new FMSound());
 }
@@ -61,6 +62,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AnalogFMProcessor::createLay
     global->addChild (makeFloat ("drift", "Drift", { 0.0f, 1.0f, 0.001f }, 0.3f));
     global->addChild (makeInt ("transpose", "Transpose", -24, 24, 0));
     global->addChild (std::make_unique<AudioParameterBool> (ParameterID { "keySync", 1 }, "Osc Key Sync", true));
+    global->addChild (makeInt ("voices", "Voices", 1, kMaxVoices, 16));
     global->addChild (makeInt ("mwPitch", "Mod Wheel Pitch", 0, 99, 50));
     global->addChild (makeInt ("mwAmp", "Mod Wheel Amp", 0, 99, 0));
     layout.add (std::move (global));
@@ -174,6 +176,7 @@ void AnalogFMProcessor::updateVoiceParams()
     }
     voiceParams.transpose     = (int) std::lround (transposeRaw->load());
     voiceParams.keySync       = keySyncRaw->load() > 0.5f;
+    voiceParams.numVoices     = (int) std::lround (voicesRaw->load());
 }
 
 //==============================================================================
@@ -187,7 +190,7 @@ void AnalogFMProcessor::resetToDefaults()
 {
     for (auto* p : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
-            if (rp->getParameterID() != "masterGain")
+            if (rp->getParameterID() != "masterGain" && rp->getParameterID() != "voices") // 演奏環境の設定は残す
                 rp->setValueNotifyingHost (rp->getDefaultValue());
 }
 
@@ -214,9 +217,9 @@ bool AnalogFMProcessor::loadSyx (const juce::MemoryBlock& data, const juce::Stri
     bankVoiceIndex = -1;
     ++bankVersion;
 
-    message = juce::String ((int) bankVoices.size()) + " 音色を読み込みました";
+    message = juce::String ((int) bankVoices.size()) + juce::String::fromUTF8 (" 音色を読み込みました");
     if (! result.checksumOk)
-        message << "（チェックサム不一致: データが壊れている可能性があります）";
+        message << juce::String::fromUTF8 ("（チェックサム不一致: データが壊れている可能性があります）");
     return true;
 }
 
@@ -366,6 +369,7 @@ juce::AudioProcessorEditor* AnalogFMProcessor::createEditor()
 void AnalogFMProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
+    state.setProperty ("pcKeyOctave", pcKeyOctave.load(), nullptr);
     if (! bankVoices.empty())
     {
         // 読み込んだバンクも保存（再読み込み時に音色一覧を復元するため）
@@ -383,6 +387,7 @@ void AnalogFMProcessor::setStateInformation (const void* data, int sizeInBytes)
         if (xml->hasTagName (apvts.state.getType()))
         {
             auto state = juce::ValueTree::fromXml (*xml);
+            pcKeyOctave = juce::jlimit (0, 9, (int) state.getProperty ("pcKeyOctave", 5));
 
             if (state.hasProperty ("syxData"))
             {
@@ -392,7 +397,7 @@ void AnalogFMProcessor::setStateInformation (const void* data, int sizeInBytes)
                     && loadSyx (mb, state.getProperty ("syxName").toString(), msg))
                     bankVoiceIndex = state.getProperty ("syxVoice", -1);
             }
-            for (auto key : { "program", "syxData", "syxName", "syxVoice" })
+            for (auto key : { "program", "pcKeyOctave", "syxData", "syxName", "syxVoice" })
                 state.removeProperty (key, nullptr);
 
             apvts.replaceState (state);

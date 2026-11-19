@@ -2,6 +2,8 @@
 // 使い方:
 //   AnalogFMRender.exe <出力フォルダ> [アルゴリズム番号...]   … 初期音色＋画面のスナップショット
 //   AnalogFMRender.exe --syx <file.syx> <出力フォルダ> [ノート,...] … .syx の全音色（＋画面3ページ）
+//   AnalogFMRender.exe --bench                                  … CPU負荷（同時発音数ごと）
+//   AnalogFMRender.exe --steal <出力フォルダ>                    … 音の差し替え時のクリック検査
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cmath>
@@ -104,6 +106,99 @@ void snapshot (juce::AudioProcessor& proc, const juce::File& outDir, const juce:
     std::cout << "PNG: " << png.getFullPathName() << "\n";
     proc.editorBeingDeleted (editor.get());
 }
+void setParamValue (AnalogFMProcessor& fm, const char* id, float value)
+{
+    auto* p = fm.apvts.getParameter (id);
+    p->setValueNotifyingHost (p->convertTo0to1 (value));
+}
+
+// CPU負荷: N音を押しっぱなしで10秒分処理し、実時間に対する割合を測る
+void benchmark (AnalogFMProcessor& fm)
+{
+    setParamValue (fm, "voices", 32.0f);
+    juce::AudioBuffer<float> buf (2, kBlock);
+    juce::MidiBuffer midi;
+    constexpr double seconds = 10.0;
+    const int blocks = (int) (seconds * kSr / kBlock);
+    double base = 0.0;
+
+    for (int n : { 0, 1, 4, 8, 16, 32 })
+    {
+        midi.clear();
+        for (int i = 0; i < n; ++i)
+            midi.addEvent (juce::MidiMessage::noteOn (1, 36 + i * 2, (juce::uint8) 100), 0);
+        buf.clear();
+        fm.processBlock (buf, midi); // 発音開始
+
+        midi.clear();
+        const auto t0 = juce::Time::getHighResolutionTicks();
+        for (int b = 0; b < blocks; ++b)
+        {
+            buf.clear();
+            fm.processBlock (buf, midi);
+        }
+        const double sec = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0);
+        const double pct = sec / seconds * 100.0;
+        if (n == 0)
+            base = pct;
+        std::cout << juce::String (n).paddedLeft (' ', 3) << " voices: " << juce::String (pct, 2).paddedLeft (' ', 6) << " % of one core";
+        if (n > 0)
+            std::cout << "   (1音あたり " << juce::String ((pct - base) / n, 3) << " %)";
+        std::cout << "\n";
+
+        midi.clear();
+        midi.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+        for (int b = 0; b < (int) (2.0 * kSr / kBlock); ++b)
+        {
+            buf.clear();
+            fm.processBlock (buf, midi);
+            midi.clear();
+        }
+    }
+}
+
+// 音の差し替え: 同時発音数4で8音を0.25秒ずつずらして押し、差し替えの瞬間の段差を調べる
+bool stealTest (AnalogFMProcessor& fm, const juce::File& outDir)
+{
+    setParamValue (fm, "voices", 4.0f);
+    const int step = (int) (0.25 * kSr / kBlock);
+    const int total = step * 8 + (int) (1.0 * kSr / kBlock);
+    juce::AudioBuffer<float> all (2, total * kBlock), buf (2, kBlock);
+    juce::MidiBuffer midi;
+    std::vector<int> onsets;
+
+    for (int b = 0; b < total; ++b)
+    {
+        midi.clear();
+        if (b % step == 0 && b / step < 8)
+        {
+            const int offset = 100; // ブロック途中で発音
+            midi.addEvent (juce::MidiMessage::noteOn (1, 60 + (b / step) * 3, (juce::uint8) 100), offset);
+            onsets.push_back (b * kBlock + offset);
+        }
+        buf.clear();
+        fm.processBlock (buf, midi);
+        all.copyFrom (0, b * kBlock, buf, 0, 0, kBlock);
+        all.copyFrom (1, b * kBlock, buf, 1, 0, kBlock);
+    }
+
+    // 隣り合うサンプルの差の最大値: 発音直後(5ms)と、それ以外
+    const auto* x = all.getReadPointer (0);
+    const int win = (int) (0.005 * kSr) + 64; // オーバーサンプリングの遅延分を含める
+    float atOnset = 0.0f, elsewhere = 0.0f;
+    for (int i = 1; i < all.getNumSamples(); ++i)
+    {
+        const float d = std::abs (x[i] - x[i - 1]);
+        bool near = false;
+        for (int o : onsets)
+            near |= (i >= o && i < o + win);
+        (near ? atOnset : elsewhere) = std::max (near ? atOnset : elsewhere, d);
+    }
+    std::cout << "steal test: max step at note-on " << atOnset << ", elsewhere " << elsewhere << "\n";
+    writeWav (outDir.getChildFile ("steal_test.wav"), all);
+    setParamValue (fm, "voices", 16.0f);
+    return atOnset <= elsewhere; // フェード無しだと約1.35倍になる
+}
 } // namespace
 
 int main (int argc, char** argv)
@@ -115,6 +210,23 @@ int main (int argc, char** argv)
     proc->prepareToPlay (kSr, kBlock);
     auto& fm = dynamic_cast<AnalogFMProcessor&> (*proc);
     bool allOk = true;
+
+    // ---- CPU負荷 / 差し替えテスト ----
+    if (argc >= 2 && juce::String (argv[1]) == "--bench")
+    {
+        fm.initVoice();
+        benchmark (fm);
+        return 0;
+    }
+    if (argc >= 3 && juce::String (argv[1]) == "--steal")
+    {
+        const juce::File outDir { juce::String (argv[2]) };
+        outDir.createDirectory();
+        fm.initVoice();
+        const bool ok = stealTest (fm, outDir);
+        std::cout << (ok ? "OK" : "NG") << "\n";
+        return ok ? 0 : 1;
+    }
 
     // ---- .syx モード ----
     if (argc >= 4 && juce::String (argv[1]) == "--syx")

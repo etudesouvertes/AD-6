@@ -14,6 +14,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void setPage (int page);  // 0 = Main, 1 = Keyboard / Osc, 2 = LFO / Pitch EG
+    void setPcKeyOctave (int octave);
 
 private:
     void timerCallback() override;
@@ -49,6 +50,8 @@ private:
     int shownBankVersion = -1, shownBankVoice = -2;
 
     juce::MidiKeyboardComponent keyboard;
+    juce::Label pcKeyLabel;
+    juce::ComboBox pcKeyBox;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AnalogFMEditor)
 };

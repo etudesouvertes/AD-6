@@ -46,8 +46,8 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     // DX7 .syx
     loadButton.onClick = [this] { chooseSyxFile(); };
     addAndMakeVisible (loadButton);
-    bankBox.setTextWhenNothingSelected ("(.syx の音色)");
-    bankBox.setTextWhenNoChoicesAvailable ("(.syx 未読込)");
+    bankBox.setTextWhenNothingSelected (juce::String::fromUTF8 ("(.syx の音色)"));
+    bankBox.setTextWhenNoChoicesAvailable (juce::String::fromUTF8 ("(.syx 未読込)"));
     bankBox.onChange = [this]
     {
         if (const auto id = bankBox.getSelectedId(); id > 0)
@@ -73,7 +73,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     // 全体のノブ
     const std::pair<const char*, const char*> globals[] = {
         { "algorithm", "Algorithm" }, { "feedback", "Feedback" }, { "transpose", "Transpose" }, { "drift", "Drift" },
-        { "masterGain", "Master" },
+        { "voices", "Voices" }, { "masterGain", "Master" },
     };
     for (const auto& [id, title] : globals)
     {
@@ -120,6 +120,26 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     keyboard.setLowestVisibleKey (36);
     addAndMakeVisible (keyboard);
 
+    // PCキーボード: 下段 Z S X D C V G B H N J M , L . ; /  上段 Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P（1オクターブ上）
+    keyboard.clearKeyMappings();
+    const juce::String lowerRow = "zsxdcvgbhnjm,l.;/", upperRow = "q2w3er5t6y7ui9o0p";
+    for (int i = 0; i < lowerRow.length(); ++i)
+        keyboard.setKeyPressForNote (juce::KeyPress (lowerRow[i]), i);
+    for (int i = 0; i < upperRow.length(); ++i)
+        keyboard.setKeyPressForNote (juce::KeyPress (upperRow[i]), 12 + i);
+
+    pcKeyLabel.setText ("PC Key", juce::dontSendNotification);
+    pcKeyLabel.setColour (juce::Label::textColourId, UIColours::textDim);
+    pcKeyLabel.setFont (juce::FontOptions (11.0f));
+    pcKeyLabel.setJustificationType (juce::Justification::centred);
+    addAndMakeVisible (pcKeyLabel);
+    for (int oct = 2; oct <= 8; ++oct)
+        pcKeyBox.addItem ("Z = C" + juce::String (oct - 2), oct); // 中央のC(ノート60)をC3と表記
+    pcKeyBox.onChange = [this] { setPcKeyOctave (pcKeyBox.getSelectedId()); };
+    pcKeyBox.setWantsKeyboardFocus (false);
+    addAndMakeVisible (pcKeyBox);
+    setPcKeyOctave (processor.pcKeyOctave.load());
+
     setSize (kWidth, kTopH + kPageBarH + 6 * kRowH + kKeyboardH + kMargin * 4);
     setPage (0);
     timerCallback();
@@ -148,9 +168,17 @@ void AnalogFMEditor::setPage (int newPage)
     repaint();
 }
 
+void AnalogFMEditor::setPcKeyOctave (int octave)
+{
+    octave = juce::jlimit (2, 8, octave);
+    processor.pcKeyOctave = octave;
+    keyboard.setKeyPressBaseOctave (octave);
+    pcKeyBox.setSelectedId (octave, juce::dontSendNotification);
+}
+
 void AnalogFMEditor::chooseSyxFile()
 {
-    fileChooser = std::make_unique<juce::FileChooser> ("DX7 SysEx (.syx) を開く", juce::File(), "*.syx;*.SYX");
+    fileChooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("DX7 SysEx (.syx) を開く"), juce::File(), "*.syx;*.SYX");
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc)
     {
@@ -181,6 +209,13 @@ void AnalogFMEditor::refreshBankBox()
 // アルゴリズムやプリセットの変化を画面へ反映
 void AnalogFMEditor::timerCallback()
 {
+    // PCキーボードで弾けるよう、鍵盤にキー入力を向けておく。
+    // 数値の入力中・メニューやダイアログの表示中は奪わない
+    if (isShowing() && ! keyboard.hasKeyboardFocus (false)
+        && juce::ModalComponentManager::getInstance()->getNumModalComponents() == 0
+        && dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) == nullptr)
+        keyboard.grabKeyboardFocus();
+
     const int alg = (int) processor.apvts.getRawParameterValue ("algorithm")->load() - 1;
     algorithmView.setAlgorithm (alg);
 
@@ -333,5 +368,10 @@ void AnalogFMEditor::resized()
     }
 
     r.removeFromTop (kMargin);
-    keyboard.setBounds (r.removeFromTop (kKeyboardH));
+    auto keys = r.removeFromTop (kKeyboardH);
+    auto pcKeyArea = keys.removeFromLeft (84).reduced (4, 8);
+    pcKeyLabel.setBounds (pcKeyArea.removeFromTop (18));
+    pcKeyBox.setBounds (pcKeyArea.removeFromTop (24));
+    keys.removeFromLeft (6);
+    keyboard.setBounds (keys);
 }
