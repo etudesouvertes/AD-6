@@ -10,7 +10,7 @@ enum Index
 {
     coarse, fine, detune, level, velSens,
     r1, r2, r3, r4, l1, l2, l3, l4,
-    mode, rateScale, breakPoint, leftDepth, rightDepth, leftCurve, rightCurve,
+    mode, rateScale, breakPoint, leftDepth, rightDepth, leftCurve, rightCurve, ams,
     shape, drive,
     count
 };
@@ -48,6 +48,7 @@ inline constexpr std::array<Def, count> defs { {
     { "rightDepth", "Right Depth",   "R Depth", Kind::Int,    0, 99, 0, nullptr },
     { "leftCurve",  "Left Curve",    "L Curve", Kind::Choice, 0,  3, 0, "-LIN|-EXP|+EXP|+LIN" },
     { "rightCurve", "Right Curve",   "R Curve", Kind::Choice, 0,  3, 0, "-LIN|-EXP|+EXP|+LIN" },
+    { "ams",        "Amp Mod Sens",  "AMS",     Kind::Int,    0,  3, 0, nullptr },
     { "shape",      "Shape (Sin-Tri)", "Sin-Tri", Kind::Float, 0, 1, 0, nullptr },
     { "drive",      "Drive",         "Drive",   Kind::Float,  0,  1, 0, nullptr },
 } };

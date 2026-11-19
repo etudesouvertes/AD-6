@@ -12,7 +12,20 @@ constexpr int kRowLabelW = 56;
 
 using namespace OpParam;
 const std::vector<Index> kMainPage { coarse, fine, detune, level, velSens, r1, r2, r3, r4, l1, l2, l3, l4, shape, drive };
-const std::vector<Index> kScalingPage { mode, rateScale, breakPoint, leftDepth, rightDepth, leftCurve, rightCurve };
+const std::vector<Index> kScalingPage { mode, rateScale, breakPoint, leftDepth, rightDepth, leftCurve, rightCurve, ams };
+
+struct ModSection
+{
+    const char* title;
+    std::vector<std::pair<const char*, const char*>> knobs; // {パラメーターID, 表示名}
+};
+const ModSection kModPage[] = {
+    { "LFO", { { "lfoWave", "Wave" }, { "lfoSpeed", "Speed" }, { "lfoDelay", "Delay" }, { "lfoPmd", "PMD" },
+               { "lfoAmd", "AMD" }, { "lfoSync", "Sync" }, { "pms", "Pitch Sens" } } },
+    { "PITCH EG", { { "peg_r1", "R1" }, { "peg_r2", "R2" }, { "peg_r3", "R3" }, { "peg_r4", "R4" },
+                    { "peg_l1", "L1" }, { "peg_l2", "L2" }, { "peg_l3", "L3" }, { "peg_l4", "L4" } } },
+    { "MOD WHEEL", { { "mwPitch", "Pitch" }, { "mwAmp", "Amp" } } },
+};
 } // namespace
 
 AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
@@ -22,19 +35,13 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     setLookAndFeel (&lnf);
     auto& state = p.apvts;
 
-    // 内蔵プリセット
-    presetBox.setTextWhenNothingSelected ("Preset");
-    for (int i = 0; i < p.getNumPrograms(); ++i)
-        presetBox.addItem (p.getProgramName (i), i + 1);
-    presetBox.onChange = [this]
+    // 初期化
+    initButton.onClick = [this]
     {
-        if (const auto id = presetBox.getSelectedId(); id > 0)
-        {
-            processor.setCurrentProgram (id - 1);
-            bankBox.setSelectedId (0, juce::dontSendNotification);
-        }
+        processor.initVoice();
+        bankBox.setSelectedId (0, juce::dontSendNotification);
     };
-    addAndMakeVisible (presetBox);
+    addAndMakeVisible (initButton);
 
     // DX7 .syx
     loadButton.onClick = [this] { chooseSyxFile(); };
@@ -44,10 +51,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     bankBox.onChange = [this]
     {
         if (const auto id = bankBox.getSelectedId(); id > 0)
-        {
             processor.applyBankVoice (id - 1);
-            presetBox.setSelectedId (0, juce::dontSendNotification);
-        }
     };
     addAndMakeVisible (bankBox);
     statusLabel.setColour (juce::Label::textColourId, UIColours::textDim);
@@ -69,7 +73,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     // 全体のノブ
     const std::pair<const char*, const char*> globals[] = {
         { "algorithm", "Algorithm" }, { "feedback", "Feedback" }, { "transpose", "Transpose" }, { "drift", "Drift" },
-        { "pitchEnvAmt", "Pitch Env" }, { "pitchEnvDecay", "P.Env Time" }, { "masterGain", "Master" },
+        { "masterGain", "Master" },
     };
     for (const auto& [id, title] : globals)
     {
@@ -90,7 +94,17 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
                 opKnobs[pg][(size_t) op].push_back (std::move (k));
             }
 
-    for (auto* b : { &mainPageButton, &scalingPageButton })
+    // LFO / Pitch EG ページのノブ
+    for (size_t sec = 0; sec < kModSections; ++sec)
+        for (const auto& [id, title] : kModPage[sec].knobs)
+        {
+            auto k = std::make_unique<Knob> (state, id, title);
+            k->setAccent (UIColours::carrier);
+            addChildComponent (*k);
+            modKnobs[sec].push_back (std::move (k));
+        }
+
+    for (auto* b : { &mainPageButton, &scalingPageButton, &modPageButton })
     {
         b->setClickingTogglesState (false);
         b->setColour (juce::TextButton::buttonColourId, UIColours::panel);
@@ -101,6 +115,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     }
     mainPageButton.onClick = [this] { setPage (0); };
     scalingPageButton.onClick = [this] { setPage (1); };
+    modPageButton.onClick = [this] { setPage (2); };
 
     keyboard.setLowestVisibleKey (36);
     addAndMakeVisible (keyboard);
@@ -123,9 +138,14 @@ void AnalogFMEditor::setPage (int newPage)
         for (auto& row : opKnobs[pg])
             for (auto& k : row)
                 k->setVisible ((int) pg == page);
+    for (auto& sec : modKnobs)
+        for (auto& k : sec)
+            k->setVisible (page == 2);
     mainPageButton.setToggleState (page == 0, juce::dontSendNotification);
     scalingPageButton.setToggleState (page == 1, juce::dontSendNotification);
+    modPageButton.setToggleState (page == 2, juce::dontSendNotification);
     resized();
+    repaint();
 }
 
 void AnalogFMEditor::chooseSyxFile()
@@ -177,17 +197,9 @@ void AnalogFMEditor::timerCallback()
     if (processor.getBankVoiceIndex() != shownBankVoice)
     {
         shownBankVoice = processor.getBankVoiceIndex();
-        if (shownBankVoice >= 0)
-            bankBox.setSelectedId (shownBankVoice + 1, juce::dontSendNotification);
+        bankBox.setSelectedId (shownBankVoice + 1, juce::dontSendNotification); // -1 なら選択なし
         if (statusLabel.getText().isEmpty() && processor.getBankName().isNotEmpty())
             statusLabel.setText (processor.getBankName(), juce::dontSendNotification);
-    }
-
-    if (processor.getCurrentProgram() != shownProgram)
-    {
-        shownProgram = processor.getCurrentProgram();
-        if (shownBankVoice < 0)
-            presetBox.setSelectedId (shownProgram + 1, juce::dontSendNotification);
     }
 }
 
@@ -216,6 +228,21 @@ void AnalogFMEditor::paint (juce::Graphics& g)
     g.setColour (text);
     g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
     g.drawText ("AnalogFM", globalPanel.withTrimmedLeft (14).removeFromTop (44), juce::Justification::centredLeft);
+
+    // LFO / Pitch EG ページ
+    if (page == 2)
+    {
+        for (size_t sec = 0; sec < kModSections; ++sec)
+        {
+            const auto r = modSectionBounds[sec];
+            g.setColour (panel);
+            g.fillRoundedRectangle (r.toFloat(), 6.0f);
+            g.setColour (text);
+            g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+            g.drawText (kModPage[sec].title, r.withTrimmedLeft (14).removeFromTop (24), juce::Justification::centredLeft);
+        }
+        return;
+    }
 
     // オペレーター行
     for (size_t op = 0; op < 6; ++op)
@@ -252,12 +279,12 @@ void AnalogFMEditor::resized()
     auto g = globalPanel.reduced (12, 8);
     auto header = g.removeFromTop (30);
     header.removeFromLeft (130); // タイトル
-    presetBox.setBounds (header.removeFromLeft (170).reduced (0, 2));
-    header.removeFromLeft (10);
     fmModeBox.setBounds (header.removeFromLeft (120).reduced (0, 2));
     header.removeFromLeft (10);
     keySyncButton.setBounds (header.removeFromLeft (90));
     header.removeFromLeft (10);
+    initButton.setBounds (header.removeFromLeft (56).reduced (0, 2));
+    header.removeFromLeft (6);
     loadButton.setBounds (header.removeFromLeft (84).reduced (0, 2));
     header.removeFromLeft (6);
     bankBox.setBounds (header.reduced (0, 2));
@@ -273,9 +300,24 @@ void AnalogFMEditor::resized()
     mainPageButton.setBounds (bar.removeFromLeft (110));
     bar.removeFromLeft (4);
     scalingPageButton.setBounds (bar.removeFromLeft (130));
+    bar.removeFromLeft (4);
+    modPageButton.setBounds (bar.removeFromLeft (130));
 
-    // オペレーター行
+    // オペレーター行（LFO / Pitch EG ページでは同じ場所に3区画）
     r.removeFromTop (kMargin / 2);
+    {
+        auto area = r.withHeight (6 * kRowH);
+        const int secH = area.getHeight() / kModSections;
+        for (size_t sec = 0; sec < kModSections; ++sec)
+        {
+            auto box = area.removeFromTop (secH).withTrimmedBottom (4);
+            modSectionBounds[sec] = box;
+            auto knobArea = box.withTrimmedTop (22).withTrimmedLeft (10).withSizeKeepingCentre (box.getWidth() - 10, kRowH - 4);
+            knobArea.setY (box.getY() + 24);
+            for (auto& k : modKnobs[sec])
+                k->setBounds (knobArea.removeFromLeft (90).reduced (2, 2));
+        }
+    }
     for (size_t op = 0; op < 6; ++op)
     {
         auto row = r.removeFromTop (kRowH).withTrimmedBottom (4);

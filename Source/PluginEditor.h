@@ -13,19 +13,19 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void setPage (int page);  // 0 = Main, 1 = Keyboard / Osc, 2 = LFO / Pitch EG
 
 private:
     void timerCallback() override;
     void updateOperatorColours();
     void refreshBankBox();
     void chooseSyxFile();
-    void setPage (int page);
 
     AnalogFMProcessor& processor;
     AnalogFMLookAndFeel lnf;
 
-    juce::ComboBox presetBox, fmModeBox, bankBox;
-    juce::TextButton loadButton { "Load .syx" };
+    juce::ComboBox fmModeBox, bankBox;
+    juce::TextButton initButton { "Init" }, loadButton { "Load .syx" };
     juce::Label statusLabel;
     juce::ToggleButton keySyncButton { "Key Sync" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> fmModeAttachment;
@@ -33,16 +33,20 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
     AlgorithmView algorithmView;
 
-    juce::TextButton mainPageButton { "Main" }, scalingPageButton { "Keyboard / Osc" };
+    juce::TextButton mainPageButton { "Main" }, scalingPageButton { "Keyboard / Osc" }, modPageButton { "LFO / Pitch EG" };
     int page = 0;
 
     std::vector<std::unique_ptr<Knob>> globalKnobs;
     // [ページ][オペレーター] のノブ
     std::array<std::array<std::vector<std::unique_ptr<Knob>>, 6>, 2> opKnobs;
     std::array<juce::Rectangle<int>, 6> opRowBounds;
+    // LFO / Pitch EG ページ: [区画] のノブ
+    static constexpr int kModSections = 3;
+    std::array<std::vector<std::unique_ptr<Knob>>, kModSections> modKnobs;
+    std::array<juce::Rectangle<int>, kModSections> modSectionBounds;
     juce::Rectangle<int> globalPanel, algPanel;
     std::uint8_t shownCarrierMask = 0;
-    int shownProgram = -1, shownBankVersion = -1, shownBankVoice = -2;
+    int shownBankVersion = -1, shownBankVoice = -2;
 
     juce::MidiKeyboardComponent keyboard;
 

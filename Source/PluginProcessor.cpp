@@ -1,60 +1,5 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
-#include "Presets.h"
-
-namespace
-{
-// ---- 内蔵プリセット（ADSR表記）→ DX7エンベロープへの変換 ----
-// DX7 EG の1サンプルあたりの変化量（44.1kHz, レベル単位: 256 = 6.02dB）
-double dx7Inc (int rate)
-{
-    const int q = (rate * 41) >> 6;
-    return (4 + (q & 3)) * std::exp2 (2 + (q >> 2)) / 65536.0;
-}
-
-// 60dB下がるのにかかる時間に最も近いレート
-int rateForFall (double seconds)
-{
-    int best = 0;
-    double bestErr = 1.0e9;
-    for (int r = 0; r <= 99; ++r)
-    {
-        const double t = 2551.0 / (dx7Inc (r) * 44100.0);
-        const double err = std::abs (std::log (t / std::max (1.0e-4, seconds)));
-        if (err < bestErr) { bestErr = err; best = r; }
-    }
-    return best;
-}
-
-// 無音から最大まで上がる時間に最も近いレート（DX7の上昇カーブ）
-int rateForAttack (double seconds)
-{
-    int best = 0;
-    double bestErr = 1.0e9;
-    for (int r = 0; r <= 99; ++r)
-    {
-        double t = 0.0;
-        for (double lv = 1716.0; lv < 3840.0;)
-        {
-            const double factor = std::max (1.0, std::floor (17.0 - lv / 256.0));
-            const double bandEnd = std::min (3840.0, (std::floor (lv / 256.0) + 1.0) * 256.0);
-            t += (bandEnd - lv) / (factor * dx7Inc (r) * 44100.0);
-            lv = bandEnd;
-        }
-        const double err = std::abs (std::log (t / std::max (1.0e-4, seconds)));
-        if (err < bestErr) { bestErr = err; best = r; }
-    }
-    return best;
-}
-
-// 振幅(0〜1) → EGレベル(0〜99)。1目盛り0.75dB
-int levelForAmplitude (double a)
-{
-    if (a <= 0.001)
-        return 0;
-    return juce::jlimit (0, 99, juce::roundToInt (99.0 + 20.0 * std::log10 (a) / 0.75));
-}
-} // namespace
 
 //==============================================================================
 AnalogFMProcessor::AnalogFMProcessor()
@@ -70,13 +15,25 @@ AnalogFMProcessor::AnalogFMProcessor()
     fmModeRaw        = apvts.getRawParameterValue ("fmMode");
     driftRaw         = apvts.getRawParameterValue ("drift");
     gainRaw          = apvts.getRawParameterValue ("masterGain");
-    pitchEnvAmtRaw   = apvts.getRawParameterValue ("pitchEnvAmt");
-    pitchEnvDecayRaw = apvts.getRawParameterValue ("pitchEnvDecay");
+    lfoSpeedRaw      = apvts.getRawParameterValue ("lfoSpeed");
+    lfoDelayRaw      = apvts.getRawParameterValue ("lfoDelay");
+    lfoPmdRaw        = apvts.getRawParameterValue ("lfoPmd");
+    lfoAmdRaw        = apvts.getRawParameterValue ("lfoAmd");
+    lfoSyncRaw       = apvts.getRawParameterValue ("lfoSync");
+    lfoWaveRaw       = apvts.getRawParameterValue ("lfoWave");
+    pmsRaw           = apvts.getRawParameterValue ("pms");
+    mwPitchRaw       = apvts.getRawParameterValue ("mwPitch");
+    mwAmpRaw         = apvts.getRawParameterValue ("mwAmp");
+    for (int i = 0; i < 4; ++i)
+    {
+        pegRateRaw[(size_t) i]  = apvts.getRawParameterValue ("peg_r" + juce::String (i + 1));
+        pegLevelRaw[(size_t) i] = apvts.getRawParameterValue ("peg_l" + juce::String (i + 1));
+    }
     transposeRaw     = apvts.getRawParameterValue ("transpose");
     keySyncRaw       = apvts.getRawParameterValue ("keySync");
 
     for (int i = 0; i < 16; ++i)
-        synth.addVoice (new FMVoice (voiceParams, i));
+        synth.addVoice (new FMVoice (voiceParams, synth.getFeed(), i));
     synth.addSound (new FMSound());
 }
 
@@ -102,11 +59,29 @@ juce::AudioProcessorValueTreeState::ParameterLayout AnalogFMProcessor::createLay
     global->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "fmMode", 1 }, "FM Mode",
                                                               StringArray { "Linear TZ", "Linear", "Exponential" }, 0));
     global->addChild (makeFloat ("drift", "Drift", { 0.0f, 1.0f, 0.001f }, 0.3f));
-    global->addChild (makeFloat ("pitchEnvAmt", "Pitch Env Amount", { -24.0f, 24.0f, 0.01f }, 0.0f, "st"));
-    global->addChild (makeFloat ("pitchEnvDecay", "Pitch Env Decay", { 0.005f, 2.0f, 0.001f, 0.4f }, 0.1f, "s"));
     global->addChild (makeInt ("transpose", "Transpose", -24, 24, 0));
     global->addChild (std::make_unique<AudioParameterBool> (ParameterID { "keySync", 1 }, "Osc Key Sync", true));
+    global->addChild (makeInt ("mwPitch", "Mod Wheel Pitch", 0, 99, 50));
+    global->addChild (makeInt ("mwAmp", "Mod Wheel Amp", 0, 99, 0));
     layout.add (std::move (global));
+
+    auto lfo = std::make_unique<AudioProcessorParameterGroup> ("lfo", "LFO", "|");
+    lfo->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "lfoWave", 1 }, "LFO Wave",
+                                                           StringArray { "Triangle", "Saw Down", "Saw Up", "Square", "Sine", "S&H" }, 0));
+    lfo->addChild (makeInt ("lfoSpeed", "LFO Speed", 0, 99, 35));
+    lfo->addChild (makeInt ("lfoDelay", "LFO Delay", 0, 99, 0));
+    lfo->addChild (makeInt ("lfoPmd", "LFO Pitch Mod Depth", 0, 99, 0));
+    lfo->addChild (makeInt ("lfoAmd", "LFO Amp Mod Depth", 0, 99, 0));
+    lfo->addChild (std::make_unique<AudioParameterBool> (ParameterID { "lfoSync", 1 }, "LFO Key Sync", true));
+    lfo->addChild (makeInt ("pms", "Pitch Mod Sens", 0, 7, 3));
+    layout.add (std::move (lfo));
+
+    auto peg = std::make_unique<AudioProcessorParameterGroup> ("peg", "Pitch EG", "|");
+    for (int i = 1; i <= 4; ++i)
+        peg->addChild (makeInt ("peg_r" + String (i), "Pitch EG Rate " + String (i), 0, 99, 99));
+    for (int i = 1; i <= 4; ++i)
+        peg->addChild (makeInt ("peg_l" + String (i), "Pitch EG Level " + String (i), 0, 99, 50));
+    layout.add (std::move (peg));
 
     for (int op = 0; op < 6; ++op)
     {
@@ -166,6 +141,7 @@ void AnalogFMProcessor::updateVoiceParams()
         o.detune     = get (detune);
         o.level      = get (level);
         o.velSens    = get (velSens);
+        o.ams        = get (ams);
         o.rates      = { get (r1), get (r2), get (r3), get (r4) };
         o.levels     = { get (l1), get (l2), get (l3), get (l4) };
         o.rateScale  = get (rateScale);
@@ -181,8 +157,21 @@ void AnalogFMProcessor::updateVoiceParams()
     voiceParams.feedback      = (int) std::lround (feedbackRaw->load());
     voiceParams.mode          = (FMMode) (int) fmModeRaw->load();
     voiceParams.drift         = driftRaw->load();
-    voiceParams.pitchEnvAmt   = pitchEnvAmtRaw->load();
-    voiceParams.pitchEnvDecay = pitchEnvDecayRaw->load();
+    auto geti = [] (std::atomic<float>* a) { return (int) std::lround (a->load()); };
+    voiceParams.lfoSpeed      = geti (lfoSpeedRaw);
+    voiceParams.lfoDelay      = geti (lfoDelayRaw);
+    voiceParams.lfoPmd        = geti (lfoPmdRaw);
+    voiceParams.lfoAmd        = geti (lfoAmdRaw);
+    voiceParams.lfoWave       = geti (lfoWaveRaw);
+    voiceParams.lfoSync       = lfoSyncRaw->load() > 0.5f;
+    voiceParams.pms           = geti (pmsRaw);
+    voiceParams.mwPitch       = geti (mwPitchRaw);
+    voiceParams.mwAmp         = geti (mwAmpRaw);
+    for (size_t i = 0; i < 4; ++i)
+    {
+        voiceParams.pegRates[i]  = geti (pegRateRaw[i]);
+        voiceParams.pegLevels[i] = geti (pegLevelRaw[i]);
+    }
     voiceParams.transpose     = (int) std::lround (transposeRaw->load());
     voiceParams.keySync       = keySyncRaw->load() > 0.5f;
 }
@@ -202,69 +191,10 @@ void AnalogFMProcessor::resetToDefaults()
                 rp->setValueNotifyingHost (rp->getDefaultValue());
 }
 
-int AnalogFMProcessor::getNumPrograms()
+void AnalogFMProcessor::initVoice()
 {
-    return (int) getPresets().size();
-}
-
-const juce::String AnalogFMProcessor::getProgramName (int index)
-{
-    const auto& presets = getPresets();
-    return juce::isPositiveAndBelow (index, (int) presets.size()) ? juce::String (presets[(size_t) index].name) : juce::String();
-}
-
-void AnalogFMProcessor::setCurrentProgram (int index)
-{
-    const auto& presets = getPresets();
-    if (! juce::isPositiveAndBelow (index, (int) presets.size()))
-        return;
-
-    currentProgram = index;
-
-    // 既定値に戻し、全オペレーターを無音にしてからプリセットの値を設定
     resetToDefaults();
-    for (int op = 0; op < 6; ++op)
-        setParam (OpParam::id (op, OpParam::level), 0.0f);
-
-    // attack/decay/sustain/release はオペレーターごとに集めてDX7のEGへ変換する
-    struct Adsr { double a = 0.002, d = 1.0, s = 0.5, r = 0.3; bool used = false; };
-    std::array<Adsr, 6> adsr;
-
-    for (const auto& [idRaw, value] : presets[(size_t) index].values)
-    {
-        const juce::String id (idRaw);
-        const auto suffix = id.fromFirstOccurrenceOf ("_", false, false);
-        const int op = id.startsWith ("op") ? id.substring (2, 3).getIntValue() - 1 : -1;
-
-        if (juce::isPositiveAndBelow (op, 6) && (suffix == "attack" || suffix == "decay" || suffix == "sustain" || suffix == "release"))
-        {
-            auto& e = adsr[(size_t) op];
-            e.used = true;
-            if (suffix == "attack")  e.a = value;
-            if (suffix == "decay")   e.d = value;
-            if (suffix == "sustain") e.s = value;
-            if (suffix == "release") e.r = value;
-            continue;
-        }
-        setParam (id, (float) value);
-    }
-
-    using namespace OpParam;
-    for (int op = 0; op < 6; ++op)
-    {
-        const auto& e = adsr[(size_t) op];
-        if (! e.used)
-            continue;
-        const int sustainLevel = levelForAmplitude (e.s);
-        setParam (id (op, r1), (float) rateForAttack (e.a));
-        setParam (id (op, r2), (float) rateForFall (e.d));
-        setParam (id (op, r3), (float) rateForFall (e.d));
-        setParam (id (op, r4), (float) rateForFall (e.r));
-        setParam (id (op, l1), 99.0f);
-        setParam (id (op, l2), (float) sustainLevel);
-        setParam (id (op, l3), (float) sustainLevel);
-        setParam (id (op, l4), 0.0f);
-    }
+    bankVoiceIndex = -1;
 }
 
 //==============================================================================
@@ -324,6 +254,7 @@ void AnalogFMProcessor::applyBankVoice (int index)
         setParam (id (op, rightCurve), at (b + Off::rightCurve, 3));
         setParam (id (op, rateScale),  at (b + Off::rateScale, 7));
         setParam (id (op, velSens),    at (b + Off::velSens, 7));
+        setParam (id (op, ams),        at (b + Off::ams, 3));
         setParam (id (op, level),      at (b + Off::level, 99));
         setParam (id (op, mode),       at (b + Off::mode, 1));
         setParam (id (op, coarse),     at (b + Off::coarse, 31));
@@ -338,7 +269,19 @@ void AnalogFMProcessor::applyBankVoice (int index)
     setParam ("keySync",   at (Off::oscSync, 1));
     setParam ("transpose", juce::jlimit (-24.0f, 24.0f, at (Off::transpose, 48) - 24.0f));
     setParam ("fmMode", 0.0f);
-    setParam ("pitchEnvAmt", 0.0f);
+
+    setParam ("lfoSpeed", at (Off::lfoSpeed, 99));
+    setParam ("lfoDelay", at (Off::lfoDelay, 99));
+    setParam ("lfoPmd",   at (Off::lfoPmd, 99));
+    setParam ("lfoAmd",   at (Off::lfoAmd, 99));
+    setParam ("lfoSync",  at (Off::lfoSync, 1));
+    setParam ("lfoWave",  at (Off::lfoWave, 5));
+    setParam ("pms",      at (Off::pms, 7));
+    for (int i = 0; i < 4; ++i)
+    {
+        setParam ("peg_r" + juce::String (i + 1), at (Off::pegRate + i, 99));
+        setParam ("peg_l" + juce::String (i + 1), at (Off::pegLevel + i, 99));
+    }
 }
 
 //==============================================================================
@@ -353,6 +296,7 @@ void AnalogFMProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     upMidi.ensureSize (4096);
 
     synth.setCurrentPlaybackSampleRate (sampleRate * (1 << kOversamplingOrder));
+    synth.prepareModulation (sampleRate * (1 << kOversamplingOrder), maxChunk * (1 << kOversamplingOrder));
     gainSmoothed.reset (sampleRate, 0.02);
     gainSmoothed.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (gainRaw->load()));
 }
@@ -422,7 +366,6 @@ juce::AudioProcessorEditor* AnalogFMProcessor::createEditor()
 void AnalogFMProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
-    state.setProperty ("program", currentProgram, nullptr);
     if (! bankVoices.empty())
     {
         // 読み込んだバンクも保存（再読み込み時に音色一覧を復元するため）
@@ -440,7 +383,6 @@ void AnalogFMProcessor::setStateInformation (const void* data, int sizeInBytes)
         if (xml->hasTagName (apvts.state.getType()))
         {
             auto state = juce::ValueTree::fromXml (*xml);
-            currentProgram = state.getProperty ("program", 0);
 
             if (state.hasProperty ("syxData"))
             {
@@ -450,7 +392,7 @@ void AnalogFMProcessor::setStateInformation (const void* data, int sizeInBytes)
                     && loadSyx (mb, state.getProperty ("syxName").toString(), msg))
                     bankVoiceIndex = state.getProperty ("syxVoice", -1);
             }
-            for (auto key : { "syxData", "syxName", "syxVoice" })
+            for (auto key : { "program", "syxData", "syxName", "syxVoice" })
                 state.removeProperty (key, nullptr);
 
             apvts.replaceState (state);

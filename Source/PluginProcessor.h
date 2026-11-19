@@ -28,10 +28,11 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    int getNumPrograms() override;
-    int getCurrentProgram() override { return currentProgram; }
-    void setCurrentProgram (int index) override;
-    const juce::String getProgramName (int index) override;
+    // 音色は .syx から読み込むため、ホストのプログラム機能は使わない
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return "Default"; }
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock& destData) override;
@@ -43,6 +44,7 @@ public:
     // DX7 .syx バンク（メッセージスレッドから使う）
     bool loadSyx (const juce::MemoryBlock& data, const juce::String& name, juce::String& message);
     void applyBankVoice (int index);
+    void initVoice();  // 全パラメーターを初期値へ（サイン波1つ）
     juce::StringArray getBankVoiceNames() const;
     juce::String getBankName() const { return bankName; }
     int getBankVoiceIndex() const { return bankVoiceIndex; }
@@ -60,8 +62,16 @@ private:
     std::atomic<float>* fmModeRaw {};
     std::atomic<float>* driftRaw {};
     std::atomic<float>* gainRaw {};
-    std::atomic<float>* pitchEnvAmtRaw {};
-    std::atomic<float>* pitchEnvDecayRaw {};
+    std::atomic<float>* lfoSpeedRaw {};
+    std::atomic<float>* lfoDelayRaw {};
+    std::atomic<float>* lfoPmdRaw {};
+    std::atomic<float>* lfoAmdRaw {};
+    std::atomic<float>* lfoSyncRaw {};
+    std::atomic<float>* lfoWaveRaw {};
+    std::atomic<float>* pmsRaw {};
+    std::atomic<float>* mwPitchRaw {};
+    std::atomic<float>* mwAmpRaw {};
+    std::array<std::atomic<float>*, 4> pegRateRaw {}, pegLevelRaw {};
     std::atomic<float>* transposeRaw {};
     std::atomic<float>* keySyncRaw {};
 
@@ -77,10 +87,9 @@ private:
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
     juce::MidiBuffer upMidi;
     int maxChunk = 512;
-    int currentProgram = 0;
 
-    juce::Synthesiser synth;
     VoiceParams voiceParams;
+    FMSynth synth { voiceParams };
     juce::SmoothedValue<float> gainSmoothed;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AnalogFMProcessor)

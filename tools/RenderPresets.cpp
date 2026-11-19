@@ -1,12 +1,13 @@
 // 確認用ツール: 音色をオフラインで鳴らし、ピーク/RMS/NaNを表示してWAVに書き出す。
 // 使い方:
-//   AnalogFMRender.exe <出力フォルダ> [アルゴリズム番号...]   … 内蔵プリセット＋画面のスナップショット
-//   AnalogFMRender.exe --syx <file.syx> <出力フォルダ>        … .syx の全音色
+//   AnalogFMRender.exe <出力フォルダ> [アルゴリズム番号...]   … 初期音色＋画面のスナップショット
+//   AnalogFMRender.exe --syx <file.syx> <出力フォルダ> [ノート,...] … .syx の全音色（＋画面3ページ）
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cmath>
 #include <iostream>
 #include "../Source/PluginProcessor.h"
+#include "../Source/PluginEditor.h"
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 
@@ -87,12 +88,14 @@ juce::String safeName (const juce::String& s)
     return s.trim().replaceCharacters (" /\\:*?\"<>|.", "___________");
 }
 
-void snapshot (juce::AudioProcessor& proc, const juce::File& outDir, const juce::String& tag)
+void snapshot (juce::AudioProcessor& proc, const juce::File& outDir, const juce::String& tag, int page = 0)
 {
     // 画面はタイマーで更新されるため、毎回作り直して最新の状態を反映させる
     std::unique_ptr<juce::AudioProcessorEditor> editor { proc.createEditorIfNeeded() };
     if (editor == nullptr)
         return;
+    if (auto* fmEditor = dynamic_cast<AnalogFMEditor*> (editor.get()))
+        fmEditor->setPage (page);
     const auto img = editor->createComponentSnapshot (editor->getLocalBounds());
     auto png = outDir.getChildFile ("editor_" + tag + ".png");
     png.deleteFile();
@@ -129,44 +132,41 @@ int main (int argc, char** argv)
         }
         std::cout << syx.getFileName() << ": " << msg << "\n";
 
+        // 5つ目の引数: 鳴らすノート番号（カンマ区切り）。省略時は和音
+        std::vector<int> notes { 48, 60, 64 };
+        if (argc >= 5)
+        {
+            notes.clear();
+            for (const auto& t : juce::StringArray::fromTokens (argv[4], ",", ""))
+                notes.push_back (t.getIntValue());
+        }
+
         const auto names = fm.getBankVoiceNames();
         for (int i = 0; i < names.size(); ++i)
         {
             fm.applyBankVoice (i);
-            const auto all = renderNotes (*proc, { 48, 60, 64 }, 2.0, 2.5);
+            const auto all = renderNotes (*proc, notes, 2.0, 2.5);
             const auto label = juce::String (i + 1).paddedLeft ('0', 2) + " " + names[i];
             allOk &= report (label, all);
             writeWav (outDir.getChildFile (syx.getFileNameWithoutExtension() + "_" + juce::String (i + 1).paddedLeft ('0', 2)
                                            + "_" + safeName (names[i]) + ".wav"), all);
         }
         fm.applyBankVoice (0);
-        snapshot (*proc, outDir, "syx_main");
+        for (int page = 0; page < 3; ++page)
+            snapshot (*proc, outDir, "syx_page" + juce::String (page + 1), page);
         return allOk ? 0 : 1;
     }
 
-    // ---- 内蔵プリセットモード ----
+    // ---- 初期音色モード ----
     const juce::File outDir = argc > 1 ? juce::File (juce::String (argv[1]))
                                        : juce::File::getCurrentWorkingDirectory().getChildFile ("renders");
     outDir.createDirectory();
 
-    for (int prog = 0; prog < proc->getNumPrograms(); ++prog)
-    {
-        proc->setCurrentProgram (prog);
-        const auto name = proc->getProgramName (prog);
-
-        // 低音系は低い音、それ以外は和音（C4-E4-G4）
-        std::vector<int> notes { 60, 64, 67 };
-        if (name == "Bass") notes = { 36 };
-        if (name == "Timpani") notes = { 41 };
-
-        const auto all = renderNotes (*proc, notes, 2.0, 2.5);
-        allOk &= report (name, all);
-        writeWav (outDir.getChildFile (juce::String (prog).paddedLeft ('0', 2) + "_" + safeName (name) + ".wav"), all);
-    }
-    std::cout << "WAV: " << outDir.getFullPathName() << "\n";
-
-    proc->setCurrentProgram (1);
-    snapshot (*proc, outDir, "preset");
+    fm.initVoice();
+    const auto all = renderNotes (*proc, { 60, 64, 67 }, 2.0, 2.5);
+    allOk &= report ("Init", all);
+    writeWav (outDir.getChildFile ("init.wav"), all);
+    snapshot (*proc, outDir, "init");
 
     // 引数2つ目以降のアルゴリズム番号の結線図
     for (int a = 2; a < argc; ++a)
