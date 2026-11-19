@@ -4,6 +4,8 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_dsp/juce_dsp.h>
 #include "FMVoice.h"
+#include "ParamDefs.h"
+#include "SysexBank.h"
 
 class AnalogFMProcessor final : public juce::AudioProcessor
 {
@@ -38,18 +40,21 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;
 
+    // DX7 .syx バンク（メッセージスレッドから使う）
+    bool loadSyx (const juce::MemoryBlock& data, const juce::String& name, juce::String& message);
+    void applyBankVoice (int index);
+    juce::StringArray getBankVoiceNames() const;
+    juce::String getBankName() const { return bankName; }
+    int getBankVoiceIndex() const { return bankVoiceIndex; }
+    int getBankVersion() const { return bankVersion; }
+
 private:
+    void setParam (const juce::String& id, float value);
+    void resetToDefaults();
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void updateVoiceParams();
 
-    struct OpRaw
-    {
-        std::atomic<float>* coarse {}; std::atomic<float>* fine {}; std::atomic<float>* detune {};
-        std::atomic<float>* level {}; std::atomic<float>* velSens {};
-        std::atomic<float>* attack {}; std::atomic<float>* decay {}; std::atomic<float>* sustain {}; std::atomic<float>* release {};
-        std::atomic<float>* shape {}; std::atomic<float>* drive {};
-    };
-    std::array<OpRaw, 6> opRaw {};
+    std::array<std::array<std::atomic<float>*, OpParam::count>, 6> opRaw {};
     std::atomic<float>* algorithmRaw {};
     std::atomic<float>* feedbackRaw {};
     std::atomic<float>* fmModeRaw {};
@@ -57,6 +62,14 @@ private:
     std::atomic<float>* gainRaw {};
     std::atomic<float>* pitchEnvAmtRaw {};
     std::atomic<float>* pitchEnvDecayRaw {};
+    std::atomic<float>* transposeRaw {};
+    std::atomic<float>* keySyncRaw {};
+
+    std::vector<DX7Sysex::Voice> bankVoices;
+    juce::MemoryBlock bankData;
+    juce::String bankName;
+    int bankVoiceIndex = -1;
+    int bankVersion = 0;
 
     void renderChunk (juce::dsp::AudioBlock<float>& block, const juce::MidiBuffer& midi, int startSample);
 

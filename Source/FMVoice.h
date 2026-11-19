@@ -4,17 +4,17 @@
 #include <array>
 #include "AnalogOperator.h"
 #include "Algorithms.h"
-#include "Envelope.h"
+#include "DX7Envelope.h"
 
 enum class FMMode { LinearThroughZero = 0, LinearClipped, Exponential };
 
 struct OpParams
 {
-    float ratio = 1.0f;      // coarse × (1 + fine/100)
-    float detuneCents = 0.0f;
-    float level = 0.0f;      // 0〜99（DX7と同じ目盛り）
-    float velSens = 0.0f;    // 0〜7
-    float attack = 0.001f, decay = 0.3f, sustain = 1.0f, release = 0.3f;
+    bool fixed = false;
+    int coarse = 1, fine = 0, detune = 0;
+    int level = 0, velSens = 0;
+    std::array<int, 4> rates { 99, 99, 99, 99 }, levels { 99, 99, 99, 0 };
+    int rateScale = 0, breakPoint = 39, leftDepth = 0, rightDepth = 0, leftCurve = 0, rightCurve = 0;
     float shape = 0.0f, drive = 0.0f;
 };
 
@@ -23,11 +23,13 @@ struct VoiceParams
 {
     std::array<OpParams, 6> ops {};
     int algorithm = 0;       // 0〜31
-    float feedback = 0.0f;   // 0〜7
+    int feedback = 0;        // 0〜7
     FMMode mode = FMMode::LinearThroughZero;
     float drift = 0.3f;
     float pitchEnvAmt = 0.0f;    // 発音直後のピッチのずれ（半音）
     float pitchEnvDecay = 0.1f;  // 0に戻るまでの時間（秒）
+    int transpose = 0;           // 半音
+    bool keySync = true;         // 発音ごとにオシレーターの位相を0に戻す
 };
 
 class FMSound final : public juce::SynthesiserSound
@@ -53,18 +55,18 @@ public:
 
 private:
     void setBend (int wheel) { bendRatio = std::exp2 ((wheel - 8192) / 8192.0 * 2.0 / 12.0); }
+    int outLevelFor (size_t op) const;
     void updateEnvelopes();
 
     const VoiceParams& params;
     const int seedBase;
 
     std::array<AnalogOperator, 6> ops;
-    std::array<Envelope, 6> envs;
-    std::array<float, 6> ampState {};   // Levelの変化を滑らかにする
-    float ampSmoothCoef = 0.0f;
-    std::array<float, 6> velGain {};
+    std::array<DX7Envelope, 6> envs;
+    std::array<int, 6> levelScaling {}, velOffset {}, rateScaling {};
     float fbHist[2] {};
-    double noteHz = 440.0, bendRatio = 1.0;
-    float velocity = 1.0f;
+    int playedNote = 60;   // トランスポーズ後のノート番号
+    int midiVelocity = 100;
+    double bendRatio = 1.0;
     double pitchEnvState = 0.0;  // 現在のピッチのずれ（半音）
 };

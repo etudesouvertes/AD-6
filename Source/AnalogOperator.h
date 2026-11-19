@@ -23,10 +23,11 @@ public:
         driftRatio = 1.0;
     }
 
-    // 発音時に呼ぶ。driftAmount > 0 なら初期位相をランダムにする（フリーランのVCO風）
-    void noteOn (float driftAmount)
+    // 発音時に呼ぶ。keySync = true なら位相を0から、false なら前の位相のまま鳴らし続ける（フリーラン）
+    void noteOn (float driftAmount, bool keySync)
     {
-        phase = driftAmount > 0.0f ? rng.nextDouble() : 0.0;
+        if (keySync)
+            phase = 0.0;
         staticCents = (rng.nextDouble() * 2.0 - 1.0) * kStaticCents * driftAmount;
         driftCounter = 0;
     }

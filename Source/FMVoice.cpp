@@ -2,20 +2,8 @@
 
 namespace
 {
-// DX7の出力レベル(0〜99)を振幅へ。1目盛り約0.75dB、0は無音
-float levelToAmp (float level)
-{
-    if (level <= 0.0f)
-        return 0.0f;
-    return std::pow (10.0f, -(99.0f - level) * 0.75f / 20.0f);
-}
-
-// レベル99のモジュレーターが与える変調指数（DX7のおよその最大値）
-constexpr float kMaxIndex = 8.0f;
-// フィードバック7のときの変調指数
-constexpr float kMaxFeedback = 1.2f;
-// 指数FM: 変調指数1あたりのオクターブ数
-constexpr float kExpOctavesPerIndex = 0.25f;
+// 指数FM: 変調指数(rad) 1あたりのオクターブ数
+constexpr double kExpOctavesPerIndex = 0.25;
 } // namespace
 
 void FMVoice::setCurrentPlaybackSampleRate (double sr)
@@ -29,7 +17,13 @@ void FMVoice::setCurrentPlaybackSampleRate (double sr)
         ops[i].prepare (sr, seedBase * 8 + (int) i);
         envs[i].setSampleRate (sr);
     }
-    ampSmoothCoef = 1.0f - (float) std::exp (-1.0 / (0.005 * sr)); // 約5ms
+}
+
+// 出力レベル＋レベルスケーリング＋ベロシティ（DX7と同じ計算）
+int FMVoice::outLevelFor (size_t op) const
+{
+    const int lv = std::min (127, DX7::scaleOutLevel (params.ops[op].level) + levelScaling[op]);
+    return std::max (0, (lv << 5) + velOffset[op]);
 }
 
 void FMVoice::updateEnvelopes()
@@ -37,28 +31,29 @@ void FMVoice::updateEnvelopes()
     for (size_t i = 0; i < 6; ++i)
     {
         const auto& o = params.ops[i];
-        envs[i].setParameters (o.attack, o.decay, o.sustain, o.release);
+        envs[i].setParameters (o.rates, o.levels, outLevelFor (i), rateScaling[i]);
     }
 }
 
 void FMVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, int pitchWheel)
 {
-    noteHz = juce::MidiMessage::getMidiNoteInHertz (midiNote);
+    playedNote = juce::jlimit (0, 127, midiNote + params.transpose);
+    midiVelocity = juce::jlimit (0, 127, juce::roundToInt (vel * 127.0f));
     setBend (pitchWheel);
-    velocity = vel;
     fbHist[0] = fbHist[1] = 0.0f;
     pitchEnvState = params.pitchEnvAmt;
 
-    updateEnvelopes();
     for (size_t i = 0; i < 6; ++i)
     {
-        const auto sens = params.ops[i].velSens / 7.0f;
-        velGain[i] = 1.0f - sens * (1.0f - velocity);
-        ampState[i] = levelToAmp (params.ops[i].level) * velGain[i];
-        ops[i].noteOn (params.drift);
-        envs[i].reset();
-        envs[i].noteOn();
+        const auto& o = params.ops[i];
+        levelScaling[i] = DX7::scaleLevel (playedNote, o.breakPoint, o.leftDepth, o.rightDepth, o.leftCurve, o.rightCurve);
+        velOffset[i]    = DX7::scaleVelocity (midiVelocity, o.velSens);
+        rateScaling[i]  = DX7::scaleRate (playedNote, o.rateScale);
+        ops[i].noteOn (params.drift, params.keySync);
     }
+    updateEnvelopes();
+    for (auto& e : envs)
+        e.noteOn();
 }
 
 void FMVoice::stopNote (float, bool allowTailOff)
@@ -89,25 +84,34 @@ void FMVoice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, i
     const auto& p = params;
     const auto& alg = AlgorithmTable::get()[(size_t) juce::jlimit (0, 31, p.algorithm)];
     const double invSr = 1.0 / getSampleRate();
-    const double f0 = noteHz * bendRatio;
+    const double noteHz = juce::MidiMessage::getMidiNoteInHertz (playedNote);
 
     // ブロック中は固定の値
     std::array<double, 6> nominalHz {};
-    std::array<float, 6> amp {};
+    std::array<bool, 6> followsPitch {};
     for (size_t i = 0; i < 6; ++i)
     {
         const auto& o = p.ops[i];
-        nominalHz[i] = f0 * o.ratio * std::exp2 (o.detuneCents / 1200.0);
-        amp[i] = levelToAmp (o.level) * velGain[i];
+        const double detune = std::exp2 (DX7::detuneCents (noteHz, o.detune) / 1200.0);
+        if (o.fixed)
+        {
+            nominalHz[i] = DX7::fixedHz (o.coarse, o.fine) * detune;
+        }
+        else
+        {
+            const double ratio = (o.coarse == 0 ? 0.5 : (double) o.coarse) * (1.0 + o.fine / 100.0);
+            nominalHz[i] = noteHz * bendRatio * ratio * detune;
+        }
+        followsPitch[i] = ! o.fixed;
     }
-    const float fbAmount = p.feedback / 7.0f * kMaxFeedback;
-    const float outGain = 0.3f / std::sqrt ((float) alg.numCarriers);
+    const double fbAmount = DX7::feedbackIndex (p.feedback);
+    const float outGain = 0.2f / std::sqrt ((float) alg.numCarriers);
     const double pitchEnvCoef = std::exp (-6.907755 / (std::max (0.001f, p.pitchEnvDecay) * getSampleRate()));
 
     for (int n = 0; n < numSamples; ++n)
     {
         std::array<double, 6> modHz {};   // 線形FM用: 周波数偏移(Hz)
-        std::array<float, 6> modIdx {};   // 指数FM用: 変調指数
+        std::array<double, 6> modIdx {};  // 指数FM用: 変調指数(rad)
         float mix = 0.0f;
 
         // ピッチエンベロープ（指数的に0へ戻る）
@@ -123,11 +127,10 @@ void FMVoice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, i
         for (int i = 5; i >= 0; --i)
         {
             const auto ui = (size_t) i;
-            const double hz = nominalHz[ui] * pitchRatio * ops[ui].nextDriftRatio (p.drift);
+            const double hz = nominalHz[ui] * (followsPitch[ui] ? pitchRatio : 1.0) * ops[ui].nextDriftRatio (p.drift);
 
             // このオペレーターに入る変調の合計
-            double devHz = 0.0;
-            float devIdx = 0.0f;
+            double devHz = 0.0, devIdx = 0.0;
             for (size_t src = 0; src < 6; ++src)
             {
                 if ((alg.modMask[ui] >> src) & 1u)
@@ -136,9 +139,9 @@ void FMVoice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, i
                     devIdx += modIdx[src];
                 }
             }
-            if (i == alg.fbDst && fbAmount > 0.0f)
+            if (i == alg.fbDst && fbAmount > 0.0)
             {
-                const float y = 0.5f * (fbHist[0] + fbHist[1]) * fbAmount;
+                const double y = 0.5 * (fbHist[0] + fbHist[1]) * fbAmount;
                 devHz += y * hz;
                 devIdx += y;
             }
@@ -152,14 +155,12 @@ void FMVoice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, i
             }
 
             const auto& o = p.ops[ui];
-            const float env = envs[ui].next();
-            ampState[ui] += (amp[ui] - ampState[ui]) * ampSmoothCoef;
-            const float raw = ops[ui].tick (instHz * invSr, o.shape, o.drive);
-            const float y = raw * env * ampState[ui];
+            const float amp = envs[ui].next();
+            const float y = ops[ui].tick (instHz * invSr, o.shape, o.drive) * amp;
 
-            // モジュレーターの周波数に比例した偏移にすることで、DX7と同じ感覚の変調量になる
-            modIdx[ui] = y * kMaxIndex;
-            modHz[ui] = (double) modIdx[ui] * hz;
+            // 変調指数 = 振幅 × 4π。モジュレーター周波数に比例した偏移にすることで位相変調(DX7)と同じ効き方になる
+            modIdx[ui] = y * DX7::kMaxModIndex;
+            modHz[ui] = modIdx[ui] * hz;
 
             if (i == alg.fbSrc)
             {
