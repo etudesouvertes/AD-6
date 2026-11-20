@@ -44,7 +44,7 @@ private:
     std::array<std::array<std::vector<std::unique_ptr<Knob>>, 6>, 2> opKnobs;
     std::array<juce::Rectangle<int>, 6> opRowBounds;
     // LFO / Pitch EG ページ: [区画] のノブ
-    static constexpr int kModSections = 3;
+    static constexpr int kModSections = 4;
     std::array<std::vector<std::unique_ptr<Knob>>, kModSections> modKnobs;
     std::array<juce::Rectangle<int>, kModSections> modSectionBounds;
     juce::Rectangle<int> globalPanel, algPanel;

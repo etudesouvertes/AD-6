@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -212,4 +213,9 @@ struct ModFeed
     DX7Lfo lfo;
     std::vector<float> lfoValues;  // このブロックのLFO値（サンプルごと）
     float modWheel = 0.0f;         // 0〜1
+
+    // グライド: 次に発音する音の出発点（トランスポーズ後のノート番号、NaNならグライドしない）
+    double glideFrom = std::numeric_limits<double>::quiet_NaN();
+    // 最後に発音した音（Polyのグライドの出発点）
+    double lastPitch = std::numeric_limits<double>::quiet_NaN();
 };

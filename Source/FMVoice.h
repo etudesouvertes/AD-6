@@ -32,6 +32,12 @@ struct VoiceParams
     bool keySync = true;         // 発音ごとにオシレーターの位相を0に戻す
     int numVoices = 16;          // 同時発音数（1〜kMaxVoices）
 
+    // 演奏モードとポルタメント
+    enum class PlayMode { Poly = 0, Mono, Legato };
+    PlayMode playMode = PlayMode::Poly;
+    float glideTime = 0.0f;      // 秒（0でオフ）。音程の差に関係なく同じ時間で移動
+    bool glideFingered = false;  // true: レガートで弾いたときだけグライド
+
     // LFO
     int lfoSpeed = 35, lfoDelay = 0, lfoPmd = 0, lfoAmd = 0, lfoWave = 0, pms = 3;
     bool lfoSync = true;
@@ -64,6 +70,7 @@ struct VoiceState
     int playedNote = 60;   // トランスポーズ後のノート番号
     double bendRatio = 1.0;
     double lfoDelayState = 0.0;  // LFOディレイの進み（0〜1、発音ごとにリセット）
+    double glideOct = 0.0, glideStep = 0.0;  // グライド: 目標の音程からのずれ（オクターブ）と1サンプルの変化量
 };
 
 // 6オペレーターのFMボイス
@@ -80,7 +87,14 @@ public:
     void renderNextBlock (juce::AudioBuffer<float>&, int startSample, int numSamples) override;
     void setCurrentPlaybackSampleRate (double sr) override;
 
+    // レガート: エンベロープを続けたまま音程だけ変える
+    void legatoTo (int midiNote, bool glide);
+    // 今の音程（トランスポーズ後のノート番号、グライド中の位置を含む）
+    double currentPitch() const { return state.playedNote + state.glideOct * 12.0; }
+
 private:
+    void startGlide (VoiceState& s, double fromPitch) const;
+    void setNoteScaling (VoiceState& s, int playedNote) const;
     static double bendFromWheel (int wheel) { return std::exp2 ((wheel - 8192) / 8192.0 * 2.0 / 12.0); }
     int outLevelFor (const VoiceState& s, size_t op) const;
     void updateEnvelopes (VoiceState& s) const;
@@ -130,8 +144,30 @@ protected:
                                            bool stealIfNoneAvailable) const override;
     juce::SynthesiserVoice* findVoiceToSteal (juce::SynthesiserSound*, int midiChannel, int midiNoteNumber) const override;
 
+public:
+    void noteOn (int midiChannel, int midiNoteNumber, float velocity) override;
+    void noteOff (int midiChannel, int midiNoteNumber, float velocity, bool allowTailOff) override;
+    void allNotesOff (int midiChannel, bool allowTailOff) override;
+    void handleSustainPedal (int midiChannel, bool isDown) override
+    {
+        if (juce::isPositiveAndBelow (midiChannel, (int) pedalDown.size()))
+            pedalDown[(size_t) midiChannel] = isDown;
+        juce::Synthesiser::handleSustainPedal (midiChannel, isDown);
+    }
+
 private:
-    int activeVoiceCount() const { return juce::jlimit (1, juce::jmin (kMaxVoices, getNumVoices()), params.numVoices); }
+    bool isMono() const { return params.playMode != VoiceParams::PlayMode::Poly; }
+    int activeVoiceCount() const
+    {
+        return isMono() ? 1 : juce::jlimit (1, juce::jmin (kMaxVoices, getNumVoices()), params.numVoices);
+    }
+    bool shouldGlide (bool playedLegato) const { return params.glideTime > 0.0f && (! params.glideFingered || playedLegato); }
+    // Mono/Legato: 1つのボイスで note を鳴らし直す（グライドの出発点を決めてから発音）
+    void monoRetrigger (int midiChannel, int note, float velocity, bool playedLegato);
+
+    std::vector<int> heldNotes;  // 押さえている鍵盤（押した順）
+    std::array<bool, 17> pedalDown {};  // チャンネルごとのサスティンペダル
+    float lastVelocity = 0.8f;
 
     const VoiceParams& params;
     ModFeed feed;

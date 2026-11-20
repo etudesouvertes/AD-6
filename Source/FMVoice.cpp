@@ -49,10 +49,42 @@ void FMVoice::startFadeOut()
     fadeRemaining = fadeLength;
 }
 
+// ノート番号に応じたキーボード・スケーリング（レベル・レート）
+void FMVoice::setNoteScaling (VoiceState& s, int playedNote) const
+{
+    s.playedNote = playedNote;
+    for (size_t i = 0; i < 6; ++i)
+    {
+        const auto& o = params.ops[i];
+        s.levelScaling[i] = DX7::scaleLevel (playedNote, o.breakPoint, o.leftDepth, o.rightDepth, o.leftCurve, o.rightCurve);
+        s.rateScaling[i]  = DX7::scaleRate (playedNote, o.rateScale);
+    }
+}
+
+void FMVoice::startGlide (VoiceState& s, double fromPitch) const
+{
+    s.glideOct = s.glideStep = 0.0;
+    if (params.glideTime <= 0.0f || std::isnan (fromPitch) || getSampleRate() <= 0.0)
+        return;
+    s.glideOct = (fromPitch - s.playedNote) / 12.0;
+    s.glideStep = s.glideOct / (params.glideTime * getSampleRate());
+}
+
+void FMVoice::legatoTo (int midiNote, bool glide)
+{
+    const double from = currentPitch();
+    setNoteScaling (state, juce::jlimit (0, 127, midiNote + params.transpose));
+    startGlide (state, glide ? from : std::numeric_limits<double>::quiet_NaN());
+    feed.lastPitch = state.playedNote;
+}
+
 void FMVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, int pitchWheel)
 {
     auto& s = state;
-    s.playedNote = juce::jlimit (0, 127, midiNote + params.transpose);
+    setNoteScaling (s, juce::jlimit (0, 127, midiNote + params.transpose));
+    startGlide (s, feed.glideFrom);
+    feed.glideFrom = std::numeric_limits<double>::quiet_NaN();
+    feed.lastPitch = s.playedNote;
     const int midiVelocity = juce::jlimit (0, 127, juce::roundToInt (vel * 127.0f));
     s.bendRatio = bendFromWheel (pitchWheel);
     s.fbHist[0] = s.fbHist[1] = 0.0f;
@@ -63,10 +95,7 @@ void FMVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, int p
 
     for (size_t i = 0; i < 6; ++i)
     {
-        const auto& o = params.ops[i];
-        s.levelScaling[i] = DX7::scaleLevel (s.playedNote, o.breakPoint, o.leftDepth, o.rightDepth, o.leftCurve, o.rightCurve);
-        s.velOffset[i]    = DX7::scaleVelocity (midiVelocity, o.velSens);
-        s.rateScaling[i]  = DX7::scaleRate (s.playedNote, o.rateScale);
+        s.velOffset[i] = DX7::scaleVelocity (midiVelocity, params.ops[i].velSens);
         s.ops[i].noteOn (params.drift, params.keySync);
     }
     updateEnvelopes (s);
@@ -175,7 +204,13 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
         const double lfoPm1 = pmd * delayAmt * pitchSens * (lfo - 0.5);
         const double lfoPm2 = mwPitch * pitchSens * (lfo - 0.5);
         const double lfoOct = std::abs (lfoPm1) >= std::abs (lfoPm2) ? lfoPm1 : lfoPm2;
-        const double pitchRatio = std::exp2 (st.pitchEnv.next() + lfoOct);
+        // グライド: 目標の音程からのずれを一定の速さで0へ
+        if (st.glideOct != 0.0)
+        {
+            const double next = st.glideOct - st.glideStep;
+            st.glideOct = (next > 0.0) == (st.glideOct > 0.0) ? next : 0.0;
+        }
+        const double pitchRatio = std::exp2 (st.pitchEnv.next() + lfoOct + st.glideOct);
 
         // 音量の揺れ（0〜1）。オペレーターごとの感度を掛けて減衰量にする
         const double ampMod = std::max (amd * delayAmt, mwAmp) * lfo;
@@ -291,4 +326,95 @@ juce::SynthesiserVoice* FMSynth::findVoiceToSteal (juce::SynthesiserSound* sound
             slot = v;
     }
     return oldestReleased != nullptr ? oldestReleased : oldestHeld;
+}
+
+//==============================================================================
+// 演奏モード（Poly / Mono / Legato）とグライド
+void FMSynth::noteOn (int midiChannel, int midiNoteNumber, float velocity)
+{
+    const juce::ScopedLock sl (lock);
+    const bool playedLegato = ! heldNotes.empty();  // 他の鍵盤を押さえたまま弾いた
+    heldNotes.erase (std::remove (heldNotes.begin(), heldNotes.end(), midiNoteNumber), heldNotes.end());
+    heldNotes.push_back (midiNoteNumber);
+    lastVelocity = velocity;
+
+    if (! isMono())
+    {
+        feed.glideFrom = shouldGlide (playedLegato) ? feed.lastPitch : std::numeric_limits<double>::quiet_NaN();
+        juce::Synthesiser::noteOn (midiChannel, midiNoteNumber, velocity);
+        feed.glideFrom = std::numeric_limits<double>::quiet_NaN();
+        return;
+    }
+
+    auto* v = dynamic_cast<FMVoice*> (getVoice (0));
+    if (v == nullptr)
+        return;
+
+    if (params.playMode == VoiceParams::PlayMode::Legato && playedLegato && v->isVoiceActive() && v->isKeyDown())
+        v->legatoTo (midiNoteNumber, shouldGlide (true));
+    else
+        monoRetrigger (midiChannel, midiNoteNumber, velocity, playedLegato);
+}
+
+void FMSynth::monoRetrigger (int midiChannel, int note, float velocity, bool playedLegato)
+{
+    auto* v = dynamic_cast<FMVoice*> (getVoice (0));
+    auto* sound = getSound (0).get();
+    if (v == nullptr || sound == nullptr)
+        return;
+
+    feed.glideFrom = shouldGlide (playedLegato) ? (v->isVoiceActive() ? v->currentPitch() : feed.lastPitch)
+                                                : std::numeric_limits<double>::quiet_NaN();
+    startVoice (v, sound, midiChannel, note, velocity); // 鳴っている音は短いフェードで止まる
+    feed.glideFrom = std::numeric_limits<double>::quiet_NaN();
+}
+
+void FMSynth::noteOff (int midiChannel, int midiNoteNumber, float velocity, bool allowTailOff)
+{
+    const juce::ScopedLock sl (lock);
+    const bool wasSounding = ! heldNotes.empty() && heldNotes.back() == midiNoteNumber;
+    heldNotes.erase (std::remove (heldNotes.begin(), heldNotes.end(), midiNoteNumber), heldNotes.end());
+
+    if (! isMono())
+    {
+        juce::Synthesiser::noteOff (midiChannel, midiNoteNumber, velocity, allowTailOff);
+        return;
+    }
+
+    if (! wasSounding)
+        return; // 鳴っていない（後から押した音に隠れている）鍵盤を離しただけ
+
+    auto* v = dynamic_cast<FMVoice*> (getVoice (0));
+    if (v == nullptr || ! v->isVoiceActive())
+        return;
+
+    if (! heldNotes.empty())
+    {
+        // まだ押さえている前の音に戻る
+        const int prev = heldNotes.back();
+        if (params.playMode == VoiceParams::PlayMode::Legato)
+            v->legatoTo (prev, shouldGlide (true));
+        else
+            monoRetrigger (midiChannel, prev, lastVelocity, true);
+        return;
+    }
+
+    if (juce::isPositiveAndBelow (midiChannel, (int) pedalDown.size()) && pedalDown[(size_t) midiChannel])
+    {
+        v->setKeyDown (false);
+        v->setSustainPedalDown (true); // ペダルを離したときに止まる
+    }
+    else
+    {
+        stopVoice (v, velocity, allowTailOff);
+    }
+}
+
+void FMSynth::allNotesOff (int midiChannel, bool allowTailOff)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        heldNotes.clear();
+    }
+    juce::Synthesiser::allNotesOff (midiChannel, allowTailOff);
 }

@@ -32,6 +32,9 @@ AnalogFMProcessor::AnalogFMProcessor()
     transposeRaw     = apvts.getRawParameterValue ("transpose");
     keySyncRaw       = apvts.getRawParameterValue ("keySync");
     voicesRaw        = apvts.getRawParameterValue ("voices");
+    playModeRaw      = apvts.getRawParameterValue ("playMode");
+    glideTimeRaw     = apvts.getRawParameterValue ("glideTime");
+    glideModeRaw     = apvts.getRawParameterValue ("glideMode");
 
     for (int i = 0; i < kMaxVoices; ++i)
         synth.addVoice (new FMVoice (voiceParams, synth.getFeed(), i));
@@ -63,6 +66,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout AnalogFMProcessor::createLay
     global->addChild (makeInt ("transpose", "Transpose", -24, 24, 0));
     global->addChild (std::make_unique<AudioParameterBool> (ParameterID { "keySync", 1 }, "Osc Key Sync", true));
     global->addChild (makeInt ("voices", "Voices", 1, kMaxVoices, 16));
+    global->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "playMode", 1 }, "Play Mode",
+                                                              StringArray { "Poly", "Mono", "Legato" }, 0));
+    global->addChild (makeFloat ("glideTime", "Glide Time", { 0.0f, 2.0f, 0.001f, 0.4f }, 0.0f, "s"));
+    global->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "glideMode", 1 }, "Glide Mode",
+                                                              StringArray { "Always", "Fingered" }, 0));
     global->addChild (makeInt ("mwPitch", "Mod Wheel Pitch", 0, 99, 50));
     global->addChild (makeInt ("mwAmp", "Mod Wheel Amp", 0, 99, 0));
     layout.add (std::move (global));
@@ -181,6 +189,9 @@ void AnalogFMProcessor::updateVoiceParams()
     voiceParams.transpose     = (int) std::lround (transposeRaw->load());
     voiceParams.keySync       = keySyncRaw->load() > 0.5f;
     voiceParams.numVoices     = (int) std::lround (voicesRaw->load());
+    voiceParams.playMode      = (VoiceParams::PlayMode) juce::jlimit (0, 2, (int) std::lround (playModeRaw->load()));
+    voiceParams.glideTime     = glideTimeRaw->load();
+    voiceParams.glideFingered = glideModeRaw->load() > 0.5f;
 }
 
 //==============================================================================
@@ -194,7 +205,8 @@ void AnalogFMProcessor::resetToDefaults()
 {
     for (auto* p : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
-            if (rp->getParameterID() != "masterGain" && rp->getParameterID() != "voices") // 演奏環境の設定は残す
+            if (! juce::StringArray { "masterGain", "voices", "playMode", "glideTime", "glideMode" }
+                      .contains (rp->getParameterID())) // 演奏環境の設定は残す
                 rp->setValueNotifyingHost (rp->getDefaultValue());
 }
 

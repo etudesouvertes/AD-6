@@ -80,6 +80,9 @@ private:
     std::atomic<float>* transposeRaw {};
     std::atomic<float>* keySyncRaw {};
     std::atomic<float>* voicesRaw {};
+    std::atomic<float>* playModeRaw {};
+    std::atomic<float>* glideTimeRaw {};
+    std::atomic<float>* glideModeRaw {};
 
     std::vector<DX7Sysex::Voice> bankVoices;
     juce::MemoryBlock bankData;

@@ -25,6 +25,7 @@ const ModSection kModPage[] = {
     { "PITCH EG", { { "peg_r1", "R1" }, { "peg_r2", "R2" }, { "peg_r3", "R3" }, { "peg_r4", "R4" },
                     { "peg_l1", "L1" }, { "peg_l2", "L2" }, { "peg_l3", "L3" }, { "peg_l4", "L4" } } },
     { "MOD WHEEL", { { "mwPitch", "Pitch" }, { "mwAmp", "Amp" } } },
+    { "PLAY", { { "playMode", "Mode" }, { "glideTime", "Glide Time" }, { "glideMode", "Glide Mode" } } },
 };
 } // namespace
 

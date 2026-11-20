@@ -4,6 +4,7 @@
 //   AnalogFMRender.exe --syx <file.syx> <出力フォルダ> [ノート,...] … .syx の全音色（＋画面3ページ）
 //   AnalogFMRender.exe --bench                                  … CPU負荷（同時発音数ごと）
 //   AnalogFMRender.exe --steal <出力フォルダ>                    … 音の差し替え時のクリック検査
+//   AnalogFMRender.exe --mono <出力フォルダ>                     … Mono / Legato / グライドの検査
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cmath>
@@ -199,6 +200,136 @@ bool stealTest (AnalogFMProcessor& fm, const juce::File& outDir)
     setParamValue (fm, "voices", 16.0f);
     return atOnset <= elsewhere; // フェード無しだと約1.35倍になる
 }
+
+// ---- Mono / Legato / グライドの検査 ----
+struct NoteEvent { double time; int note; bool on; };
+
+juce::AudioBuffer<float> renderEvents (AnalogFMProcessor& fm, const std::vector<NoteEvent>& events, double totalSec)
+{
+    const int blocks = (int) (totalSec * kSr / kBlock);
+    juce::AudioBuffer<float> all (2, blocks * kBlock), buf (2, kBlock);
+    juce::MidiBuffer midi;
+    for (int b = 0; b < blocks; ++b)
+    {
+        midi.clear();
+        for (const auto& e : events)
+        {
+            const int pos = (int) (e.time * kSr) - b * kBlock;
+            if (pos >= 0 && pos < kBlock)
+                midi.addEvent (e.on ? juce::MidiMessage::noteOn (1, e.note, (juce::uint8) 100)
+                                    : juce::MidiMessage::noteOff (1, e.note), pos);
+        }
+        buf.clear();
+        fm.processBlock (buf, midi);
+        all.copyFrom (0, b * kBlock, buf, 0, 0, kBlock);
+        all.copyFrom (1, b * kBlock, buf, 1, 0, kBlock);
+    }
+    // 余韻を消す
+    for (int b = 0; b < (int) (1.0 * kSr / kBlock); ++b)
+    {
+        midi.clear();
+        buf.clear();
+        fm.processBlock (buf, midi);
+    }
+    return all;
+}
+
+// t 秒付近（±15ms）の周波数: 上向きゼロ交差の間隔の平均
+double freqAt (const juce::AudioBuffer<float>& a, double t)
+{
+    const auto* x = a.getReadPointer (0);
+    const int from = juce::jmax (1, (int) ((t - 0.015) * kSr)), to = juce::jmin (a.getNumSamples(), (int) ((t + 0.015) * kSr));
+    double first = -1.0, last = -1.0;
+    int count = 0;
+    for (int i = from; i < to; ++i)
+        if (x[i - 1] < 0.0f && x[i] >= 0.0f)
+        {
+            const double c = (i - 1) + x[i - 1] / (double) (x[i - 1] - x[i]);
+            if (first < 0.0) first = c; else ++count;
+            last = c;
+        }
+    return count > 0 ? kSr * count / (last - first) : 0.0;
+}
+
+double rmsAt (const juce::AudioBuffer<float>& a, double t)
+{
+    return a.getRMSLevel (0, (int) (t * kSr), (int) (0.01 * kSr));
+}
+
+// 最小RMS（区間内、10ms刻み）
+double minRms (const juce::AudioBuffer<float>& a, double t0, double t1)
+{
+    double m = 1.0e9;
+    for (double t = t0; t < t1; t += 0.005)
+        m = std::min (m, rmsAt (a, t));
+    return m;
+}
+
+bool monoTest (AnalogFMProcessor& fm, const juce::File& outDir)
+{
+    // アタックがゆっくりの音色（R1=50）にして、エンベロープのやり直しを見分けやすくする
+    fm.initVoice();
+    setParamValue (fm, "op1_r1", 50.0f);
+    setParamValue (fm, "drift", 0.0f);
+
+    // 0.0s C4 押す → 0.6s G4 押す（C4は押したまま） → 1.2s G4 離す → 1.8s C4 離す
+    const std::vector<NoteEvent> ev { { 0.0, 60, true }, { 0.6, 67, true }, { 1.2, 67, false }, { 1.8, 60, false } };
+    const double c4 = 261.63, g4 = 392.0;
+    bool ok = true;
+    auto check = [&ok] (const juce::String& what, double value, double expected, double tol)
+    {
+        const bool good = std::abs (value - expected) <= tol;
+        ok &= good;
+        std::cout << (good ? "OK  " : "NG  ") << what << ": " << juce::String (value, 3) << " (expected " << expected << ")\n";
+    };
+
+    for (int mode : { 1, 2 }) // 1 = Mono, 2 = Legato
+    {
+        const juce::String name = mode == 1 ? "Mono" : "Legato";
+        setParamValue (fm, "playMode", (float) mode);
+        setParamValue (fm, "glideTime", 0.0f);
+        const auto a = renderEvents (fm, ev, 2.3);
+        writeWav (outDir.getChildFile ("mono_" + name + ".wav"), a);
+
+        check (name + " freq @0.5s", freqAt (a, 0.5), c4, 2.0);
+        check (name + " freq @0.9s", freqAt (a, 0.9), g4, 2.0);
+        check (name + " freq @1.5s (前の音に戻る)", freqAt (a, 1.5), c4, 2.0);
+        // 押し替え直後の音量の落ち込み（直前の音量に対する比）
+        const double dip = minRms (a, 0.6, 0.75) / rmsAt (a, 0.55);
+        if (mode == 1)
+            check (name + " 押し替えでアタックし直す（音量比 < 0.5）", dip < 0.5 ? 1.0 : 0.0, 1.0, 0.0);
+        else
+            check (name + " 押し替えで途切れない（音量比 > 0.9）", dip > 0.9 ? 1.0 : 0.0, 1.0, 0.0);
+        std::cout << "      音量比 " << juce::String (dip, 3) << "\n";
+        check (name + " 全部離すと止まる", rmsAt (a, 2.25) < 1.0e-3 ? 1.0 : 0.0, 1.0, 0.0);
+    }
+
+    // グライド 0.2秒（Legato）: 中間点では周波数が幾何平均、0.25秒後には到着
+    setParamValue (fm, "playMode", 2.0f);
+    setParamValue (fm, "glideTime", 0.2f);
+    setParamValue (fm, "glideMode", 0.0f);
+    {
+        const auto a = renderEvents (fm, ev, 2.3);
+        writeWav (outDir.getChildFile ("mono_Glide.wav"), a);
+        check ("Glide freq @+0.1s", freqAt (a, 0.7), std::sqrt (c4 * g4), 6.0);
+        check ("Glide freq @+0.25s", freqAt (a, 0.85), g4, 2.0);
+        check ("Glide back @+0.1s", freqAt (a, 1.3), std::sqrt (c4 * g4), 6.0);
+    }
+
+    // Fingered: 離してから押した音はグライドしない
+    setParamValue (fm, "glideMode", 1.0f);
+    {
+        const std::vector<NoteEvent> ev2 { { 0.0, 60, true }, { 0.5, 60, false }, { 0.6, 67, true }, { 1.2, 67, false } };
+        const auto a = renderEvents (fm, ev2, 1.5);
+        check (juce::String::fromUTF8 ("Fingered 離して弾くとグライドなし @+0.05s"), freqAt (a, 0.66), g4, 2.0);
+    }
+
+    setParamValue (fm, "playMode", 0.0f);
+    setParamValue (fm, "glideTime", 0.0f);
+    setParamValue (fm, "glideMode", 0.0f);
+    fm.initVoice();
+    return ok;
+}
 } // namespace
 
 int main (int argc, char** argv)
@@ -225,6 +356,14 @@ int main (int argc, char** argv)
         fm.initVoice();
         const bool ok = stealTest (fm, outDir);
         std::cout << (ok ? "OK" : "NG") << "\n";
+        return ok ? 0 : 1;
+    }
+
+    if (argc >= 3 && juce::String (argv[1]) == "--mono")
+    {
+        const juce::File outDir { juce::String (argv[2]) };
+        outDir.createDirectory();
+        const bool ok = monoTest (fm, outDir);
         return ok ? 0 : 1;
     }
 
@@ -264,7 +403,7 @@ int main (int argc, char** argv)
                                            + "_" + safeName (names[i]) + ".wav"), all);
         }
         fm.applyBankVoice (0);
-        for (int page = 0; page < 3; ++page)
+        for (int page = 0; page < 3; ++page) // Main, Keyboard / Osc, LFO / Pitch EG
             snapshot (*proc, outDir, "syx_page" + juce::String (page + 1), page);
         return allOk ? 0 : 1;
     }
