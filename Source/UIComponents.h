@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Algorithms.h"
+#include "DX7Envelope.h"
 
 namespace UIColours
 {
@@ -14,6 +15,7 @@ inline const juce::Colour textDim    { 0xff8a8f99 };
 inline const juce::Colour carrier    { 0xffe8a33c }; // キャリア（音が出るオペレーター）
 inline const juce::Colour modulator  { 0xff4fb3bf }; // モジュレーター
 inline const juce::Colour track      { 0xff3a3e47 };
+inline const juce::Colour pitchEg    { 0xffb48ead }; // ピッチエンベロープ
 } // namespace UIColours
 
 //==============================================================================
@@ -265,4 +267,135 @@ private:
     int algorithm = -1;
     std::uint8_t enabledMask = 0x3f;
     std::array<juce::Rectangle<float>, 6> rects;  // クリック判定にも使う
+};
+
+//==============================================================================
+// エンベロープ（R1〜R4 / L1〜L4）の形。実際の音と同じ DX7Envelope を動かして描く。
+// 縦軸は dB（0〜-75dB。DX7のレベルとほぼ比例）、横軸は時間の平方根（短いアタックも長い減衰も見えるように）。
+// 左が押鍵中（Level 3 に着くまで）、短い保持の区間をはさんで右が離鍵後。
+class EnvelopeView final : public juce::Component
+{
+public:
+    EnvelopeView() { setInterceptsMouseClicks (false, false); }
+
+    void setEnvelope (const std::array<int, 4>& r, const std::array<int, 4>& l)
+    {
+        if (r == rates && l == levels && ! onPts.empty())
+            return;
+        rates = r;
+        levels = l;
+        simulate();
+        repaint();
+    }
+
+    void setAccent (juce::Colour c)
+    {
+        if (c != accent)
+        {
+            accent = c;
+            repaint();
+        }
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto area = getLocalBounds().toFloat().reduced (2.0f, 1.0f);
+        g.setColour (UIColours::background);
+        g.fillRoundedRectangle (area, 4.0f);
+
+        auto labels = area.removeFromTop (12.0f);
+        auto r = area.reduced (4.0f, 3.0f);
+
+        constexpr float holdW = 10.0f;
+        const double total = std::max (1.0, std::sqrt (onTime) + std::sqrt (offTime)); // 最低でも1秒相当の幅
+        const double scale = (r.getWidth() - holdW) / total;
+        const float xHold = r.getX() + (float) (std::sqrt (onTime) * scale);
+        const float xOff = xHold + holdW;
+        auto y = [&] (float db) { return r.getBottom() - (db - kFloorDb) / -kFloorDb * r.getHeight(); };
+
+        juce::Path curve;
+        curve.startNewSubPath (r.getX(), y (onPts.front().db));
+        for (const auto& p : onPts)
+            curve.lineTo (r.getX() + (float) (std::sqrt (p.t) * scale), y (p.db));
+        for (const auto& p : offPts)
+            curve.lineTo (xOff + (float) (std::sqrt (p.t) * scale), y (p.db));
+        const float xEnd = xOff + (float) (std::sqrt (offTime) * scale);
+
+        juce::Path fill (curve);
+        fill.lineTo (xEnd, r.getBottom());
+        fill.lineTo (r.getX(), r.getBottom());
+        fill.closeSubPath();
+        g.setColour (accent.withAlpha (0.15f));
+        g.fillPath (fill);
+
+        // 離鍵の位置
+        g.setColour (UIColours::track);
+        g.drawVerticalLine ((int) std::round (xOff), r.getY(), r.getBottom());
+
+        g.setColour (accent);
+        g.strokePath (curve, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        // 押鍵中・離鍵後の長さ
+        g.setColour (UIColours::textDim);
+        g.setFont (juce::FontOptions (9.0f));
+        g.drawText (formatTime (onTime, onCapped), labels.withRight (xOff).withTrimmedLeft (4.0f), juce::Justification::centredLeft);
+        g.drawText (formatTime (offTime, offCapped), labels.withLeft (xOff + 2.0f).withTrimmedRight (2.0f), juce::Justification::centredLeft);
+    }
+
+private:
+    static constexpr float kFloorDb = -75.0f;
+    static constexpr double kSimRate = 1000.0, kMaxSeconds = 30.0;
+    struct Point { double t; float db; };
+
+    static juce::String formatTime (double sec, bool capped)
+    {
+        if (capped)
+            return ">" + juce::String ((int) kMaxSeconds) + "s";
+        return sec < 1.0 ? juce::String (juce::roundToInt (sec * 1000.0)) + "ms" : juce::String (sec, 1) + "s";
+    }
+
+    static float toDb (float amp) { return amp > 0.0f ? juce::jmax (kFloorDb, 20.0f * std::log10 (amp)) : kFloorDb; }
+
+    // 区間を進め、形が変わるところだけ点を残す。経過秒数を返す
+    static double run (DX7Envelope& env, std::vector<Point>& pts, bool untilHold, bool& capped)
+    {
+        const int maxSteps = (int) (kMaxSeconds * kSimRate);
+        int n = 0, lastStage = env.getStage();
+        float lastDb = pts.back().db;
+        auto running = [&] { return untilHold ? env.getStage() < 3 : env.getStage() < 4; };
+        while (running() && n < maxSteps)
+        {
+            const float db = toDb (env.next());
+            ++n;
+            if (std::abs (db - lastDb) > 0.25f || env.getStage() != lastStage || ! running())
+            {
+                pts.push_back ({ n / kSimRate, db });
+                lastDb = db;
+                lastStage = env.getStage();
+            }
+        }
+        capped = running();
+        if (capped)
+            pts.push_back ({ n / kSimRate, lastDb });
+        return n / kSimRate;
+    }
+
+    void simulate()
+    {
+        DX7Envelope env;
+        env.setSampleRate (kSimRate);
+        env.setParameters (rates, levels, 127 << 5, 0); // 出力レベル99（Level 99 = 0dB）
+        onPts.assign (1, { 0.0, kFloorDb });
+        env.noteOn();
+        onTime = run (env, onPts, true, onCapped);
+        offPts.assign (1, { 0.0, onPts.back().db });
+        env.noteOff();
+        offTime = run (env, offPts, false, offCapped);
+    }
+
+    std::array<int, 4> rates {}, levels {};
+    std::vector<Point> onPts, offPts;
+    double onTime = 0.0, offTime = 0.0;
+    bool onCapped = false, offCapped = false;
+    juce::Colour accent { UIColours::modulator };
 };

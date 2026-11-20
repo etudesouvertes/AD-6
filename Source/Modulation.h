@@ -147,6 +147,8 @@ public:
         computeStage();
     }
 
+    int getStage() const { return stage; }  // 0〜2: 押鍵中の段階, 3: 保持または離鍵後, 4: 終了
+
     double next()
     {
         if (stage < 3 || (stage == 3 && ! down))

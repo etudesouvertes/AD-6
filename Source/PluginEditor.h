@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "UIComponents.h"
+#include "EGEditor.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 class AnalogFMEditor final : public juce::AudioProcessorEditor,
@@ -15,12 +16,13 @@ public:
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
-    void setPage (int page);  // 0 = Main, 1 = Keyboard / Osc, 2 = LFO / Pitch EG
+    void setPage (int page);  // 0 = Main, 1 = Keyboard / Osc, 2 = LFO / Pitch EG, 3 = EG
     void setPcKeyOctave (int octave);
 
 private:
     void timerCallback() override;
     void updateOperatorColours();
+    void updateEnvelopeViews();
     void refreshBankBox();
     void chooseSyxFile();
 
@@ -36,17 +38,21 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
     AlgorithmView algorithmView;
 
-    juce::TextButton mainPageButton { "Main" }, scalingPageButton { "Keyboard / Osc" }, modPageButton { "LFO / Pitch EG" };
+    juce::TextButton mainPageButton { "Main" }, scalingPageButton { "Keyboard / Osc" }, modPageButton { "LFO / Pitch EG" }, egPageButton { "EG" };
     int page = 0;
 
     std::vector<std::unique_ptr<Knob>> globalKnobs;
     // [ページ][オペレーター] のノブ
     std::array<std::array<std::vector<std::unique_ptr<Knob>>, 6>, 2> opKnobs;
     std::array<juce::Rectangle<int>, 6> opRowBounds;
+    std::array<EnvelopeView, 6> envViews;  // Main ページ: R1〜L4 の形
     // LFO / Pitch EG ページ: [区画] のノブ
     static constexpr int kModSections = 4;
     std::array<std::vector<std::unique_ptr<Knob>>, kModSections> modKnobs;
     std::array<juce::Rectangle<int>, kModSections> modSectionBounds;
+    // EG ページ: OP1〜6 とピッチEG（ドラッグで編集）
+    std::vector<std::unique_ptr<EGEditor>> egEditors;
+    juce::Rectangle<int> egHelpBounds;
     juce::Rectangle<int> globalPanel, algPanel;
     std::uint8_t shownCarrierMask = 0, shownEnabledMask = 0x3f;
     int operatorLabelAt (juce::Point<int> pos) const;  // オペレーター名の場所なら0〜5、それ以外は-1

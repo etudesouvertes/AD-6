@@ -54,6 +54,7 @@ public:
 
     void reset() { stage = 4; level = 0.0; down = false; }
     bool isActive() const { return stage < 4; }
+    int getStage() const { return stage; }  // 0〜2: 押鍵中の段階, 3: 保持または離鍵後, 4: 終了
 
     // 1サンプル進め、振幅(0〜1)を返す
     float next()

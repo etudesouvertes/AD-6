@@ -403,7 +403,7 @@ int main (int argc, char** argv)
                                            + "_" + safeName (names[i]) + ".wav"), all);
         }
         fm.applyBankVoice (0);
-        for (int page = 0; page < 3; ++page) // Main, Keyboard / Osc, LFO / Pitch EG
+        for (int page = 0; page < 4; ++page) // Main, Keyboard / Osc, LFO / Pitch EG, EG
             snapshot (*proc, outDir, "syx_page" + juce::String (page + 1), page);
         return allOk ? 0 : 1;
     }
