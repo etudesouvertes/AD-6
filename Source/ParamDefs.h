@@ -11,11 +11,11 @@ enum Index
     coarse, fine, detune, level, velSens,
     r1, r2, r3, r4, l1, l2, l3, l4,
     mode, rateScale, breakPoint, leftDepth, rightDepth, leftCurve, rightCurve, ams,
-    shape, drive,
+    shape, drive, enabled,
     count
 };
 
-enum class Kind { Int, Float, Choice };
+enum class Kind { Int, Float, Choice, Bool };
 
 struct Def
 {
@@ -51,6 +51,7 @@ inline constexpr std::array<Def, count> defs { {
     { "ams",        "Amp Mod Sens",  "AMS",     Kind::Int,    0,  3, 0, nullptr },
     { "shape",      "Shape (Sin-Tri)", "Sin-Tri", Kind::Float, 0, 1, 0, nullptr },
     { "drive",      "Drive",         "Drive",   Kind::Float,  0,  1, 0, nullptr },
+    { "on",         "On",            "On",      Kind::Bool,   0,  1, 1, nullptr },
 } };
 
 inline juce::String id (int op, Index p) { return "op" + juce::String (op + 1) + "_" + defs[(size_t) p].suffix; }

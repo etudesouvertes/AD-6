@@ -112,9 +112,12 @@ private:
 
 //==============================================================================
 // 選択中のアルゴリズムの結線図
+// オペレーターの箱をクリックすると onToggle(オペレーター番号0〜5) を呼ぶ
 class AlgorithmView final : public juce::Component
 {
 public:
+    std::function<void (int)> onToggle;
+
     void setAlgorithm (int index)
     {
         if (index != algorithm)
@@ -122,6 +125,30 @@ public:
             algorithm = index;
             repaint();
         }
+    }
+
+    void setEnabledMask (std::uint8_t mask)
+    {
+        if (mask != enabledMask)
+        {
+            enabledMask = mask;
+            repaint();
+        }
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        for (int i = 0; i < 6; ++i)
+            if (rects[(size_t) i].expanded (2.0f).contains (e.position) && onToggle)
+                onToggle (i);
+    }
+
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        bool over = false;
+        for (auto& r : rects)
+            over |= r.expanded (2.0f).contains (e.position);
+        setMouseCursor (over ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
     }
 
     void paint (juce::Graphics& g) override
@@ -168,7 +195,6 @@ public:
         const float rowH = (area.getHeight() - box) / (float) (maxDepth + 1);
         const float originX = area.getCentreX() - colW * maxCol * 0.5f;
 
-        std::array<juce::Rectangle<float>, 6> rects;
         for (size_t i = 0; i < 6; ++i)
         {
             const float cx = originX + col[i] * colW;
@@ -210,18 +236,33 @@ public:
             g.strokePath (p, juce::PathStrokeType (1.5f));
         }
 
-        // オペレーターの箱
+        // オペレーターの箱（Off は枠線だけ）
         for (size_t i = 0; i < 6; ++i)
         {
             const bool isCarrier = (alg.carrierMask >> i) & 1u;
-            g.setColour (isCarrier ? UIColours::carrier : UIColours::modulator);
-            g.fillRoundedRectangle (rects[i], 4.0f);
-            g.setColour (UIColours::background);
+            const bool on = (enabledMask >> i) & 1u;
+            const auto colour = isCarrier ? UIColours::carrier : UIColours::modulator;
             g.setFont (juce::FontOptions (box * 0.55f, juce::Font::bold));
+            if (on)
+            {
+                g.setColour (colour);
+                g.fillRoundedRectangle (rects[i], 4.0f);
+                g.setColour (UIColours::background);
+            }
+            else
+            {
+                g.setColour (UIColours::panel);
+                g.fillRoundedRectangle (rects[i], 4.0f);
+                g.setColour (colour.withAlpha (0.6f));
+                g.drawRoundedRectangle (rects[i].reduced (0.75f), 4.0f, 1.5f);
+                g.setColour (UIColours::textDim);
+            }
             g.drawText (juce::String ((int) i + 1), rects[i], juce::Justification::centred);
         }
     }
 
 private:
     int algorithm = -1;
+    std::uint8_t enabledMask = 0x3f;
+    std::array<juce::Rectangle<float>, 6> rects;  // クリック判定にも使う
 };

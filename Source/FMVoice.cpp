@@ -214,7 +214,8 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
             float amp = st.envs[ui].next();
             if (ampSens[ui] > 0.0 && ampMod > 0.0)
                 amp *= (float) std::exp2 (-ampMod * ampSens[ui]);
-            const float y = st.ops[ui].tick (instHz * invSr, o.shape, o.drive) * amp;
+            // Off のオペレーターはオシレーターを回さない（エンベロープは進めておく）
+            const float y = o.enabled ? st.ops[ui].tick (instHz * invSr, o.shape, o.drive) * amp : 0.0f;
 
             // 変調指数 = 振幅 × 4π。モジュレーター周波数に比例した偏移にすることで位相変調(DX7)と同じ効き方になる
             modIdx[ui] = y * DX7::kMaxModIndex;

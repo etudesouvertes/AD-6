@@ -280,6 +280,17 @@ int main (int argc, char** argv)
     writeWav (outDir.getChildFile ("init.wav"), all);
     snapshot (*proc, outDir, "init");
 
+    // オペレーター On/Off: キャリアのOP1をOffにすると無音、モジュレーターをOffにした画面も保存
+    fm.toggleOperator (0);
+    const float offPeak = renderNotes (*proc, { 60 }, 0.5, 0.1).getMagnitude (0, 0, (int) (0.6 * kSr / kBlock) * kBlock);
+    std::cout << (offPeak < 1.0e-4f ? "OK  " : "NG  ") << "OP1 off -> peak " << offPeak << "\n";
+    allOk &= offPeak < 1.0e-4f; // -80dB未満（直前の音のフィルター残りは許容）
+    fm.toggleOperator (0);
+    fm.toggleOperator (2);
+    fm.toggleOperator (4);
+    snapshot (*proc, outDir, "opoff");
+    fm.initVoice();
+
     // 引数2つ目以降のアルゴリズム番号の結線図
     for (int a = 2; a < argc; ++a)
     {

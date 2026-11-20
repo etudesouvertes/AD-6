@@ -45,6 +45,8 @@ public:
     bool loadSyx (const juce::MemoryBlock& data, const juce::String& name, juce::String& message);
     void applyBankVoice (int index);
     void initVoice();  // 全パラメーターを初期値へ（サイン波1つ）
+    bool isOperatorOn (int op) const { return opRaw[(size_t) op][OpParam::enabled]->load() > 0.5f; }
+    void toggleOperator (int op);
 
     // PCキーボードの Z キーに割り当てるオクターブ（MIDIノート = 12 × この値）。画面の設定、状態に保存する
     std::atomic<int> pcKeyOctave { 5 }; // 5 → Z = C3 (ノート60)

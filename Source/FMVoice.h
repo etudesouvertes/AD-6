@@ -17,6 +17,7 @@ struct OpParams
     std::array<int, 4> rates { 99, 99, 99, 99 }, levels { 99, 99, 99, 0 };
     int rateScale = 0, breakPoint = 39, leftDepth = 0, rightDepth = 0, leftCurve = 0, rightCurve = 0;
     float shape = 0.0f, drive = 0.0f;
+    bool enabled = true;  // Off なら出力0（キャリアは無音、モジュレーターは変調なし）
 };
 
 // ブロックごとに読み出すパラメーターの値

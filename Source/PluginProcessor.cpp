@@ -117,6 +117,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout AnalogFMProcessor::createLay
                 case OpParam::Kind::Float:
                     g->addChild (makeFloat (id, prefix + d.name, { d.min, d.max, 0.001f }, def));
                     break;
+                case OpParam::Kind::Bool:
+                    g->addChild (std::make_unique<AudioParameterBool> (ParameterID { id, 1 }, prefix + d.name, def > 0.5f));
+                    break;
                 case OpParam::Kind::Choice:
                     g->addChild (std::make_unique<AudioParameterChoice> (
                         ParameterID { id, 1 }, prefix + d.name, StringArray::fromTokens (d.choices, "|", ""), (int) def));
@@ -154,6 +157,7 @@ void AnalogFMProcessor::updateVoiceParams()
         o.rightCurve = get (rightCurve);
         o.shape      = r[shape]->load();
         o.drive      = r[drive]->load();
+        o.enabled    = r[enabled]->load() > 0.5f;
     }
     voiceParams.algorithm     = (int) std::lround (algorithmRaw->load()) - 1;
     voiceParams.feedback      = (int) std::lround (feedbackRaw->load());
@@ -192,6 +196,16 @@ void AnalogFMProcessor::resetToDefaults()
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
             if (rp->getParameterID() != "masterGain" && rp->getParameterID() != "voices") // 演奏環境の設定は残す
                 rp->setValueNotifyingHost (rp->getDefaultValue());
+}
+
+void AnalogFMProcessor::toggleOperator (int op)
+{
+    if (auto* p = apvts.getParameter (OpParam::id (op, OpParam::enabled)))
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (isOperatorOn (op) ? 0.0f : 1.0f);
+        p->endChangeGesture();
+    }
 }
 
 void AnalogFMProcessor::initVoice()
@@ -266,6 +280,7 @@ void AnalogFMProcessor::applyBankVoice (int index)
         // DX7には無いアナログ要素は0に（Driftは全体の好みとして残す）
         setParam (id (op, shape), 0.0f);
         setParam (id (op, drive), 0.0f);
+        setParam (id (op, enabled), 1.0f); // DX7と同じく音色を選ぶと全オペレーターOn
     }
     setParam ("algorithm", at (Off::algorithm, 31) + 1.0f);
     setParam ("feedback",  at (Off::feedback, 7));

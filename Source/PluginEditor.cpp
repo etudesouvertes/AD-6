@@ -68,6 +68,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     keySyncAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, "keySync", keySyncButton);
     addAndMakeVisible (keySyncButton);
 
+    algorithmView.onToggle = [this] (int op) { processor.toggleOperator (op); };
     addAndMakeVisible (algorithmView);
 
     // 全体のノブ
@@ -220,9 +221,16 @@ void AnalogFMEditor::timerCallback()
     algorithmView.setAlgorithm (alg);
 
     const auto mask = AlgorithmTable::get()[(size_t) juce::jlimit (0, 31, alg)].carrierMask;
-    if (mask != shownCarrierMask)
+    std::uint8_t enabledMask = 0;
+    for (int op = 0; op < 6; ++op)
+        if (processor.isOperatorOn (op))
+            enabledMask |= (std::uint8_t) (1u << op);
+    algorithmView.setEnabledMask (enabledMask);
+
+    if (mask != shownCarrierMask || enabledMask != shownEnabledMask)
     {
         shownCarrierMask = mask;
+        shownEnabledMask = enabledMask;
         updateOperatorColours();
     }
 
@@ -244,8 +252,12 @@ void AnalogFMEditor::updateOperatorColours()
         for (size_t op = 0; op < 6; ++op)
         {
             const bool isCarrier = (shownCarrierMask >> op) & 1u;
+            const bool on = (shownEnabledMask >> op) & 1u;
             for (auto& k : pg[op])
+            {
                 k->setAccent (isCarrier ? UIColours::carrier : UIColours::modulator);
+                k->setAlpha (on ? 1.0f : 0.35f);
+            }
         }
     repaint();
 }
@@ -284,20 +296,44 @@ void AnalogFMEditor::paint (juce::Graphics& g)
     {
         const auto r = opRowBounds[op];
         const bool isCarrier = (shownCarrierMask >> op) & 1u;
+        const bool on = (shownEnabledMask >> op) & 1u;
         g.setColour (panel);
         g.fillRoundedRectangle (r.toFloat(), 6.0f);
 
+        // オペレーター名（クリックで On/Off）
         auto labelArea = r.withWidth (kRowLabelW).toFloat();
-        g.setColour (isCarrier ? carrier : modulator);
+        g.setColour ((isCarrier ? carrier : modulator).withAlpha (on ? 1.0f : 0.3f));
         g.fillRoundedRectangle (labelArea.removeFromLeft (4.0f).reduced (0.0f, 8.0f), 2.0f);
 
-        g.setColour (text);
+        g.setColour (on ? text : textDim);
         g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
         g.drawText ("OP" + juce::String ((int) op + 1), labelArea.withTrimmedTop (14.0f).removeFromTop (22.0f), juce::Justification::centred);
         g.setColour (textDim);
         g.setFont (juce::FontOptions (10.0f));
-        g.drawText (isCarrier ? "CARRIER" : "MOD", labelArea.withTrimmedTop (36.0f).removeFromTop (14.0f), juce::Justification::centred);
+        g.drawText (on ? (isCarrier ? "CARRIER" : "MOD") : "OFF", labelArea.withTrimmedTop (36.0f).removeFromTop (14.0f), juce::Justification::centred);
     }
+}
+
+int AnalogFMEditor::operatorLabelAt (juce::Point<int> pos) const
+{
+    if (page == 2)
+        return -1;
+    for (int op = 0; op < 6; ++op)
+        if (opRowBounds[(size_t) op].withWidth (kRowLabelW).contains (pos))
+            return op;
+    return -1;
+}
+
+void AnalogFMEditor::mouseDown (const juce::MouseEvent& e)
+{
+    if (const int op = operatorLabelAt (e.getPosition()); op >= 0)
+        processor.toggleOperator (op);
+}
+
+void AnalogFMEditor::mouseMove (const juce::MouseEvent& e)
+{
+    setMouseCursor (operatorLabelAt (e.getPosition()) >= 0 ? juce::MouseCursor::PointingHandCursor
+                                                         : juce::MouseCursor::NormalCursor);
 }
 
 void AnalogFMEditor::resized()

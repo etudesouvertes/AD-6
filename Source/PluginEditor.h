@@ -13,6 +13,8 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
     void setPage (int page);  // 0 = Main, 1 = Keyboard / Osc, 2 = LFO / Pitch EG
     void setPcKeyOctave (int octave);
 
@@ -46,7 +48,8 @@ private:
     std::array<std::vector<std::unique_ptr<Knob>>, kModSections> modKnobs;
     std::array<juce::Rectangle<int>, kModSections> modSectionBounds;
     juce::Rectangle<int> globalPanel, algPanel;
-    std::uint8_t shownCarrierMask = 0;
+    std::uint8_t shownCarrierMask = 0, shownEnabledMask = 0x3f;
+    int operatorLabelAt (juce::Point<int> pos) const;  // オペレーター名の場所なら0〜5、それ以外は-1
     int shownBankVersion = -1, shownBankVoice = -2;
 
     juce::MidiKeyboardComponent keyboard;
