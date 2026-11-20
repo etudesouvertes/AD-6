@@ -83,7 +83,8 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     // 全体のノブ
     const std::pair<const char*, const char*> globals[] = {
         { "algorithm", "Algorithm" }, { "feedback", "Feedback" }, { "transpose", "Transpose" }, { "drift", "Drift" },
-        { "voices", "Voices" }, { "masterGain", "Master" },
+        { "voices", "Voices" }, { "unison", "Unison" }, { "uniDetune", "Uni Detune" }, { "uniSpread", "Spread" },
+        { "masterGain", "Master" },
     };
     for (const auto& [id, title] : globals)
     {

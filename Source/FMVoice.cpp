@@ -81,6 +81,10 @@ void FMVoice::legatoTo (int midiNote, bool glide)
 void FMVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, int pitchWheel)
 {
     auto& s = state;
+    s.unisonIndex = nextUnisonIndex;
+    s.unisonCount = nextUnisonCount;
+    nextUnisonIndex = 0;
+    nextUnisonCount = 1;
     setNoteScaling (s, juce::jlimit (0, 127, midiNote + params.transpose));
     startGlide (s, feed.glideFrom);
     feed.glideFrom = std::numeric_limits<double>::quiet_NaN();
@@ -96,7 +100,7 @@ void FMVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, int p
     for (size_t i = 0; i < 6; ++i)
     {
         s.velOffset[i] = DX7::scaleVelocity (midiVelocity, params.ops[i].velSens);
-        s.ops[i].noteOn (params.drift, params.keySync);
+        s.ops[i].noteOn (params.drift, params.keySync, s.unisonCount > 1);
     }
     updateEnvelopes (s);
     for (auto& e : s.envs)
@@ -172,7 +176,22 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
         followsPitch[i] = ! o.fixed;
     }
     const double fbAmount = DX7::feedbackIndex (p.feedback);
-    const float outGain = 0.2f / std::sqrt ((float) alg.numCarriers);
+    float outGain = 0.2f / std::sqrt ((float) alg.numCarriers);
+
+    // ユニゾン: 重ねたボイスを音程は -Detune〜+Detune、定位は左〜右に均等に並べる
+    std::array<float, 2> chGain { 1.0f, 1.0f };
+    if (st.unisonCount > 1)
+    {
+        const double pos = 2.0 * st.unisonIndex / (st.unisonCount - 1) - 1.0; // -1〜+1
+        const double ratio = std::exp2 (pos * p.uniDetune / 1200.0);
+        for (size_t i = 0; i < 6; ++i)
+            if (followsPitch[i])
+                nominalHz[i] *= ratio;
+        // 等パワーの定位（中央で左右とも1）
+        const double angle = (pos * p.uniSpread + 1.0) * juce::MathConstants<double>::pi * 0.25;
+        chGain = { (float) (std::sqrt (2.0) * std::cos (angle)), (float) (std::sqrt (2.0) * std::sin (angle)) };
+        outGain /= std::sqrt ((float) st.unisonCount);
+    }
 
     // LFO・モジュレーションホイールの深さ（ブロック中は固定）
     const auto [delayRate1, delayRate2] = DX7Mod::lfoDelayRates (p.lfoDelay);
@@ -280,8 +299,11 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
 
         const float s = mix * outGain * gain;
         gain += gainStep;
-        for (int ch = 0; ch < out.getNumChannels(); ++ch)
-            out.addSample (ch, startSample + n, s);
+        if (out.getNumChannels() == 1)
+            out.addSample (0, startSample + n, s);
+        else
+            for (int ch = 0; ch < out.getNumChannels(); ++ch)
+                out.addSample (ch, startSample + n, s * chGain[(size_t) juce::jmin (ch, 1)]);
 
         // キャリアのエンベロープがすべて終わったら発音終了
         bool anyCarrierActive = false;
@@ -353,32 +375,62 @@ void FMSynth::noteOn (int midiChannel, int midiNoteNumber, float velocity)
 
     if (! isMono())
     {
-        feed.glideFrom = shouldGlide (playedLegato) ? feed.lastPitch : std::numeric_limits<double>::quiet_NaN();
-        juce::Synthesiser::noteOn (midiChannel, midiNoteNumber, velocity);
+        const double glideFrom = shouldGlide (playedLegato) ? feed.lastPitch : std::numeric_limits<double>::quiet_NaN();
+        auto* sound = getSound (0).get();
+        if (sound == nullptr)
+            return;
+
+        // 同じ鍵盤がまだ鳴っていれば離鍵扱いにしてから鳴らし直す（JUCE標準と同じ）
+        for (int i = 0; i < getNumVoices(); ++i)
+            if (auto* v = getVoice (i); v->getCurrentlyPlayingNote() == midiNoteNumber && v->isPlayingChannel (midiChannel))
+                stopVoice (v, 1.0f, true);
+
+        const int count = unisonCount();
+        for (int u = 0; u < count; ++u)
+            if (auto* v = dynamic_cast<FMVoice*> (findFreeVoice (sound, midiChannel, midiNoteNumber, isNoteStealingEnabled())))
+            {
+                v->setUnison (u, count);
+                feed.glideFrom = glideFrom;
+                startVoice (v, sound, midiChannel, midiNoteNumber, velocity);
+            }
         feed.glideFrom = std::numeric_limits<double>::quiet_NaN();
         return;
     }
 
-    auto* v = dynamic_cast<FMVoice*> (getVoice (0));
+    auto* v = monoVoice (0);
     if (v == nullptr)
         return;
 
     if (params.playMode == VoiceParams::PlayMode::Legato && playedLegato && v->isVoiceActive() && v->isKeyDown())
-        v->legatoTo (midiNoteNumber, shouldGlide (true));
+    {
+        for (int u = 0; u < activeVoiceCount(); ++u)
+            if (auto* uv = monoVoice (u); uv != nullptr && uv->isVoiceActive())
+                uv->legatoTo (midiNoteNumber, shouldGlide (true));
+    }
     else
+    {
         monoRetrigger (midiChannel, midiNoteNumber, velocity, playedLegato);
+    }
 }
 
 void FMSynth::monoRetrigger (int midiChannel, int note, float velocity, bool playedLegato)
 {
-    auto* v = dynamic_cast<FMVoice*> (getVoice (0));
+    auto* v = monoVoice (0);
     auto* sound = getSound (0).get();
     if (v == nullptr || sound == nullptr)
         return;
 
-    feed.glideFrom = shouldGlide (playedLegato) ? (v->isVoiceActive() ? v->currentPitch() : feed.lastPitch)
-                                                : std::numeric_limits<double>::quiet_NaN();
-    startVoice (v, sound, midiChannel, note, velocity); // 鳴っている音は短いフェードで止まる
+    const double glideFrom = shouldGlide (playedLegato) ? (v->isVoiceActive() ? v->currentPitch() : feed.lastPitch)
+                                                        : std::numeric_limits<double>::quiet_NaN();
+    // 先頭からユニゾンの数だけのボイスで鳴らす（鳴っている音は短いフェードで止まる）
+    const int count = activeVoiceCount();
+    for (int u = 0; u < count; ++u)
+        if (auto* uv = monoVoice (u))
+        {
+            uv->setUnison (u, count);
+            feed.glideFrom = glideFrom;
+            startVoice (uv, sound, midiChannel, note, velocity);
+        }
     feed.glideFrom = std::numeric_limits<double>::quiet_NaN();
 }
 
@@ -397,7 +449,7 @@ void FMSynth::noteOff (int midiChannel, int midiNoteNumber, float velocity, bool
     if (! wasSounding)
         return; // 鳴っていない（後から押した音に隠れている）鍵盤を離しただけ
 
-    auto* v = dynamic_cast<FMVoice*> (getVoice (0));
+    auto* v = monoVoice (0);
     if (v == nullptr || ! v->isVoiceActive())
         return;
 
@@ -406,20 +458,33 @@ void FMSynth::noteOff (int midiChannel, int midiNoteNumber, float velocity, bool
         // まだ押さえている前の音に戻る
         const int prev = heldNotes.back();
         if (params.playMode == VoiceParams::PlayMode::Legato)
-            v->legatoTo (prev, shouldGlide (true));
+        {
+            for (int u = 0; u < activeVoiceCount(); ++u)
+                if (auto* uv = monoVoice (u); uv != nullptr && uv->isVoiceActive())
+                    uv->legatoTo (prev, shouldGlide (true));
+        }
         else
+        {
             monoRetrigger (midiChannel, prev, lastVelocity, true);
+        }
         return;
     }
 
-    if (juce::isPositiveAndBelow (midiChannel, (int) pedalDown.size()) && pedalDown[(size_t) midiChannel])
+    const bool pedal = juce::isPositiveAndBelow (midiChannel, (int) pedalDown.size()) && pedalDown[(size_t) midiChannel];
+    for (int u = 0; u < activeVoiceCount(); ++u)
     {
-        v->setKeyDown (false);
-        v->setSustainPedalDown (true); // ペダルを離したときに止まる
-    }
-    else
-    {
-        stopVoice (v, velocity, allowTailOff);
+        auto* uv = monoVoice (u);
+        if (uv == nullptr || ! uv->isVoiceActive())
+            continue;
+        if (pedal)
+        {
+            uv->setKeyDown (false);
+            uv->setSustainPedalDown (true); // ペダルを離したときに止まる
+        }
+        else
+        {
+            stopVoice (uv, velocity, allowTailOff);
+        }
     }
 }
 

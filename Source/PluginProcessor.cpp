@@ -32,6 +32,9 @@ AnalogFMProcessor::AnalogFMProcessor()
     transposeRaw     = apvts.getRawParameterValue ("transpose");
     keySyncRaw       = apvts.getRawParameterValue ("keySync");
     voicesRaw        = apvts.getRawParameterValue ("voices");
+    unisonRaw        = apvts.getRawParameterValue ("unison");
+    uniDetuneRaw     = apvts.getRawParameterValue ("uniDetune");
+    uniSpreadRaw     = apvts.getRawParameterValue ("uniSpread");
     playModeRaw      = apvts.getRawParameterValue ("playMode");
     glideTimeRaw     = apvts.getRawParameterValue ("glideTime");
     glideModeRaw     = apvts.getRawParameterValue ("glideMode");
@@ -66,6 +69,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout AnalogFMProcessor::createLay
     global->addChild (makeInt ("transpose", "Transpose", -24, 24, 0));
     global->addChild (std::make_unique<AudioParameterBool> (ParameterID { "keySync", 1 }, "Osc Key Sync", true));
     global->addChild (makeInt ("voices", "Voices", 1, kMaxVoices, 16));
+    global->addChild (makeInt ("unison", "Unison", 1, kMaxUnison, 1));
+    global->addChild (makeFloat ("uniDetune", "Unison Detune", { 0.0f, 50.0f, 0.1f }, 10.0f, "ct"));
+    global->addChild (makeFloat ("uniSpread", "Unison Spread", { 0.0f, 100.0f, 1.0f }, 50.0f, "%"));
     global->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "playMode", 1 }, "Play Mode",
                                                               StringArray { "Poly", "Mono", "Legato" }, 0));
     global->addChild (makeFloat ("glideTime", "Glide Time", { 0.0f, 2.0f, 0.001f, 0.4f }, 0.0f, "s"));
@@ -190,6 +196,9 @@ void AnalogFMProcessor::updateVoiceParams()
     voiceParams.transpose     = (int) std::lround (transposeRaw->load());
     voiceParams.keySync       = keySyncRaw->load() > 0.5f;
     voiceParams.numVoices     = (int) std::lround (voicesRaw->load());
+    voiceParams.unison        = (int) std::lround (unisonRaw->load());
+    voiceParams.uniDetune     = uniDetuneRaw->load();
+    voiceParams.uniSpread     = uniSpreadRaw->load() * 0.01f;
     voiceParams.playMode      = (VoiceParams::PlayMode) juce::jlimit (0, 2, (int) std::lround (playModeRaw->load()));
     voiceParams.glideTime     = glideTimeRaw->load();
     voiceParams.glideFingered = glideModeRaw->load() > 0.5f;

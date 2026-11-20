@@ -23,10 +23,13 @@ public:
         driftRatio = 1.0;
     }
 
-    // 発音時に呼ぶ。keySync = true なら位相を0から、false なら前の位相のまま鳴らし続ける（フリーラン）
-    void noteOn (float driftAmount, bool keySync)
+    // 発音時に呼ぶ。keySync = true なら位相を0から、false なら前の位相のまま鳴らし続ける（フリーラン）。
+    // randomPhase = true なら位相を乱数で決める（ユニゾンで重ねた音の出だしを揃えないため）
+    void noteOn (float driftAmount, bool keySync, bool randomPhase = false)
     {
-        if (keySync)
+        if (randomPhase)
+            phase = rng.nextDouble();
+        else if (keySync)
             phase = 0.0;
         staticCents = (rng.nextDouble() * 2.0 - 1.0) * kStaticCents * driftAmount;
         driftCounter = 0;

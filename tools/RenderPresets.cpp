@@ -6,6 +6,7 @@
 //   AnalogFMRender.exe --steal <出力フォルダ>                    … 音の差し替え時のクリック検査
 //   AnalogFMRender.exe --mono <出力フォルダ>                     … Mono / Legato / グライドの検査
 //   AnalogFMRender.exe --digital <出力フォルダ>                  … Digital(位相変調) / Analog(周波数変調) の検査
+//   AnalogFMRender.exe --unison <出力フォルダ> [file.syx]         … ユニゾンの検査（.syx があれば1音色目で聴き比べ用wav）
 //   --syx の最後に --as-digital を付けると、音色をすべて Digital のオペレーターで鳴らす
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -466,6 +467,127 @@ bool digitalTest (AnalogFMProcessor& fm, const juce::File& outDir)
     fm.initVoice();
     return ok;
 }
+
+// ---- ユニゾンの検査 ----
+juce::String J (const char* s) { return juce::String::fromUTF8 (s); }
+
+bool unisonTest (AnalogFMProcessor& fm, const juce::File& outDir, const juce::File& syx)
+{
+    bool ok = true;
+    auto check = [&ok] (const juce::String& what, bool good, const juce::String& detail)
+    {
+        ok &= good;
+        std::cout << (good ? "OK  " : "NG  ") << what << ": " << detail << "\n";
+    };
+    auto prep = [&fm] (int unison, float detune, float spread)
+    {
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "unison", (float) unison);
+        setParamValue (fm, "uniDetune", detune);
+        setParamValue (fm, "uniSpread", spread);
+    };
+    auto cents = [] (double f, double c) { return f * std::exp2 (c / 1200.0); };
+    const std::vector<NoteEvent> a4 { { 0.0, 69, true }, { 2.0, 69, false } };
+
+    // 1) Unison 3 / Detune 20セント: 440Hz の -20 / 0 / +20 セントに山がある
+    prep (3, 20.0f, 0.0f);
+    {
+        const auto a = renderEvents (fm, a4, 2.2);
+        writeWav (outDir.getChildFile ("unison3_detune20.wav"), a);
+        for (double c : { -20.0, 0.0, 20.0 })
+        {
+            const double expected = cents (440.0, c);
+            const double f = peakFreq (a, expected - 2.0, expected + 2.0, 0.2, 1.9);
+            check (J ("Unison 3 の山 ") + juce::String (c, 0) + "ct", std::abs (f - expected) < 0.3,
+                   juce::String (f, 2) + J (" Hz（") + juce::String (expected, 2) + J (" Hz）"));
+        }
+        const double mid = magAt (a, cents (440.0, 10.0), 0.2, 1.9), peak = magAt (a, 440.0, 0.2, 1.9);
+        check (J ("山と山の間は小さい"), mid < peak * 0.2, juce::String (mid / peak, 3));
+    }
+
+    // 2) Unison 2 / Spread 100%: 低い方が左、高い方が右
+    prep (2, 20.0f, 100.0f);
+    {
+        const auto a = renderEvents (fm, a4, 2.2);
+        juce::AudioBuffer<float> right (1, a.getNumSamples());
+        right.copyFrom (0, 0, a, 1, 0, a.getNumSamples());
+        const double lo = cents (440.0, -20.0), hi = cents (440.0, 20.0);
+        const double lLo = magAt (a, lo, 0.2, 1.9), lHi = magAt (a, hi, 0.2, 1.9);
+        const double rLo = magAt (right, lo, 0.2, 1.9), rHi = magAt (right, hi, 0.2, 1.9);
+        check (J ("Spread 100%: 左は低い音だけ"), lHi < lLo * 0.05, juce::String (lHi / lLo, 4));
+        check (J ("Spread 100%: 右は高い音だけ"), rLo < rHi * 0.05, juce::String (rLo / rHi, 4));
+    }
+
+    // 3) Voices 8 / Unison 4: 同時に鳴るのは2音。3音目で最初の音が止まる
+    prep (4, 10.0f, 50.0f);
+    setParamValue (fm, "voices", 8.0f);
+    {
+        const std::vector<NoteEvent> chord { { 0.0, 60, true }, { 0.3, 64, true }, { 0.6, 67, true }, { 1.5, 60, false },
+                                             { 1.5, 64, false }, { 1.5, 67, false } };
+        const auto a = renderEvents (fm, chord, 1.8);
+        const double c = magAt (a, 261.63, 0.8, 1.4), e = magAt (a, 329.63, 0.8, 1.4), g = magAt (a, 392.0, 0.8, 1.4);
+        check (J ("Voices 8 / Unison 4: 3音目で C4 が止まる"), c < e * 0.05 && c < g * 0.05,
+               "C " + juce::String (c, 4) + " / E " + juce::String (e, 4) + " / G " + juce::String (g, 4));
+    }
+    setParamValue (fm, "voices", 16.0f);
+
+    // 4) Legato + Unison 3: 押し替えた先の音でも3つの山
+    prep (3, 20.0f, 0.0f);
+    setParamValue (fm, "playMode", 2.0f);
+    {
+        const std::vector<NoteEvent> ev { { 0.0, 60, true }, { 0.5, 69, true }, { 2.4, 69, false }, { 2.4, 60, false } };
+        const auto a = renderEvents (fm, ev, 2.6);
+        for (double c : { -20.0, 0.0, 20.0 })
+        {
+            const double expected = cents (440.0, c);
+            const double f = peakFreq (a, expected - 2.0, expected + 2.0, 0.7, 2.3);
+            check (J ("Legato + Unison 3 の山 ") + juce::String (c, 0) + "ct", std::abs (f - expected) < 0.3,
+                   juce::String (f, 2) + " Hz");
+        }
+        const double old = magAt (a, 261.63, 0.7, 2.3), now = magAt (a, 440.0, 0.7, 2.3);
+        check (J ("Legato + Unison 3: 前の音は残らない"), old < now * 0.01, juce::String (old / now, 4));
+    }
+    setParamValue (fm, "playMode", 0.0f);
+
+    // 5) 音量: Unison 1 と Unison 4（Detune 0）の RMS の比
+    {
+        prep (1, 0.0f, 0.0f);
+        const auto a1 = renderEvents (fm, a4, 2.2);
+        prep (4, 10.0f, 0.0f);
+        const auto a4r = renderEvents (fm, a4, 2.2);
+        const double r1 = a1.getRMSLevel (0, (int) (0.2 * kSr), (int) (1.6 * kSr));
+        const double r4 = a4r.getRMSLevel (0, (int) (0.2 * kSr), (int) (1.6 * kSr));
+        std::cout << J ("    音量比 Unison 4 / Unison 1: ") << juce::String (juce::Decibels::gainToDecibels (r4 / r1), 1) << " dB\n";
+    }
+
+    // 6) 聴き比べ用: .syx の1音色目を Unison 1 と Unison 3 で
+    if (syx.existsAsFile())
+    {
+        juce::MemoryBlock mb;
+        juce::String msg;
+        if (syx.loadFileAsData (mb) && fm.loadSyx (mb, syx.getFileNameWithoutExtension(), msg))
+        {
+            const std::vector<NoteEvent> ch { { 0.0, 48, true }, { 0.0, 60, true }, { 0.0, 64, true }, { 0.0, 67, true },
+                                              { 2.0, 48, false }, { 2.0, 60, false }, { 2.0, 64, false }, { 2.0, 67, false } };
+            for (int u : { 1, 3 })
+            {
+                fm.applyBankVoice (0);
+                setParamValue (fm, "drift", 0.5f);
+                setParamValue (fm, "unison", (float) u);
+                setParamValue (fm, "uniDetune", 12.0f);
+                setParamValue (fm, "uniSpread", 80.0f);
+                const auto a = renderEvents (fm, ch, 3.0);
+                const juce::String label = "unison" + juce::String (u) + "_" + safeName (fm.getBankVoiceNames()[0]);
+                ok &= report (label, a);
+                writeWav (outDir.getChildFile (label + ".wav"), a);
+            }
+        }
+    }
+
+    fm.initVoice();
+    return ok;
+}
 } // namespace
 
 int main (int argc, char** argv)
@@ -500,6 +622,14 @@ int main (int argc, char** argv)
         fm.initVoice();
         const bool ok = stealTest (fm, outDir);
         std::cout << (ok ? "OK" : "NG") << "\n";
+        return ok ? 0 : 1;
+    }
+
+    if (argc >= 3 && juce::String (argv[1]) == "--unison")
+    {
+        const juce::File outDir { juce::String (argv[2]) };
+        outDir.createDirectory();
+        const bool ok = unisonTest (fm, outDir, argc >= 4 ? juce::File (juce::String (argv[3])) : juce::File());
         return ok ? 0 : 1;
     }
 

@@ -85,6 +85,9 @@ private:
     std::atomic<float>* transposeRaw {};
     std::atomic<float>* keySyncRaw {};
     std::atomic<float>* voicesRaw {};
+    std::atomic<float>* unisonRaw {};
+    std::atomic<float>* uniDetuneRaw {};
+    std::atomic<float>* uniSpreadRaw {};
     std::atomic<float>* playModeRaw {};
     std::atomic<float>* glideTimeRaw {};
     std::atomic<float>* glideModeRaw {};

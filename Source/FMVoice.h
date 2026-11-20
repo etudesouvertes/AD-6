@@ -32,6 +32,9 @@ struct VoiceParams
     int transpose = 0;           // 半音
     bool keySync = true;         // 発音ごとにオシレーターの位相を0に戻す
     int numVoices = 16;          // 同時発音数（1〜kMaxVoices）
+    int unison = 1;              // 1つの鍵盤で重ねるボイス数（1〜kMaxUnison）
+    float uniDetune = 0.0f;      // 重ねたボイスの音程の広がり（セント、両端の差の半分）
+    float uniSpread = 0.0f;      // 重ねたボイスの左右の広がり（0〜1）
 
     // 演奏モードとポルタメント
     enum class PlayMode { Poly = 0, Mono, Legato };
@@ -51,6 +54,7 @@ struct VoiceParams
 };
 
 constexpr int kMaxVoices = 32;
+constexpr int kMaxUnison = 8;
 
 class FMSound final : public juce::SynthesiserSound
 {
@@ -72,6 +76,7 @@ struct VoiceState
     double bendRatio = 1.0;
     double lfoDelayState = 0.0;  // LFOディレイの進み（0〜1、発音ごとにリセット）
     double glideOct = 0.0, glideStep = 0.0;  // グライド: 目標の音程からのずれ（オクターブ）と1サンプルの変化量
+    int unisonIndex = 0, unisonCount = 1;    // ユニゾン: 何番目か / 何個重ねたか（発音時に決まる）
 };
 
 // 6オペレーターのFMボイス
@@ -87,6 +92,9 @@ public:
     void controllerMoved (int, int) override {}
     void renderNextBlock (juce::AudioBuffer<float>&, int startSample, int numSamples) override;
     void setCurrentPlaybackSampleRate (double sr) override;
+
+    // 次の発音をユニゾンの何番目として鳴らすか（startVoice の直前に呼ぶ）
+    void setUnison (int index, int count) { nextUnisonIndex = index; nextUnisonCount = count; }
 
     // レガート: エンベロープを続けたまま音程だけ変える
     void legatoTo (int midiNote, bool glide);
@@ -110,6 +118,7 @@ private:
     const int seedBase;
 
     VoiceState state;
+    int nextUnisonIndex = 0, nextUnisonCount = 1;
 
     // 差し替え・強制停止された音のフェードアウト
     VoiceState fading;
@@ -160,8 +169,12 @@ private:
     bool isMono() const { return params.playMode != VoiceParams::PlayMode::Poly; }
     int activeVoiceCount() const
     {
-        return isMono() ? 1 : juce::jlimit (1, juce::jmin (kMaxVoices, getNumVoices()), params.numVoices);
+        const int available = juce::jmin (kMaxVoices, getNumVoices());
+        return isMono() ? juce::jlimit (1, available, params.unison) : juce::jlimit (1, available, params.numVoices);
     }
+    // 1つの鍵盤で重ねるボイス数（使えるボイス数を超えない）
+    int unisonCount() const { return juce::jlimit (1, juce::jmin (kMaxUnison, activeVoiceCount()), params.unison); }
+    FMVoice* monoVoice (int i) const { return dynamic_cast<FMVoice*> (getVoice (i)); }
     bool shouldGlide (bool playedLegato) const { return params.glideTime > 0.0f && (! params.glideFingered || playedLegato); }
     // Mono/Legato: 1つのボイスで note を鳴らし直す（グライドの出発点を決めてから発音）
     void monoRetrigger (int midiChannel, int note, float velocity, bool playedLegato);
