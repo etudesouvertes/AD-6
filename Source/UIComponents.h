@@ -179,37 +179,64 @@ public:
                     depth[(size_t) i] = juce::jmax (depth[(size_t) i], depth[(size_t) dst] + 1);
         const int maxDepth = *std::max_element (depth.begin(), depth.end());
 
-        // 横位置: キャリアは左から順、モジュレーターは最初の変調先の上（重なれば右へずらす）
+        // 横位置（樹形図の配置）:
+        // - 変調先が1つのモジュレーターは、その変調先の「子」として上に並べる
+        // - 子を持つオペレーターは、子の列の中央に置く（例: ALG 12 の 3 は 4・5・6 の中央の下）
+        // - 子を持たないものは左から1列ずつ
+        // - 複数を変調するモジュレーターは、変調先の列の中央の上（例: ALG 22 の 6 は 3・4・5 の中央の上）
+        std::array<int, 6> numTargets {};
+        for (int dst = 0; dst < 6; ++dst)
+            for (int src = 0; src < 6; ++src)
+                if ((alg.modMask[(size_t) dst] >> src) & 1u)
+                    ++numTargets[(size_t) src];
+
         std::array<float, 6> col {};
-        float nextCarrierCol = 0.0f;
+        float nextLeaf = 0.0f;
+        std::function<void (int)> place = [&] (int op)
+        {
+            float lo = 1.0e9f, hi = -1.0e9f;
+            for (int src = op + 1; src < 6; ++src) // 変調は番号の大きい→小さい
+                if (((alg.modMask[(size_t) op] >> src) & 1u) && numTargets[(size_t) src] == 1)
+                {
+                    place (src);
+                    lo = juce::jmin (lo, col[(size_t) src]);
+                    hi = juce::jmax (hi, col[(size_t) src]);
+                }
+            col[(size_t) op] = lo <= hi ? 0.5f * (lo + hi) : nextLeaf++;
+        };
         for (int i = 0; i < 6; ++i)
             if ((alg.carrierMask >> i) & 1u)
-                col[(size_t) i] = nextCarrierCol++;
-        for (int d = 1; d <= maxDepth; ++d)
-        {
-            std::vector<int> row;
-            for (int i = 0; i < 6; ++i)
-                if (depth[(size_t) i] == d)
-                {
-                    for (int dst = 0; dst < i; ++dst)
-                        if ((alg.modMask[(size_t) dst] >> i) & 1u) { col[(size_t) i] = col[(size_t) dst]; break; }
-                    row.push_back (i);
-                }
-            std::sort (row.begin(), row.end(), [&] (int a, int b) { return col[(size_t) a] < col[(size_t) b] || (col[(size_t) a] == col[(size_t) b] && a < b); });
-            for (size_t k = 1; k < row.size(); ++k)
-                col[(size_t) row[k]] = juce::jmax (col[(size_t) row[k]], col[(size_t) row[k - 1]] + 1.0f);
-        }
-        const float maxCol = *std::max_element (col.begin(), col.end());
+                place (i);
+        for (int src = 0; src < 6; ++src) // 複数を変調するもの（変調先はすべて自分より番号が小さいので配置済み）
+            if (numTargets[(size_t) src] > 1)
+            {
+                float lo = 1.0e9f, hi = -1.0e9f;
+                for (int dst = 0; dst < src; ++dst)
+                    if ((alg.modMask[(size_t) dst] >> src) & 1u)
+                    {
+                        lo = juce::jmin (lo, col[(size_t) dst]);
+                        hi = juce::jmax (hi, col[(size_t) dst]);
+                    }
+                col[(size_t) src] = 0.5f * (lo + hi);
+            }
+        const float minCol = *std::min_element (col.begin(), col.end());
+        const float maxCol = *std::max_element (col.begin(), col.end()) - minCol;
 
-        const float box = juce::jmin (26.0f, area.getHeight() / (float) (maxDepth + 2) - 6.0f);
-        const float colW = juce::jmin (box * 1.9f, area.getWidth() / (maxCol + 1.0f));
-        const float rowH = (area.getHeight() - box) / (float) (maxDepth + 1);
+        // 縦位置: 段の間隔は全アルゴリズム共通（最大4段が収まる）。図全体を上下中央に置く
+        constexpr int kMaxRows = 4;
+        const float box = juce::jmin (23.0f, area.getHeight() / 6.0f);
+        const float busGap = box * 0.6f, fbMargin = box * 0.35f;  // 下の出力ライン / 上のフィードバックの線の余白
+        const float rowH = (area.getHeight() - 2.0f - busGap - fbMargin - box) / (float) (kMaxRows - 1);
+        const float contentH = fbMargin + box + (float) maxDepth * rowH + busGap;
+        const float carrierY = area.getCentreY() + contentH * 0.5f - busGap - box * 0.5f;
+        // 右端のフィードバックの線の分だけ左右に余白を取る
+        const float colW = juce::jmin (box * 2.0f, (area.getWidth() - box * 2.2f) / juce::jmax (1.0f, maxCol));
         const float originX = area.getCentreX() - colW * maxCol * 0.5f;
 
         for (size_t i = 0; i < 6; ++i)
         {
-            const float cx = originX + col[i] * colW;
-            const float cy = area.getY() + (float) (maxDepth - depth[i]) * rowH + box * 0.5f;
+            const float cx = originX + (col[i] - minCol) * colW;
+            const float cy = carrierY - (float) depth[i] * rowH;
             rects[i] = juce::Rectangle<float> (box, box).withCentre ({ cx, cy });
         }
 
@@ -221,7 +248,7 @@ public:
                     g.drawLine ({ rects[src].getCentreX(), rects[src].getBottom(), rects[dst].getCentreX(), rects[dst].getY() }, 1.5f);
 
         // 出力ライン
-        const float outY = area.getBottom() - 2.0f;
+        const float outY = carrierY + box * 0.5f + busGap;
         float minX = 1.0e9f, maxX = -1.0e9f;
         for (size_t i = 0; i < 6; ++i)
             if ((alg.carrierMask >> i) & 1u)
