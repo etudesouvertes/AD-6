@@ -337,6 +337,7 @@ void AnalogFMProcessor::applyBankVoice (int index)
 void AnalogFMProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     maxChunk = juce::jmax (1, samplesPerBlock);
+    scopeTap.sampleRate.store (sampleRate);
     oversampling = std::make_unique<juce::dsp::Oversampling<float>> (
         (size_t) juce::jmax (1, getTotalNumOutputChannels()), (size_t) kOversamplingOrder,
         juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
@@ -380,6 +381,9 @@ void AnalogFMProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
             buffer.getWritePointer (ch)[i] *= g;
     }
+
+    if (buffer.getNumChannels() > 0)
+        scopeTap.push (buffer.getReadPointer (0), buffer.getNumChannels() > 1 ? buffer.getReadPointer (1) : nullptr, buffer.getNumSamples());
 }
 
 // 2倍のサンプルレートでシンセを鳴らし、フィルターをかけて元のレートに戻す（FMの折り返しノイズ対策）

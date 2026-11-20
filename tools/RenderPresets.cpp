@@ -7,6 +7,7 @@
 //   AnalogFMRender.exe --mono <出力フォルダ>                     … Mono / Legato / グライドの検査
 //   AnalogFMRender.exe --digital <出力フォルダ>                  … Digital(位相変調) / Analog(周波数変調) の検査
 //   AnalogFMRender.exe --unison <出力フォルダ> [file.syx]         … ユニゾンの検査（.syx があれば1音色目で聴き比べ用wav）
+//   AnalogFMRender.exe --scope <出力フォルダ> [file.syx 音色番号 ノート,...] … Scope ページの画面（押鍵したまま）
 //   --syx の最後に --as-digital を付けると、音色をすべて Digital のオペレーターで鳴らす
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -631,6 +632,47 @@ int main (int argc, char** argv)
         outDir.createDirectory();
         const bool ok = unisonTest (fm, outDir, argc >= 4 ? juce::File (juce::String (argv[3])) : juce::File());
         return ok ? 0 : 1;
+    }
+
+    if (argc >= 3 && juce::String (argv[1]) == "--scope")
+    {
+        const juce::File outDir { juce::String (argv[2]) };
+        outDir.createDirectory();
+        std::vector<int> notes { 69 };
+        juce::String tag = "scope_init";
+        if (argc >= 5)
+        {
+            juce::MemoryBlock mb;
+            juce::String msg;
+            const juce::File syx { juce::String (argv[3]) };
+            if (! syx.loadFileAsData (mb) || ! fm.loadSyx (mb, syx.getFileNameWithoutExtension(), msg))
+                return 1;
+            fm.setSyxOscDigital (syxDigital);
+            fm.applyBankVoice (juce::String (argv[4]).getIntValue() - 1);
+            tag = "scope_" + syx.getFileNameWithoutExtension() + "_" + juce::String (argv[4]);
+            if (argc >= 6)
+            {
+                notes.clear();
+                for (const auto& t : juce::StringArray::fromTokens (argv[5], ",", ""))
+                    notes.push_back (t.getIntValue());
+            }
+        }
+        else
+            fm.initVoice();
+
+        juce::AudioBuffer<float> buf (2, kBlock);
+        juce::MidiBuffer midi;
+        for (int b = 0; b < (int) (0.6 * kSr / kBlock); ++b)
+        {
+            midi.clear();
+            if (b == 0)
+                for (int n : notes)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100), 0);
+            buf.clear();
+            proc->processBlock (buf, midi);
+        }
+        snapshot (*proc, outDir, tag, 4);
+        return 0;
     }
 
     if (argc >= 3 && juce::String (argv[1]) == "--digital")

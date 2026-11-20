@@ -6,6 +6,7 @@
 #include "FMVoice.h"
 #include "ParamDefs.h"
 #include "SysexBank.h"
+#include "AudioTap.h"
 
 class AnalogFMProcessor final : public juce::AudioProcessor
 {
@@ -40,6 +41,7 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;
+    AudioTap scopeTap;  // Scope ページ用の出力のコピー
 
     // DX7 .syx バンク（メッセージスレッドから使う）
     bool loadSyx (const juce::MemoryBlock& data, const juce::String& name, juce::String& message);

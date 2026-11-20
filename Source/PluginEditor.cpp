@@ -31,7 +31,7 @@ const ModSection kModPage[] = {
 } // namespace
 
 AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
-    : AudioProcessorEditor (&p), processor (p),
+    : AudioProcessorEditor (&p), processor (p), scopeView (p.scopeTap),
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
     setLookAndFeel (&lnf);
@@ -137,7 +137,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
             modKnobs[sec].push_back (std::move (k));
         }
 
-    for (auto* b : { &mainPageButton, &scalingPageButton, &modPageButton, &egPageButton })
+    for (auto* b : { &mainPageButton, &scalingPageButton, &modPageButton, &egPageButton, &scopePageButton })
     {
         b->setClickingTogglesState (false);
         b->setColour (juce::TextButton::buttonColourId, UIColours::panel);
@@ -150,6 +150,8 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     scalingPageButton.onClick = [this] { setPage (1); };
     modPageButton.onClick = [this] { setPage (2); };
     egPageButton.onClick = [this] { setPage (3); };
+    scopePageButton.onClick = [this] { setPage (4); };
+    addChildComponent (scopeView);
 
     keyboard.setLowestVisibleKey (36);
     addAndMakeVisible (keyboard);
@@ -203,6 +205,8 @@ void AnalogFMEditor::setPage (int newPage)
     scalingPageButton.setToggleState (page == 1, juce::dontSendNotification);
     modPageButton.setToggleState (page == 2, juce::dontSendNotification);
     egPageButton.setToggleState (page == 3, juce::dontSendNotification);
+    scopePageButton.setToggleState (page == 4, juce::dontSendNotification);
+    scopeView.setVisible (page == 4);
     resized();
     repaint();
 }
@@ -357,6 +361,9 @@ void AnalogFMEditor::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
     g.drawText ("AnalogFM", globalPanel.withTrimmedLeft (14).removeFromTop (44), juce::Justification::centredLeft);
 
+    if (page == 4)
+        return;
+
     // EG ページ: 操作の説明
     if (page == 3)
     {
@@ -481,6 +488,8 @@ void AnalogFMEditor::resized()
     modPageButton.setBounds (bar.removeFromLeft (130));
     bar.removeFromLeft (4);
     egPageButton.setBounds (bar.removeFromLeft (80));
+    bar.removeFromLeft (4);
+    scopePageButton.setBounds (bar.removeFromLeft (80));
 
     // オペレーター行（LFO / Pitch EG ページでは同じ場所に3区画）
     r.removeFromTop (kMargin / 2);
@@ -497,6 +506,7 @@ void AnalogFMEditor::resized()
                 k->setBounds (knobArea.removeFromLeft (90).reduced (2, 2));
         }
     }
+    scopeView.setBounds (r.withHeight (6 * kRowH));
     // EG ページ: 4列×2段（OP1〜4 / OP5, OP6, ピッチEG, 説明）
     {
         const auto area = r.withHeight (6 * kRowH);
