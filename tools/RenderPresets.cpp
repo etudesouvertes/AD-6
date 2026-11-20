@@ -5,6 +5,8 @@
 //   AnalogFMRender.exe --bench                                  … CPU負荷（同時発音数ごと）
 //   AnalogFMRender.exe --steal <出力フォルダ>                    … 音の差し替え時のクリック検査
 //   AnalogFMRender.exe --mono <出力フォルダ>                     … Mono / Legato / グライドの検査
+//   AnalogFMRender.exe --digital <出力フォルダ>                  … Digital(位相変調) / Analog(周波数変調) の検査
+//   --syx の最後に --as-digital を付けると、音色をすべて Digital のオペレーターで鳴らす
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cmath>
@@ -330,6 +332,140 @@ bool monoTest (AnalogFMProcessor& fm, const juce::File& outDir)
     fm.initVoice();
     return ok;
 }
+
+// ---- デジタル（位相変調）/ アナログ（周波数変調）の検査 ----
+// 単一周波数での振幅（ハン窓をかけたDFT）
+double magAt (const juce::AudioBuffer<float>& a, double f, double t0, double t1)
+{
+    const auto* x = a.getReadPointer (0);
+    const int n0 = (int) (t0 * kSr), n1 = juce::jmin (a.getNumSamples(), (int) (t1 * kSr));
+    const int len = n1 - n0;
+    double re = 0.0, im = 0.0;
+    for (int n = 0; n < len; ++n)
+    {
+        const double w = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * n / (len - 1));
+        const double ph = juce::MathConstants<double>::twoPi * f * (n0 + n) / kSr;
+        re += x[n0 + n] * w * std::cos (ph);
+        im -= x[n0 + n] * w * std::sin (ph);
+    }
+    return std::sqrt (re * re + im * im) * 4.0 / len;
+}
+
+// ベッセル関数 J_n(x)（級数）
+double besselJ (int n, double x)
+{
+    n = std::abs (n);
+    double sum = 0.0, term = std::pow (x * 0.5, n) / std::tgamma (n + 1.0);
+    for (int m = 0; m < 40; ++m)
+    {
+        sum += term;
+        term *= -(x * 0.5) * (x * 0.5) / ((m + 1.0) * (m + 1.0 + n));
+    }
+    return sum;
+}
+
+// 側帯波の比 |J1/J0| から変調指数を求める
+double fitIndex (double ratio)
+{
+    double lo = 1.0e-4, hi = 2.3;
+    for (int k = 0; k < 60; ++k)
+    {
+        const double mid = 0.5 * (lo + hi);
+        (std::abs (besselJ (1, mid) / besselJ (0, mid)) < ratio ? lo : hi) = mid;
+    }
+    return 0.5 * (lo + hi);
+}
+
+// 近くで最も強い周波数（0.1Hz刻みで探す）
+double peakFreq (const juce::AudioBuffer<float>& a, double from, double to, double t0, double t1)
+{
+    double best = from, bestMag = -1.0;
+    for (double f = from; f <= to; f += 0.1)
+        if (const double m = magAt (a, f, t0, t1); m > bestMag)
+        {
+            bestMag = m;
+            best = f;
+        }
+    return best;
+}
+
+bool digitalTest (AnalogFMProcessor& fm, const juce::File& outDir)
+{
+    bool ok = true;
+    const std::vector<NoteEvent> ev { { 0.0, 69, true }, { 1.0, 69, false } }; // A4 = 440Hz
+    const double fmod = 440.0, fc = 6.0 * fmod;
+
+    // 1) OP2(1:1) → OP1(6:1)。側帯波 fc ± k·fm の振幅がベッセル関数に一致するか
+    double indexOf[2] {};
+    for (int digital : { 0, 1 })
+    {
+        const juce::String name = digital ? "Digital" : "Analog ";
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "algorithm", 1.0f);
+        setParamValue (fm, "op1_coarse", 6.0f);
+        setParamValue (fm, "op2_level", 70.0f);
+        setParamValue (fm, "op1_osc", (float) digital);
+        setParamValue (fm, "op2_osc", (float) digital);
+        const auto a = renderEvents (fm, ev, 1.2);
+        writeWav (outDir.getChildFile ("fm_" + name.trim() + ".wav"), a);
+
+        std::array<double, 7> mags {};
+        for (int k = -3; k <= 3; ++k)
+            mags[(size_t) (k + 3)] = magAt (a, fc + k * fmod, 0.3, 0.9);
+        const double c = mags[3];
+        const double index = fitIndex (0.5 * (mags[2] + mags[4]) / c);
+        indexOf[digital] = index;
+        std::cout << name << " 変調指数 " << juce::String (index, 4) << "\n";
+        for (int k = -3; k <= 3; ++k)
+        {
+            if (k == 0)
+                continue;
+            const double measured = mags[(size_t) (k + 3)] / c;
+            const double expected = std::abs (besselJ (k, index) / besselJ (0, index));
+            const bool good = std::abs (measured - expected) <= 0.02 * expected + 0.002;
+            ok &= good;
+            std::cout << (good ? "OK  " : "NG  ") << name << " 側帯波 " << (k > 0 ? "+" : "") << k << ": "
+                      << juce::String (measured, 4) << " (理論値 " << juce::String (expected, 4) << ")\n";
+        }
+    }
+    {
+        const bool good = std::abs (indexOf[1] / indexOf[0] - 1.0) < 0.02;
+        ok &= good;
+        std::cout << (good ? "OK  " : "NG  ") << "Digital と Analog の変調の深さが同じ: "
+                  << juce::String (indexOf[1], 4) << " / " << juce::String (indexOf[0], 4) << "\n";
+    }
+
+    // 2) フィードバック7の単独オペレーター（ALG 32 の OP6）の音程
+    for (int digital : { 0, 1 })
+    {
+        const juce::String name = digital ? "Digital" : "Analog ";
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "algorithm", 32.0f);
+        setParamValue (fm, "feedback", 7.0f);
+        setParamValue (fm, "op1_level", 0.0f);
+        setParamValue (fm, "op6_level", 99.0f);
+        setParamValue (fm, "op6_osc", (float) digital);
+        const auto a = renderEvents (fm, ev, 1.2);
+        writeWav (outDir.getChildFile ("fb7_" + name.trim() + ".wav"), a);
+        const double f = peakFreq (a, 380.0, 500.0, 0.3, 0.9);
+        if (digital)
+        {
+            const bool good = std::abs (f - 440.0) < 0.5;
+            ok &= good;
+            std::cout << (good ? "OK  " : "NG  ");
+        }
+        else
+        {
+            std::cout << "    ";
+        }
+        std::cout << name << " フィードバック7の基音: " << juce::String (f, 1) << " Hz（440Hz）\n";
+    }
+
+    fm.initVoice();
+    return ok;
+}
 } // namespace
 
 int main (int argc, char** argv)
@@ -341,6 +477,14 @@ int main (int argc, char** argv)
     proc->prepareToPlay (kSr, kBlock);
     auto& fm = dynamic_cast<AnalogFMProcessor&> (*proc);
     bool allOk = true;
+
+    // --as-digital: .syx の音色を Digital で鳴らす（引数の並びからは取り除く）
+    std::vector<char*> args (argv, argv + argc);
+    const auto asDigital = std::remove_if (args.begin(), args.end(), [] (char* a) { return juce::String (a) == "--as-digital"; });
+    const bool syxDigital = asDigital != args.end();
+    args.erase (asDigital, args.end());
+    argc = (int) args.size();
+    argv = args.data();
 
     // ---- CPU負荷 / 差し替えテスト ----
     if (argc >= 2 && juce::String (argv[1]) == "--bench")
@@ -356,6 +500,14 @@ int main (int argc, char** argv)
         fm.initVoice();
         const bool ok = stealTest (fm, outDir);
         std::cout << (ok ? "OK" : "NG") << "\n";
+        return ok ? 0 : 1;
+    }
+
+    if (argc >= 3 && juce::String (argv[1]) == "--digital")
+    {
+        const juce::File outDir { juce::String (argv[2]) };
+        outDir.createDirectory();
+        const bool ok = digitalTest (fm, outDir);
         return ok ? 0 : 1;
     }
 
@@ -392,6 +544,7 @@ int main (int argc, char** argv)
                 notes.push_back (t.getIntValue());
         }
 
+        fm.setSyxOscDigital (syxDigital);
         const auto names = fm.getBankVoiceNames();
         for (int i = 0; i < names.size(); ++i)
         {

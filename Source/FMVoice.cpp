@@ -218,7 +218,9 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
         for (int i = 5; i >= 0; --i)
         {
             const auto ui = (size_t) i;
-            const double hz = nominalHz[ui] * (followsPitch[ui] ? pitchRatio : 1.0) * st.ops[ui].nextDriftRatio (p.drift);
+            const auto& o = p.ops[ui];
+            const double hz = nominalHz[ui] * (followsPitch[ui] ? pitchRatio : 1.0)
+                            * (o.digital ? 1.0 : st.ops[ui].nextDriftRatio (p.drift));
 
             // このオペレーターに入る変調の合計
             double devHz = 0.0, devIdx = 0.0;
@@ -237,20 +239,31 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
                 devIdx += y;
             }
 
-            double instHz = 0.0;
-            switch (p.mode)
-            {
-                case FMMode::LinearThroughZero: instHz = hz + devHz; break;
-                case FMMode::LinearClipped:     instHz = std::max (0.0, hz + devHz); break;
-                case FMMode::Exponential:       instHz = hz * std::exp2 (kExpOctavesPerIndex * devIdx); break;
-            }
-
-            const auto& o = p.ops[ui];
             float amp = st.envs[ui].next();
             if (ampSens[ui] > 0.0 && ampMod > 0.0)
                 amp *= (float) std::exp2 (-ampMod * ampSens[ui]);
+
             // Off のオペレーターはオシレーターを回さない（エンベロープは進めておく）
-            const float y = o.enabled ? st.ops[ui].tick (instHz * invSr, o.shape, o.drive) * amp : 0.0f;
+            float y = 0.0f;
+            if (o.enabled)
+            {
+                if (o.digital)
+                {
+                    // デジタル: 変調指数(rad)をそのまま位相に足す（DX7と同じ位相変調）
+                    y = st.ops[ui].tickPM (hz * invSr, devIdx) * amp;
+                }
+                else
+                {
+                    double instHz = 0.0;
+                    switch (p.mode)
+                    {
+                        case FMMode::LinearThroughZero: instHz = hz + devHz; break;
+                        case FMMode::LinearClipped:     instHz = std::max (0.0, hz + devHz); break;
+                        case FMMode::Exponential:       instHz = hz * std::exp2 (kExpOctavesPerIndex * devIdx); break;
+                    }
+                    y = st.ops[ui].tick (instHz * invSr, o.shape, o.drive) * amp;
+                }
+            }
 
             // 変調指数 = 振幅 × 4π。モジュレーター周波数に比例した偏移にすることで位相変調(DX7)と同じ効き方になる
             modIdx[ui] = y * DX7::kMaxModIndex;

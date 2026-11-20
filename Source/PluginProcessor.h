@@ -46,6 +46,11 @@ public:
     void applyBankVoice (int index);
     void initVoice();  // 全パラメーターを初期値へ（サイン波1つ）
     bool isOperatorOn (int op) const { return opRaw[(size_t) op][OpParam::enabled]->load() > 0.5f; }
+    bool isOperatorDigital (int op) const { return opRaw[(size_t) op][OpParam::osc]->load() > 0.5f; }
+    // .syx の音色を選んだときのオシレーター（false = Analog, true = Digital）。状態に保存する。
+    // 変更時、.syx の音色を選んでいれば全オペレーターをその種類にする
+    bool getSyxOscDigital() const { return syxOscDigital; }
+    void setSyxOscDigital (bool digital);
     void toggleOperator (int op);
 
     // PCキーボードの Z キーに割り当てるオクターブ（MIDIノート = 12 × この値）。画面の設定、状態に保存する
@@ -89,6 +94,7 @@ private:
     juce::String bankName;
     int bankVoiceIndex = -1;
     int bankVersion = 0;
+    bool syxOscDigital = false;
 
     void renderChunk (juce::dsp::AudioBlock<float>& block, const juce::MidiBuffer& midi, int startSample);
 

@@ -11,7 +11,7 @@ enum Index
     coarse, fine, detune, level, velSens,
     r1, r2, r3, r4, l1, l2, l3, l4,
     mode, rateScale, breakPoint, leftDepth, rightDepth, leftCurve, rightCurve, ams,
-    shape, drive, enabled,
+    shape, drive, enabled, osc,
     count
 };
 
@@ -52,6 +52,7 @@ inline constexpr std::array<Def, count> defs { {
     { "shape",      "Shape (Sin-Tri)", "Sin-Tri", Kind::Float, 0, 1, 0, nullptr },
     { "drive",      "Drive",         "Drive",   Kind::Float,  0,  1, 0, nullptr },
     { "on",         "On",            "On",      Kind::Bool,   0,  1, 1, nullptr },
+    { "osc",        "Osc Type",      "Osc",     Kind::Choice, 0,  1, 0, "Analog|Digital" },
 } };
 
 inline juce::String id (int op, Index p) { return "op" + juce::String (op + 1) + "_" + defs[(size_t) p].suffix; }

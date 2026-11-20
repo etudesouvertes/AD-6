@@ -29,7 +29,7 @@ private:
     AnalogFMProcessor& processor;
     AnalogFMLookAndFeel lnf;
 
-    juce::ComboBox fmModeBox, bankBox;
+    juce::ComboBox fmModeBox, bankBox, syxOscBox;
     juce::TextButton initButton { "Init" }, loadButton { "Load .syx" };
     juce::Label statusLabel;
     juce::ToggleButton keySyncButton { "Key Sync" };
@@ -54,7 +54,7 @@ private:
     std::vector<std::unique_ptr<EGEditor>> egEditors;
     juce::Rectangle<int> egHelpBounds;
     juce::Rectangle<int> globalPanel, algPanel;
-    std::uint8_t shownCarrierMask = 0, shownEnabledMask = 0x3f;
+    std::uint8_t shownCarrierMask = 0, shownEnabledMask = 0x3f, shownDigitalMask = 0;
     int operatorLabelAt (juce::Point<int> pos) const;  // オペレーター名の場所なら0〜5、それ以外は-1
     int shownBankVersion = -1, shownBankVoice = -2;
 

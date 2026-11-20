@@ -166,6 +166,7 @@ void AnalogFMProcessor::updateVoiceParams()
         o.shape      = r[shape]->load();
         o.drive      = r[drive]->load();
         o.enabled    = r[enabled]->load() > 0.5f;
+        o.digital    = r[osc]->load() > 0.5f;
     }
     voiceParams.algorithm     = (int) std::lround (algorithmRaw->load()) - 1;
     voiceParams.feedback      = (int) std::lround (feedbackRaw->load());
@@ -218,6 +219,14 @@ void AnalogFMProcessor::toggleOperator (int op)
         p->setValueNotifyingHost (isOperatorOn (op) ? 0.0f : 1.0f);
         p->endChangeGesture();
     }
+}
+
+void AnalogFMProcessor::setSyxOscDigital (bool digital)
+{
+    syxOscDigital = digital;
+    if (bankVoiceIndex >= 0)
+        for (int op = 0; op < 6; ++op)
+            setParam (OpParam::id (op, OpParam::osc), digital ? 1.0f : 0.0f);
 }
 
 void AnalogFMProcessor::initVoice()
@@ -293,6 +302,7 @@ void AnalogFMProcessor::applyBankVoice (int index)
         setParam (id (op, shape), 0.0f);
         setParam (id (op, drive), 0.0f);
         setParam (id (op, enabled), 1.0f); // DX7と同じく音色を選ぶと全オペレーターOn
+        setParam (id (op, osc), syxOscDigital ? 1.0f : 0.0f);
     }
     setParam ("algorithm", at (Off::algorithm, 31) + 1.0f);
     setParam ("feedback",  at (Off::feedback, 7));
@@ -397,6 +407,7 @@ void AnalogFMProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("pcKeyOctave", pcKeyOctave.load(), nullptr);
+    state.setProperty ("syxOscDigital", syxOscDigital, nullptr);
     if (! bankVoices.empty())
     {
         // 読み込んだバンクも保存（再読み込み時に音色一覧を復元するため）
@@ -415,6 +426,7 @@ void AnalogFMProcessor::setStateInformation (const void* data, int sizeInBytes)
         {
             auto state = juce::ValueTree::fromXml (*xml);
             pcKeyOctave = juce::jlimit (0, 9, (int) state.getProperty ("pcKeyOctave", 5));
+            syxOscDigital = (bool) state.getProperty ("syxOscDigital", false);
 
             if (state.hasProperty ("syxData"))
             {
@@ -424,7 +436,7 @@ void AnalogFMProcessor::setStateInformation (const void* data, int sizeInBytes)
                     && loadSyx (mb, state.getProperty ("syxName").toString(), msg))
                     bankVoiceIndex = state.getProperty ("syxVoice", -1);
             }
-            for (auto key : { "program", "pcKeyOctave", "syxData", "syxName", "syxVoice" })
+            for (auto key : { "program", "pcKeyOctave", "syxOscDigital", "syxData", "syxName", "syxVoice" })
                 state.removeProperty (key, nullptr);
 
             apvts.replaceState (state);

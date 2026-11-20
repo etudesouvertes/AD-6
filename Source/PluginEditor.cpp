@@ -13,7 +13,7 @@ constexpr int kEnvViewW = 150;
 
 using namespace OpParam;
 const std::vector<Index> kMainPage { coarse, fine, detune, level, velSens, r1, r2, r3, r4, l1, l2, l3, l4, shape, drive };
-const std::vector<Index> kScalingPage { mode, rateScale, breakPoint, leftDepth, rightDepth, leftCurve, rightCurve, ams };
+const std::vector<Index> kScalingPage { osc, mode, rateScale, breakPoint, leftDepth, rightDepth, leftCurve, rightCurve, ams };
 
 struct ModSection
 {
@@ -56,6 +56,13 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
             processor.applyBankVoice (id - 1);
     };
     addAndMakeVisible (bankBox);
+    // .syx の音色を Analog / Digital のどちらで鳴らすか
+    syxOscBox.addItem ("As Analog", 1);
+    syxOscBox.addItem ("As Digital", 2);
+    syxOscBox.setSelectedId (processor.getSyxOscDigital() ? 2 : 1, juce::dontSendNotification);
+    syxOscBox.onChange = [this] { processor.setSyxOscDigital (syxOscBox.getSelectedId() == 2); };
+    syxOscBox.setTooltip (juce::String::fromUTF8 (".syx の音色を選んだときのオシレーター"));
+    addAndMakeVisible (syxOscBox);
     statusLabel.setColour (juce::Label::textColourId, UIColours::textDim);
     statusLabel.setFont (juce::FontOptions (11.0f));
     addAndMakeVisible (statusLabel);
@@ -251,16 +258,22 @@ void AnalogFMEditor::timerCallback()
     algorithmView.setAlgorithm (alg);
 
     const auto mask = AlgorithmTable::get()[(size_t) juce::jlimit (0, 31, alg)].carrierMask;
-    std::uint8_t enabledMask = 0;
+    std::uint8_t enabledMask = 0, digitalMask = 0;
     for (int op = 0; op < 6; ++op)
+    {
         if (processor.isOperatorOn (op))
             enabledMask |= (std::uint8_t) (1u << op);
+        if (processor.isOperatorDigital (op))
+            digitalMask |= (std::uint8_t) (1u << op);
+    }
     algorithmView.setEnabledMask (enabledMask);
+    algorithmView.setDigitalMask (digitalMask);
 
-    if (mask != shownCarrierMask || enabledMask != shownEnabledMask)
+    if (mask != shownCarrierMask || enabledMask != shownEnabledMask || digitalMask != shownDigitalMask)
     {
         shownCarrierMask = mask;
         shownEnabledMask = enabledMask;
+        shownDigitalMask = digitalMask;
         updateOperatorColours();
     }
 
@@ -311,15 +324,19 @@ void AnalogFMEditor::updateOperatorColours()
         egEditors[op]->setSubtitle (on ? (isCarrier ? "CARRIER" : "MOD") : "OFF");
     }
 
-    for (auto& pg : opKnobs)
+    for (size_t pg = 0; pg < opKnobs.size(); ++pg)
         for (size_t op = 0; op < 6; ++op)
         {
             const bool isCarrier = (shownCarrierMask >> op) & 1u;
             const bool on = (shownEnabledMask >> op) & 1u;
-            for (auto& k : pg[op])
+            const bool digital = (shownDigitalMask >> op) & 1u;
+            for (size_t i = 0; i < opKnobs[pg][op].size(); ++i)
             {
+                auto& k = opKnobs[pg][op][i];
+                // デジタルでは Sin-Tri / Drive は効かないので薄く
+                const bool analogOnly = pg == 0 && (kMainPage[i] == shape || kMainPage[i] == drive);
                 k->setAccent (isCarrier ? UIColours::carrier : UIColours::modulator);
-                k->setAlpha (on ? 1.0f : 0.35f);
+                k->setAlpha (on && ! (digital && analogOnly) ? 1.0f : 0.35f);
             }
         }
     repaint();
@@ -444,6 +461,8 @@ void AnalogFMEditor::resized()
     header.removeFromLeft (6);
     loadButton.setBounds (header.removeFromLeft (84).reduced (0, 2));
     header.removeFromLeft (6);
+    syxOscBox.setBounds (header.removeFromRight (112).reduced (0, 2));
+    header.removeFromRight (6);
     bankBox.setBounds (header.reduced (0, 2));
 
     statusLabel.setBounds (g.removeFromTop (18).withTrimmedLeft (g.getWidth() - 420));

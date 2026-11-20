@@ -138,6 +138,15 @@ public:
         }
     }
 
+    void setDigitalMask (std::uint8_t mask)
+    {
+        if (mask != digitalMask)
+        {
+            digitalMask = mask;
+            repaint();
+        }
+    }
+
     void mouseDown (const juce::MouseEvent& e) override
     {
         for (int i = 0; i < 6; ++i)
@@ -260,12 +269,20 @@ public:
                 g.setColour (UIColours::textDim);
             }
             g.drawText (juce::String ((int) i + 1), rects[i], juce::Justification::centred);
+
+            // デジタルのオペレーターは右上に小さく「D」
+            if ((digitalMask >> i) & 1u)
+            {
+                g.setFont (juce::FontOptions (box * 0.32f, juce::Font::bold));
+                g.drawText ("D", rects[i].withTrimmedLeft (rects[i].getWidth() * 0.55f).withTrimmedBottom (rects[i].getHeight() * 0.5f),
+                            juce::Justification::centred);
+            }
         }
     }
 
 private:
     int algorithm = -1;
-    std::uint8_t enabledMask = 0x3f;
+    std::uint8_t enabledMask = 0x3f, digitalMask = 0;
     std::array<juce::Rectangle<float>, 6> rects;  // クリック判定にも使う
 };
 

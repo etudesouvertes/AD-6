@@ -46,6 +46,15 @@ public:
         return driftRatio;
     }
 
+    // デジタル（DX7方式）: 純粋なサイン波に位相変調をかける。phaseOffset はラジアン
+    float tickPM (double inc, double phaseOffset)
+    {
+        const double p = phase;
+        phase += inc;
+        phase -= std::floor (phase);
+        return (float) std::sin (juce::MathConstants<double>::twoPi * p + phaseOffset);
+    }
+
     // inc: 1サンプルあたりの位相増分（周波数 / サンプルレート）。負の値も可
     float tick (double inc, float shape, float drive)
     {
