@@ -119,6 +119,44 @@ private:
 };
 
 //==============================================================================
+// 選択中の項目をもう一度選んでも onItemChosen を呼ぶコンボボックス（音色の読み込み直し用）
+class ReselectComboBox final : public juce::ComboBox
+{
+public:
+    std::function<void (int)> onItemChosen;
+
+    void showPopup() override
+    {
+        if (getNumItems() == 0 || ! isEnabled())
+        {
+            juce::ComboBox::showPopup();  // 項目がないときの表示は標準のまま
+            return;
+        }
+        juce::PopupMenu menu;
+        const int current = getSelectedId();
+        for (juce::PopupMenu::MenuItemIterator it (*getRootMenu()); it.next();)
+        {
+            auto item = it.getItem();
+            item.isTicked = item.itemID != 0 && item.itemID == current;
+            menu.addItem (item);
+        }
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withItemThatMustBeVisible (current)
+                                                      .withMinimumWidth (getWidth()).withMaximumNumColumns (1),
+                            [safe = juce::Component::SafePointer<ReselectComboBox> (this)] (int result)
+                            {
+                                if (safe == nullptr)
+                                    return;
+                                safe->hidePopup();  // 「メニューを開いている」状態を解除（しないと次から開かない）
+                                if (result == 0)
+                                    return;
+                                safe->setSelectedId (result, juce::dontSendNotification);
+                                if (safe->onItemChosen)
+                                    safe->onItemChosen (result);
+                            });
+    }
+};
+
+//==============================================================================
 // 名前ラベル＋ノブ＋値表示。値が2つだけのパラメーターはスライドスイッチになる
 class Knob final : public juce::Component
 {

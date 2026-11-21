@@ -21,7 +21,8 @@ void FMVoice::setCurrentPlaybackSampleRate (double sr)
     }
     state.pitchEnv.setSampleRate (sr);
     fadeLength = juce::jmax (1, (int) (kFadeSeconds * sr));
-    fadeRemaining = 0;
+    for (auto& f : fades)
+        f.remaining = 0;
 }
 
 // 出力レベル＋レベルスケーリング＋ベロシティ（DX7と同じ計算）
@@ -45,8 +46,12 @@ void FMVoice::startFadeOut()
 {
     if (! isVoiceActive())
         return;
-    fading = state;
-    fadeRemaining = fadeLength;
+    auto* slot = &fades[0];
+    for (auto& f : fades)
+        if (f.remaining < slot->remaining)
+            slot = &f;
+    slot->state = state;
+    slot->remaining = fadeLength;
 }
 
 // ノート番号に応じたキーボード・スケーリング（レベル・レート）
@@ -73,6 +78,7 @@ void FMVoice::startGlide (VoiceState& s, double fromPitch) const
 void FMVoice::legatoTo (int midiNote, bool glide)
 {
     const double from = currentPitch();
+    soundingNote = midiNote;
     setNoteScaling (state, juce::jlimit (0, 127, midiNote + params.transpose));
     startGlide (state, glide ? from : std::numeric_limits<double>::quiet_NaN());
     feed.lastPitch = state.playedNote;
@@ -85,6 +91,7 @@ void FMVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, int p
     s.unisonCount = nextUnisonCount;
     nextUnisonIndex = 0;
     nextUnisonCount = 1;
+    soundingNote = midiNote;
     setNoteScaling (s, juce::jlimit (0, 127, midiNote + params.transpose));
     startGlide (s, feed.glideFrom);
     feed.glideFrom = std::numeric_limits<double>::quiet_NaN();
@@ -109,7 +116,11 @@ void FMVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, int p
 
 void FMVoice::stopNote (float, bool allowTailOff)
 {
-    if (! allowTailOff)
+    // 離鍵後の余韻がすでに終わり、Level 4 の音量で鳴り続けている音（All Notes Off など）は短いフェードで止める
+    bool holdingL4 = true;
+    for (const auto& e : state.envs)
+        holdingL4 &= ! e.isActive();
+    if (! allowTailOff || holdingL4)
     {
         // 即停止（音の差し替え・All Notes Off など）: ブツッと切らずに短くフェードアウト
         startFadeOut();
@@ -131,12 +142,14 @@ void FMVoice::pitchWheelMoved (int value)
 
 void FMVoice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, int numSamples)
 {
-    if (fadeRemaining > 0)
+    for (auto& f : fades)
     {
-        const int n = juce::jmin (numSamples, fadeRemaining);
+        if (f.remaining <= 0)
+            continue;
+        const int n = juce::jmin (numSamples, f.remaining);
         const float step = 1.0f / (float) fadeLength;
-        render (fading, out, startSample, n, (float) fadeRemaining * step, -step);
-        fadeRemaining -= n;
+        render (f.state, out, startSample, n, (float) f.remaining * step, -step);
+        f.remaining -= n;
     }
 
     if (isVoiceActive() && ! render (state, out, startSample, numSamples, 1.0f, 0.0f))
@@ -312,7 +325,7 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
         // キャリアのエンベロープがすべて終わったら発音終了
         bool anyCarrierActive = false;
         for (size_t i = 0; i < 6; ++i)
-            if (((alg.carrierMask >> i) & 1u) && st.envs[i].isActive())
+            if (((alg.carrierMask >> i) & 1u) && st.envs[i].isAudible())
                 anyCarrierActive = true;
 
         if (! anyCarrierActive)
@@ -386,7 +399,8 @@ void FMSynth::noteOn (int midiChannel, int midiNoteNumber, float velocity)
 
         // 同じ鍵盤がまだ鳴っていれば離鍵扱いにしてから鳴らし直す（JUCE標準と同じ）
         for (int i = 0; i < getNumVoices(); ++i)
-            if (auto* v = getVoice (i); v->getCurrentlyPlayingNote() == midiNoteNumber && v->isPlayingChannel (midiChannel))
+            if (auto* v = dynamic_cast<FMVoice*> (getVoice (i));
+                v != nullptr && v->isVoiceActive() && v->getSoundingNote() == midiNoteNumber && v->isPlayingChannel (midiChannel))
                 stopVoice (v, 1.0f, true);
 
         const int count = unisonCount();
@@ -447,6 +461,17 @@ void FMSynth::noteOff (int midiChannel, int midiNoteNumber, float velocity, bool
     if (! isMono())
     {
         juce::Synthesiser::noteOff (midiChannel, midiNoteNumber, velocity, allowTailOff);
+        // レガートで移った音（JUCE は最初の鍵盤として覚えている）も、実際に鳴らしている鍵盤で止める
+        for (int i = 0; i < getNumVoices(); ++i)
+        {
+            auto* v = dynamic_cast<FMVoice*> (getVoice (i));
+            if (v == nullptr || ! v->isVoiceActive() || ! v->isKeyDown() || ! v->isPlayingChannel (midiChannel)
+                || v->getSoundingNote() != midiNoteNumber || v->getCurrentlyPlayingNote() == midiNoteNumber)
+                continue;
+            v->setKeyDown (false);
+            if (! (v->isSustainPedalDown() || v->isSostenutoPedalDown()))
+                stopVoice (v, velocity, allowTailOff);
+        }
         return;
     }
 
@@ -497,6 +522,7 @@ void FMSynth::allNotesOff (int midiChannel, bool allowTailOff)
     {
         const juce::ScopedLock sl (lock);
         heldNotes.clear();
+        pedalDown.fill (false);
     }
     juce::Synthesiser::allNotesOff (midiChannel, allowTailOff);
 }

@@ -35,7 +35,8 @@ private:
     AnalogFMProcessor& processor;
     AnalogFMLookAndFeel lnf;
 
-    juce::ComboBox fmModeBox, fbModeBox, bankBox, syxOscBox;
+    juce::ComboBox fmModeBox, fbModeBox, syxOscBox;
+    ReselectComboBox bankBox;  // 選択中の音色をもう一度選ぶと読み込み直す
     juce::TextButton initButton { "Init" }, loadButton { "Load .syx" };
     juce::Label statusLabel;
     juce::ToggleButton keySyncButton { "Key Sync" };

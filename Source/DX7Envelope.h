@@ -54,6 +54,8 @@ public:
 
     void reset() { stage = 4; level = 0.0; down = false; }
     bool isActive() const { return stage < 4; }
+    // 音が聞こえるか: 段階が終わっても Level 4 が 0 でなければ、その音量で鳴り続ける（DX7 と同じ）
+    bool isAudible() const { return stage < 4 || level >= kSilentLevel; }
     int getStage() const { return stage; }  // 0〜2: 押鍵中の段階, 3: 保持または離鍵後, 4: 終了
 
     // 1サンプル進め、振幅(0〜1)を返す
@@ -80,6 +82,7 @@ public:
 private:
     static constexpr double kJumpTarget = 1716.0;
     static constexpr double kFullScale = 3840.0; // 出力レベル99・EGレベル99の値
+    static constexpr double kSilentLevel = kFullScale - 13.0 * 256.0; // 約 -78dB より小さければ無音とみなす
 
     void advance()
     {

@@ -9,6 +9,7 @@
 //   AnalogFMRender.exe --unison <出力フォルダ> [file.syx]         … ユニゾンの検査（.syx があれば1音色目で聴き比べ用wav）
 //   AnalogFMRender.exe --scope <出力フォルダ> [file.syx 音色番号 ノート,...] … Scope ページの画面（押鍵したまま）
 //   --syx の最後に --as-digital を付けると、音色をすべて Digital のオペレーターで鳴らす
+//   AnalogFMRender.exe --review                                 … レビューで見つかった不具合の再現テスト
 //   --set id=値 （複数可）: 音色を選んだ後にパラメーターを上書きする（例: --set drift=0）
 //   --fb-freq を付けると、Analog のフィードバックを周波数方式（FB Freq）にする
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -120,6 +121,11 @@ void snapshot (juce::AudioProcessor& proc, const juce::File& outDir, const juce:
 void setParamValue (AnalogFMProcessor& fm, const char* id, float value)
 {
     auto* p = fm.apvts.getParameter (id);
+    if (p == nullptr)
+    {
+        std::cout << "unknown parameter: " << id << "\n";
+        std::exit (2);
+    }
     p->setValueNotifyingHost (p->convertTo0to1 (value));
 }
 
@@ -478,6 +484,141 @@ bool digitalTest (AnalogFMProcessor& fm, const juce::File& outDir)
 // ---- ユニゾンの検査 ----
 juce::String J (const char* s) { return juce::String::fromUTF8 (s); }
 
+// レビューで見つかった不具合の再現テスト
+struct TimedMidi { int block; int offset; juce::MidiMessage msg; };
+
+juce::AudioBuffer<float> runMidi (juce::AudioProcessor& proc, const std::vector<TimedMidi>& events, int numBlocks,
+                                  std::function<void (int)> beforeBlock = {})
+{
+    juce::AudioBuffer<float> all (2, numBlocks * kBlock), buf (2, kBlock);
+    juce::MidiBuffer midi;
+    for (int b = 0; b < numBlocks; ++b)
+    {
+        if (beforeBlock)
+            beforeBlock (b);
+        midi.clear();
+        for (const auto& e : events)
+            if (e.block == b)
+                midi.addEvent (e.msg, e.offset);
+        buf.clear();
+        proc.processBlock (buf, midi);
+        for (int ch = 0; ch < 2; ++ch)
+            all.copyFrom (ch, b * kBlock, buf, ch, 0, kBlock);
+    }
+    return all;
+}
+
+float maxJump (const juce::AudioBuffer<float>& a, int from, int to)
+{
+    float m = 0.0f;
+    const float* x = a.getReadPointer (0);
+    for (int i = juce::jmax (1, from); i < juce::jmin (to, a.getNumSamples()); ++i)
+        m = juce::jmax (m, std::abs (x[i] - x[i - 1]));
+    return m;
+}
+
+bool reviewTest (AnalogFMProcessor& fm)
+{
+    bool ok = true;
+    auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
+    auto report = [&] (const juce::String& name, bool pass, const juce::String& detail)
+    {
+        ok &= pass;
+        std::cout << (pass ? "OK  " : "NG  ") << name << ": " << detail << "\n";
+    };
+    auto blocks = [] (double sec) { return (int) (sec * kSr / kBlock); };
+    auto on = [] (int note) { return juce::MidiMessage::noteOn (1, note, (juce::uint8) 100); };
+    auto off = [] (int note) { return juce::MidiMessage::noteOff (1, note); };
+    auto silence = [&] { runMidi (fm, { { 0, 0, juce::MidiMessage::allNotesOff (1) } }, blocks (1.0)); };
+
+    // 1) L4 が 0 でない EG: 余韻の終わりで切れず、L4 の音量で鳴り続ける
+    {
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "op1_r4", 60.0f);
+        setParamValue (fm, "op1_l4", 80.0f);
+        const auto a = runMidi (fm, { { 0, 0, on (69) }, { blocks (0.3), 0, off (69) } }, blocks (3.0));
+        const float end = a.getMagnitude (0, a.getNumSamples() - kBlock * 4, kBlock * 4);
+        const float peak = a.getMagnitude (0, 0, a.getNumSamples());
+        const float jump = maxJump (a, blocks (0.3) * kBlock, a.getNumSamples());
+        report (U ("L4=80: 離鍵 2.7 秒後も鳴り続ける"), end > peak * 0.05f,
+                juce::String (juce::Decibels::gainToDecibels (end / peak), 1) + " dB");
+        report (U ("L4=80: 余韻でクリックなし"), jump < peak * 0.15f, juce::String (jump / peak, 3));
+        const auto stop = runMidi (fm, { { 0, 0, juce::MidiMessage::allNotesOff (1) } }, blocks (0.2));
+        report (U ("L4=80: All Notes Off で止まる"), stop.getMagnitude (0, kBlock * 4, stop.getNumSamples() - kBlock * 4) < 1.0e-4f
+                                                       && maxJump (stop, 0, stop.getNumSamples()) < peak * 0.15f, "");
+        setParamValue (fm, "op1_l4", 0.0f);
+        const auto b = runMidi (fm, { { 0, 0, on (69) }, { blocks (0.3), 0, off (69) } }, blocks (3.0));
+        const float endB = b.getMagnitude (0, b.getNumSamples() - kBlock * 4, kBlock * 4);
+        report (U ("L4=0: 余韻のあと発音が終わる"), endB < 1.0e-4f, juce::String (juce::Decibels::gainToDecibels (endB / peak), 1) + " dB");
+        silence();
+    }
+
+    // 2) バンクなしの状態を読み込むと、前のバンクが外れる
+    {
+        std::unique_ptr<juce::AudioProcessor> fresh (createPluginFilter());
+        juce::MemoryBlock noBank;
+        fresh->getStateInformation (noBank);
+        const juce::File syx { juce::File::getCurrentWorkingDirectory().getChildFile ("presets/OB8_Brass.syx") };
+        juce::MemoryBlock mb;
+        juce::String msg;
+        syx.loadFileAsData (mb);
+        fm.loadSyx (mb, "OB8", msg);
+        fm.applyBankVoice (2);
+        fm.setStateInformation (noBank.getData(), (int) noBank.getSize());
+        report (U ("バンクなしの状態を読み込むとバンクが外れる"),
+                fm.getBankVoiceNames().isEmpty() && fm.getBankVoiceIndex() == -1,
+                juce::String (fm.getBankVoiceNames().size()) + U (" 音色, 選択 ") + juce::String (fm.getBankVoiceIndex()));
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+    }
+
+    // 3) Legato で移った音を、Poly に切り替えてから離すと止まる
+    {
+        setParamValue (fm, "playMode", 2.0f);  // Legato
+        const int switchBlock = blocks (0.4);
+        const auto a = runMidi (fm, { { 0, 0, on (60) }, { blocks (0.2), 0, on (67) }, { blocks (0.3), 0, off (60) },
+                                      { blocks (0.5), 0, off (67) } },
+                               blocks (3.0), [&] (int b) { if (b == switchBlock) setParamValue (fm, "playMode", 0.0f); });
+        const float tail = a.getMagnitude (0, a.getNumSamples() - kBlock * 4, kBlock * 4);
+        report (U ("Legato → Poly で鍵盤を離すと止まる"), tail < 1.0e-4f, juce::String (tail));
+        silence();
+    }
+
+    // 4) Voices=1 で同じブロックに2回差し替えてもクリックしない（波形の位置で変わるので、タイミングを16通りずらす）
+    {
+        setParamValue (fm, "voices", 1.0f);
+        const int b0 = blocks (0.5);
+        float worst = 0.0f, normal = 0.0f, peak = 0.0f;
+        for (int k = 0; k < 16; ++k)
+        {
+            const int t = 100 + k * 7;
+            const auto a = runMidi (fm, { { 0, 0, on (60) }, { b0, t, on (64) }, { b0, t + 20, on (67) } }, b0 + 2);
+            peak = juce::jmax (peak, a.getMagnitude (0, 0, b0 * kBlock));
+            normal = juce::jmax (normal, maxJump (a, (b0 - 4) * kBlock, b0 * kBlock));
+            worst = juce::jmax (worst, maxJump (a, b0 * kBlock, (b0 + 2) * kBlock));
+            silence();
+        }
+        report (U ("Voices=1 で続けて差し替えてもクリックなし"), worst < normal * 2.0f + peak * 0.05f,
+                U ("差し替え時 ") + juce::String (worst / peak, 3) + U (" / 通常 ") + juce::String (normal / peak, 3));
+        setParamValue (fm, "voices", 16.0f);
+    }
+
+    // 5) Mono: ペダルを踏んだまま All Notes Off → 次の音は離鍵で止まる
+    {
+        setParamValue (fm, "playMode", 1.0f);  // Mono
+        const auto a = runMidi (fm, { { 0, 0, juce::MidiMessage::controllerEvent (1, 64, 127) },
+                                      { 1, 0, juce::MidiMessage::allNotesOff (1) },
+                                      { 2, 0, on (60) }, { blocks (0.3), 0, off (60) } }, blocks (3.0));
+        const float tail = a.getMagnitude (0, a.getNumSamples() - kBlock * 4, kBlock * 4);
+        report (U ("Mono: All Notes Off 後のペダル状態"), tail < 1.0e-4f, juce::String (tail));
+        setParamValue (fm, "playMode", 0.0f);
+        runMidi (fm, { { 0, 0, juce::MidiMessage::controllerEvent (1, 64, 0) } }, 1);
+        silence();
+    }
+    return ok;
+}
+
 bool unisonTest (AnalogFMProcessor& fm, const juce::File& outDir, const juce::File& syx)
 {
     bool ok = true;
@@ -652,6 +793,13 @@ int main (int argc, char** argv)
         const juce::File outDir { juce::String (argv[2]) };
         outDir.createDirectory();
         const bool ok = unisonTest (fm, outDir, argc >= 4 ? juce::File (juce::String (argv[3])) : juce::File());
+        return ok ? 0 : 1;
+    }
+
+    if (argc >= 2 && juce::String (argv[1]) == "--review")
+    {
+        const bool ok = reviewTest (fm);
+        std::cout << (ok ? "OK" : "NG") << "\n";
         return ok ? 0 : 1;
     }
 

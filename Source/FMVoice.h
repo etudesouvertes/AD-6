@@ -101,6 +101,8 @@ public:
 
     // レガート: エンベロープを続けたまま音程だけ変える
     void legatoTo (int midiNote, bool glide);
+    // 鳴らしている鍵盤（レガートで移った先。JUCE の getCurrentlyPlayingNote は最初の鍵盤のまま）
+    int getSoundingNote() const { return soundingNote; }
     // 今の音程（トランスポーズ後のノート番号、グライド中の位置を含む）
     double currentPitch() const { return state.playedNote + state.glideOct * 12.0; }
 
@@ -122,10 +124,12 @@ private:
 
     VoiceState state;
     int nextUnisonIndex = 0, nextUnisonCount = 1;
+    int soundingNote = -1;
 
-    // 差し替え・強制停止された音のフェードアウト
-    VoiceState fading;
-    int fadeRemaining = 0, fadeLength = 1;
+    // 差し替え・強制停止された音のフェードアウト（続けて止めても切れないよう2つ）
+    struct Fade { VoiceState state; int remaining = 0; };
+    std::array<Fade, 2> fades;
+    int fadeLength = 1;
 };
 
 // LFOとモジュレーションホイールを全ボイスへ配り、同時発音数を制限するシンセ本体

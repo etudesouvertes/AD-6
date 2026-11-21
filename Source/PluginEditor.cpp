@@ -56,6 +56,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
         if (const auto id = bankBox.getSelectedId(); id > 0)
             processor.applyBankVoice (id - 1);
     };
+    bankBox.onItemChosen = [this] (int id) { processor.applyBankVoice (id - 1); };
     addAndMakeVisible (bankBox);
     // .syx の音色を Analog / Digital のどちらで鳴らすか
     syxOscBox.addItem ("As Analog", 1);
@@ -323,7 +324,10 @@ void AnalogFMEditor::timerCallback()
     egZoom.refresh();
 
     if (processor.getBankVersion() != shownBankVersion)
+    {
         refreshBankBox();
+        shownBankVoice = -2;  // 一覧を作り直したので選択も付け直す
+    }
 
     if (processor.getBankVoiceIndex() != shownBankVoice)
     {
@@ -332,6 +336,11 @@ void AnalogFMEditor::timerCallback()
         if (statusLabel.getText().isEmpty() && processor.getBankName().isNotEmpty())
             statusLabel.setText (processor.getBankName(), juce::dontSendNotification);
     }
+
+    // 状態の読み込み（ホストのプリセットなど）で変わった設定を画面に合わせる
+    syxOscBox.setSelectedId (processor.getSyxOscDigital() ? 2 : 1, juce::dontSendNotification);
+    if (processor.miniScopeShown.load() != miniScopeButton.getToggleState())
+        setMiniScopeShown (processor.miniScopeShown.load());
 }
 
 void AnalogFMEditor::updateEnvelopeViews()

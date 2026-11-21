@@ -456,6 +456,14 @@ void AnalogFMProcessor::setStateInformation (const void* data, int sizeInBytes)
                     && loadSyx (mb, state.getProperty ("syxName").toString(), msg))
                     bankVoiceIndex = state.getProperty ("syxVoice", -1);
             }
+            else if (! bankVoices.empty())
+            {
+                bankVoices.clear();
+                bankData.reset();
+                bankName.clear();
+                bankVoiceIndex = -1;
+                ++bankVersion;
+            }
             for (auto key : { "program", "pcKeyOctave", "syxOscDigital", "miniScope", "syxData", "syxName", "syxVoice" })
                 state.removeProperty (key, nullptr);
 
