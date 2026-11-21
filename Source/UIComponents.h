@@ -317,10 +317,19 @@ private:
 // エンベロープ（R1〜R4 / L1〜L4）の形。実際の音と同じ DX7Envelope を動かして描く。
 // 縦軸は dB（0〜-75dB。DX7のレベルとほぼ比例）、横軸は時間の平方根（短いアタックも長い減衰も見えるように）。
 // 左が押鍵中（Level 3 に着くまで）、短い保持の区間をはさんで右が離鍵後。
-class EnvelopeView final : public juce::Component
+class EnvelopeView final : public juce::Component,
+                           public juce::SettableTooltipClient
 {
 public:
-    EnvelopeView() { setInterceptsMouseClicks (false, false); }
+    std::function<void()> onClick;  // クリックで拡大パネルを開く
+
+    EnvelopeView() { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+
+    void mouseDown (const juce::MouseEvent&) override
+    {
+        if (onClick)
+            onClick();
+    }
 
     void setEnvelope (const std::array<int, 4>& r, const std::array<int, 4>& l)
     {

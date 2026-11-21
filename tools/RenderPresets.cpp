@@ -97,14 +97,18 @@ juce::String safeName (const juce::String& s)
     return s.trim().replaceCharacters (" /\\:*?\"<>|.", "___________");
 }
 
-void snapshot (juce::AudioProcessor& proc, const juce::File& outDir, const juce::String& tag, int page = 0)
+void snapshot (juce::AudioProcessor& proc, const juce::File& outDir, const juce::String& tag, int page = 0, int egZoom = -1)
 {
     // 画面はタイマーで更新されるため、毎回作り直して最新の状態を反映させる
     std::unique_ptr<juce::AudioProcessorEditor> editor { proc.createEditorIfNeeded() };
     if (editor == nullptr)
         return;
     if (auto* fmEditor = dynamic_cast<AnalogFMEditor*> (editor.get()))
+    {
         fmEditor->setPage (page);
+        if (egZoom >= 0)
+            fmEditor->openEgZoom (egZoom);
+    }
     const auto img = editor->createComponentSnapshot (editor->getLocalBounds());
     auto png = outDir.getChildFile ("editor_" + tag + ".png");
     png.deleteFile();
@@ -751,6 +755,8 @@ int main (int argc, char** argv)
         fm.applyBankVoice (0);
         for (int page = 0; page < 4; ++page) // Main, Keyboard / Osc, LFO / Pitch EG, EG
             snapshot (*proc, outDir, "syx_page" + juce::String (page + 1), page);
+        snapshot (*proc, outDir, "syx_egzoom_op1", 0, 0);
+        snapshot (*proc, outDir, "syx_egzoom_pitch", 0, 6);
         return allOk ? 0 : 1;
     }
 

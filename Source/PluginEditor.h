@@ -4,6 +4,7 @@
 #include "UIComponents.h"
 #include "EGEditor.h"
 #include "ScopeView.h"
+#include "EGZoomPanel.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 class AnalogFMEditor final : public juce::AudioProcessorEditor,
@@ -17,8 +18,11 @@ public:
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
     void setPage (int page);  // 0 = Main, 1 = Keyboard / Osc, 2 = LFO / Pitch EG, 3 = EG, 4 = Scope
     void setPcKeyOctave (int octave);
+    void openEgZoom (int target);  // 0〜5 = OP1〜6、6 = ピッチEG
+    void closeEgZoom();
 
 private:
     void timerCallback() override;
@@ -54,6 +58,7 @@ private:
     // EG ページ: OP1〜6 とピッチEG（ドラッグで編集）
     std::vector<std::unique_ptr<EGEditor>> egEditors;
     juce::Rectangle<int> egHelpBounds;
+    EGZoomPanel egZoom;   // Main ページ: EG の拡大パネル
     ScopeView scopeView;  // Scope ページ: 出力の波形とスペクトル
     juce::Rectangle<int> globalPanel, algPanel;
     std::uint8_t shownCarrierMask = 0, shownEnabledMask = 0x3f, shownDigitalMask = 0;

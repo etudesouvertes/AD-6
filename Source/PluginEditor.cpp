@@ -31,7 +31,7 @@ const ModSection kModPage[] = {
 } // namespace
 
 AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
-    : AudioProcessorEditor (&p), processor (p), scopeView (p.scopeTap),
+    : AudioProcessorEditor (&p), processor (p), egZoom (p.apvts), scopeView (p.scopeTap),
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
     setLookAndFeel (&lnf);
@@ -110,8 +110,14 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
                 opKnobs[pg][(size_t) op].push_back (std::move (k));
             }
 
-    for (auto& v : envViews)
-        addChildComponent (v);
+    for (int op = 0; op < 6; ++op)
+    {
+        envViews[(size_t) op].onClick = [this, op] { openEgZoom (op); };
+        envViews[(size_t) op].setTooltip (juce::String::fromUTF8 ("クリックで EG を拡大して編集"));
+        addChildComponent (envViews[(size_t) op]);
+    }
+    egZoom.onClose = [this] { closeEgZoom(); };
+    addChildComponent (egZoom);
 
     // EG ページ
     for (int op = 0; op < 6; ++op)
@@ -192,9 +198,34 @@ AnalogFMEditor::~AnalogFMEditor()
     setLookAndFeel (nullptr);
 }
 
+void AnalogFMEditor::openEgZoom (int target)
+{
+    egZoom.setTarget (target);
+    egZoom.setVisible (true);
+    egZoom.toFront (false);
+    egZoom.refresh();
+}
+
+void AnalogFMEditor::closeEgZoom()
+{
+    egZoom.setVisible (false);
+}
+
+bool AnalogFMEditor::keyPressed (const juce::KeyPress& key)
+{
+    if (key == juce::KeyPress::escapeKey && egZoom.isVisible())
+    {
+        closeEgZoom();
+        return true;
+    }
+    return false;
+}
+
 void AnalogFMEditor::setPage (int newPage)
 {
     page = newPage;
+    if (page != 0)
+        closeEgZoom();
     for (size_t pg = 0; pg < 2; ++pg)
         for (auto& row : opKnobs[pg])
             for (auto& k : row)
@@ -290,6 +321,7 @@ void AnalogFMEditor::timerCallback()
     updateEnvelopeViews();
     for (auto& e : egEditors)
         e->refresh();
+    egZoom.refresh();
 
     if (processor.getBankVersion() != shownBankVersion)
         refreshBankBox();
@@ -326,6 +358,7 @@ void AnalogFMEditor::updateOperatorColours()
     {
         const bool isCarrier = (shownCarrierMask >> op) & 1u;
         envViews[op].setAccent (isCarrier ? UIColours::carrier : UIColours::modulator);
+        egZoom.setOperatorState (shownCarrierMask, shownEnabledMask);
         envViews[op].setAlpha (((shownEnabledMask >> op) & 1u) ? 1.0f : 0.35f);
 
         const bool on = (shownEnabledMask >> op) & 1u;
@@ -442,6 +475,13 @@ int AnalogFMEditor::operatorLabelAt (juce::Point<int> pos) const
 
 void AnalogFMEditor::mouseDown (const juce::MouseEvent& e)
 {
+    // 拡大パネルの外（背景）をクリックしたら閉じる
+    if (egZoom.isVisible())
+    {
+        if (! egZoom.getBounds().contains (e.getPosition()))
+            closeEgZoom();
+        return;
+    }
     if (const int op = operatorLabelAt (e.getPosition()); op >= 0)
         processor.toggleOperator (op);
 }
@@ -514,6 +554,7 @@ void AnalogFMEditor::resized()
         }
     }
     scopeView.setBounds (r.withHeight (6 * kRowH));
+    egZoom.setBounds (r.withHeight (6 * kRowH - 4));
     // EG ページ: 4列×2段（OP1〜4 / OP5, OP6, ピッチEG, 説明）
     {
         const auto area = r.withHeight (6 * kRowH);
