@@ -19,7 +19,7 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
-    void setPage (int page);  // 0 = Main, 1 = Keyboard / Osc, 2 = LFO / Pitch EG, 3 = EG, 4 = Scope
+    void setPage (int page);  // 0 = Main, 1 = Keyboard / Osc, 2 = LFO / Pitch EG, 3 = Scope
     void setPcKeyOctave (int octave);
     void openEgZoom (int target);  // 0〜5 = OP1〜6、6 = ピッチEG
     void closeEgZoom();
@@ -43,7 +43,7 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
     AlgorithmView algorithmView;
 
-    juce::TextButton mainPageButton { "Main" }, scalingPageButton { "Keyboard / Osc" }, modPageButton { "LFO / Pitch EG" }, egPageButton { "EG" }, scopePageButton { "Scope" };
+    juce::TextButton mainPageButton { "Main" }, scalingPageButton { "Keyboard / Osc" }, modPageButton { "LFO / Pitch EG" }, scopePageButton { "Scope" };
     int page = 0;
 
     std::vector<std::unique_ptr<Knob>> globalKnobs;
@@ -55,9 +55,6 @@ private:
     static constexpr int kModSections = 4;
     std::array<std::vector<std::unique_ptr<Knob>>, kModSections> modKnobs;
     std::array<juce::Rectangle<int>, kModSections> modSectionBounds;
-    // EG ページ: OP1〜6 とピッチEG（ドラッグで編集）
-    std::vector<std::unique_ptr<EGEditor>> egEditors;
-    juce::Rectangle<int> egHelpBounds;
     EGZoomPanel egZoom;   // Main ページ: EG の拡大パネル
     ScopeView scopeView;  // Scope ページ: 出力の波形とスペクトル
     juce::Rectangle<int> globalPanel, algPanel;

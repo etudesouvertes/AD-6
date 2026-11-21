@@ -4,17 +4,20 @@
 #include "ParamDefs.h"
 #include "UIComponents.h"
 #include "EGEditor.h"
+#include "EGOverlayView.h"
 
 // Main ページの EG のグラフをクリックすると開く拡大パネル。
-// OP1〜6 とピッチEG を切り替えて、大きなグラフ（ドラッグ編集）とつまみで編集する。EG のコピー＆ペーストつき
+// OP1〜6 とピッチEG を切り替えて、大きなグラフ（ドラッグ編集）とつまみで編集する。EG のコピー＆ペーストつき。
+// ALL では OP1〜6 の EG を同じ時間軸に重ねて比べる
 class EGZoomPanel final : public juce::Component
 {
 public:
-    static constexpr int kPitch = 6;  // 対象の番号: 0〜5 = OP1〜6、6 = ピッチEG
+    static constexpr int kPitch = 6;  // 対象の番号: 0〜5 = OP1〜6、6 = ピッチEG、7 = ALL（重ね表示）
+    static constexpr int kAll = 7;
 
     std::function<void()> onClose;
 
-    explicit EGZoomPanel (juce::AudioProcessorValueTreeState& s) : state (s)
+    explicit EGZoomPanel (juce::AudioProcessorValueTreeState& s) : state (s), overlay (s)
     {
         using namespace OpParam;
         for (int t = 0; t <= kPitch; ++t)
@@ -49,6 +52,17 @@ public:
             addAndMakeVisible (b);
         }
 
+        {
+            auto& b = selectButtons[(size_t) kAll];
+            b.setButtonText ("ALL");
+            styleButton (b);
+            b.onClick = [this] { setTarget (kAll); };
+            b.setTooltip (juce::String::fromUTF8 ("OP1〜6 の EG を同じ時間軸に重ねて表示"));
+            addAndMakeVisible (b);
+        }
+        overlay.onSelect = [this] (int op) { setTarget (op); };
+        addChildComponent (overlay);
+
         for (auto* b : { &copyButton, &pasteButton, &closeButton })
         {
             styleButton (*b);
@@ -68,7 +82,7 @@ public:
 
     void setTarget (int t)
     {
-        target = juce::jlimit (0, kPitch, t);
+        target = juce::jlimit (0, kAll, t);
         for (int i = 0; i <= kPitch; ++i)
         {
             const bool on = i == target;
@@ -76,8 +90,12 @@ public:
             tg.editor->setVisible (on);
             for (auto& k : tg.knobs)
                 k->setVisible (on);
-            selectButtons[(size_t) i].setToggleState (on, juce::dontSendNotification);
         }
+        for (int i = 0; i <= kAll; ++i)
+            selectButtons[(size_t) i].setToggleState (i == target, juce::dontSendNotification);
+        overlay.setVisible (target == kAll);
+        copyButton.setEnabled (target != kAll);
+        refresh();
         updatePasteButton();
         resized();
         repaint();
@@ -86,6 +104,7 @@ public:
     // オペレーターの役割（キャリア/モジュレーター）と On/Off を色に反映
     void setOperatorState (std::uint8_t carrierMask, std::uint8_t enabledMask)
     {
+        overlay.setOperatorState (carrierMask, enabledMask);
         for (size_t op = 0; op < 6; ++op)
         {
             const bool isCarrier = (carrierMask >> op) & 1u;
@@ -102,7 +121,11 @@ public:
 
     void refresh()
     {
-        if (isVisible())
+        if (! isVisible())
+            return;
+        if (target == kAll)
+            overlay.refresh();
+        else
             targets[(size_t) target].editor->refresh();
     }
 
@@ -125,6 +148,21 @@ public:
         g.setColour (textDim);
         for (const auto& [r, s] : sectionLabels)
             g.drawText (s, r, juce::Justification::centredLeft);
+
+        // 操作の説明
+        if (target != kAll && ! helpBounds.isEmpty())
+        {
+            std::vector<const char*> lines { "グラフの点をドラッグして編集",
+                                      "　左右 = Rate（右ほど遅い）、上下 = Level",
+                                      "　Shift + ドラッグで細かく",
+                                      "横軸は時間の平方根、点線より右が離鍵後" };
+            if (target == kPitch)
+                lines.push_back ("Level 50 が元の音程");
+            g.setFont (juce::FontOptions (11.0f));
+            auto hb = helpBounds;
+            for (const auto* line : lines)
+                g.drawText (juce::String::fromUTF8 (line), hb.removeFromTop (15), juce::Justification::centredLeft);
+        }
     }
 
     void resized() override
@@ -144,12 +182,18 @@ public:
         copyButton.setBounds (header.removeFromRight (64));
 
         r.removeFromBottom (10);
+        sectionLabels.clear();
+        helpBounds = {};
+        if (target == kAll)
+        {
+            overlay.setBounds (r);
+            return;
+        }
         auto& tg = targets[(size_t) target];
         auto knobArea = r.removeFromRight (kKnobW * 4 + 16);
         r.removeFromRight (10);
         tg.editor->setBounds (r);
 
-        sectionLabels.clear();
         knobArea.removeFromLeft (16);
         auto row = [&] (const juce::String& title, int first, int count)
         {
@@ -163,11 +207,12 @@ public:
         row ("LEVEL", 4, 4);
         if (target < kPitch)
             row ("OUTPUT / SCALING", 8, 3);
+        helpBounds = knobArea.withTrimmedLeft (4);
     }
 
 private:
     static constexpr int kHeaderH = 36;
-    static constexpr int kKnobW = 82, kKnobH = 84;
+    static constexpr int kKnobW = 82, kKnobH = 78;
 
     struct Target
     {
@@ -186,7 +231,9 @@ private:
 
     juce::AudioProcessorValueTreeState& state;
     std::array<Target, kPitch + 1> targets;
-    std::array<juce::TextButton, kPitch + 1> selectButtons;
+    std::array<juce::TextButton, kAll + 1> selectButtons;
+    EGOverlayView overlay;
+    juce::Rectangle<int> helpBounds;
     juce::TextButton copyButton { "Copy" }, pasteButton { "Paste" }, closeButton { juce::String::fromUTF8 ("×") };
     std::vector<std::pair<juce::Rectangle<int>, juce::String>> sectionLabels;
     int target = 0;
@@ -225,6 +272,8 @@ private:
 
     void copyEnvelope()
     {
+        if (target == kAll)
+            return;
         const auto& tg = targets[(size_t) target];
         clip.valid = true;
         clip.pitch = target == kPitch;
@@ -258,7 +307,7 @@ private:
         tg.editor->refresh();
     }
 
-    bool canPaste() const { return clip.valid && clip.pitch == (target == kPitch); }
+    bool canPaste() const { return target != kAll && clip.valid && clip.pitch == (target == kPitch); }
 
     void updatePasteButton()
     {

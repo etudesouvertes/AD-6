@@ -1,7 +1,7 @@
 // 確認用ツール: 音色をオフラインで鳴らし、ピーク/RMS/NaNを表示してWAVに書き出す。
 // 使い方:
 //   AnalogFMRender.exe <出力フォルダ> [アルゴリズム番号...]   … 初期音色＋画面のスナップショット
-//   AnalogFMRender.exe --syx <file.syx> <出力フォルダ> [ノート,...] … .syx の全音色（＋画面3ページ）
+//   AnalogFMRender.exe --syx <file.syx> <出力フォルダ> [ノート,...] … .syx の全音色（＋画面4ページと EG 拡大パネル）
 //   AnalogFMRender.exe --bench                                  … CPU負荷（同時発音数ごと）
 //   AnalogFMRender.exe --steal <出力フォルダ>                    … 音の差し替え時のクリック検査
 //   AnalogFMRender.exe --mono <出力フォルダ>                     … Mono / Legato / グライドの検査
@@ -692,7 +692,7 @@ int main (int argc, char** argv)
             buf.clear();
             proc->processBlock (buf, midi);
         }
-        snapshot (*proc, outDir, tag, 4);
+        snapshot (*proc, outDir, tag, 3);
         return 0;
     }
 
@@ -753,10 +753,11 @@ int main (int argc, char** argv)
                                            + "_" + safeName (names[i]) + ".wav"), all);
         }
         fm.applyBankVoice (0);
-        for (int page = 0; page < 4; ++page) // Main, Keyboard / Osc, LFO / Pitch EG, EG
+        for (int page = 0; page < 4; ++page) // Main, Keyboard / Osc, LFO / Pitch EG, Scope
             snapshot (*proc, outDir, "syx_page" + juce::String (page + 1), page);
         snapshot (*proc, outDir, "syx_egzoom_op1", 0, 0);
         snapshot (*proc, outDir, "syx_egzoom_pitch", 0, 6);
+        snapshot (*proc, outDir, "syx_egzoom_all", 0, 7);
         return allOk ? 0 : 1;
     }
 

@@ -119,25 +119,6 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     egZoom.onClose = [this] { closeEgZoom(); };
     addChildComponent (egZoom);
 
-    // EG ページ
-    for (int op = 0; op < 6; ++op)
-    {
-        using namespace OpParam;
-        auto e = std::make_unique<EGEditor> (state, "OP" + juce::String (op + 1), EGEditor::Kind::amp,
-                                             std::array<juce::String, 4> { id (op, r1), id (op, r2), id (op, r3), id (op, r4) },
-                                             std::array<juce::String, 4> { id (op, l1), id (op, l2), id (op, l3), id (op, l4) });
-        addChildComponent (*e);
-        egEditors.push_back (std::move (e));
-    }
-    {
-        auto e = std::make_unique<EGEditor> (state, "PITCH EG", EGEditor::Kind::pitch,
-                                             std::array<juce::String, 4> { "peg_r1", "peg_r2", "peg_r3", "peg_r4" },
-                                             std::array<juce::String, 4> { "peg_l1", "peg_l2", "peg_l3", "peg_l4" });
-        e->setAccent (UIColours::pitchEg);
-        addChildComponent (*e);
-        egEditors.push_back (std::move (e));
-    }
-
     // LFO / Pitch EG ページのノブ
     for (size_t sec = 0; sec < kModSections; ++sec)
         for (const auto& [id, title] : kModPage[sec].knobs)
@@ -148,7 +129,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
             modKnobs[sec].push_back (std::move (k));
         }
 
-    for (auto* b : { &mainPageButton, &scalingPageButton, &modPageButton, &egPageButton, &scopePageButton })
+    for (auto* b : { &mainPageButton, &scalingPageButton, &modPageButton, &scopePageButton })
     {
         b->setClickingTogglesState (false);
         b->setColour (juce::TextButton::buttonColourId, UIColours::panel);
@@ -160,8 +141,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     mainPageButton.onClick = [this] { setPage (0); };
     scalingPageButton.onClick = [this] { setPage (1); };
     modPageButton.onClick = [this] { setPage (2); };
-    egPageButton.onClick = [this] { setPage (3); };
-    scopePageButton.onClick = [this] { setPage (4); };
+    scopePageButton.onClick = [this] { setPage (3); };
     addChildComponent (scopeView);
 
     keyboard.setLowestVisibleKey (36);
@@ -235,14 +215,11 @@ void AnalogFMEditor::setPage (int newPage)
             k->setVisible (page == 2);
     for (auto& v : envViews)
         v.setVisible (page == 0);
-    for (auto& e : egEditors)
-        e->setVisible (page == 3);
     mainPageButton.setToggleState (page == 0, juce::dontSendNotification);
     scalingPageButton.setToggleState (page == 1, juce::dontSendNotification);
     modPageButton.setToggleState (page == 2, juce::dontSendNotification);
-    egPageButton.setToggleState (page == 3, juce::dontSendNotification);
-    scopePageButton.setToggleState (page == 4, juce::dontSendNotification);
-    scopeView.setVisible (page == 4);
+    scopePageButton.setToggleState (page == 3, juce::dontSendNotification);
+    scopeView.setVisible (page == 3);
     resized();
     repaint();
 }
@@ -319,8 +296,6 @@ void AnalogFMEditor::timerCallback()
     }
 
     updateEnvelopeViews();
-    for (auto& e : egEditors)
-        e->refresh();
     egZoom.refresh();
 
     if (processor.getBankVersion() != shownBankVersion)
@@ -358,14 +333,9 @@ void AnalogFMEditor::updateOperatorColours()
     {
         const bool isCarrier = (shownCarrierMask >> op) & 1u;
         envViews[op].setAccent (isCarrier ? UIColours::carrier : UIColours::modulator);
-        egZoom.setOperatorState (shownCarrierMask, shownEnabledMask);
         envViews[op].setAlpha (((shownEnabledMask >> op) & 1u) ? 1.0f : 0.35f);
-
-        const bool on = (shownEnabledMask >> op) & 1u;
-        egEditors[op]->setAccent (isCarrier ? UIColours::carrier : UIColours::modulator);
-        egEditors[op]->setAlpha (on ? 1.0f : 0.35f);
-        egEditors[op]->setSubtitle (on ? (isCarrier ? "CARRIER" : "MOD") : "OFF");
     }
+    egZoom.setOperatorState (shownCarrierMask, shownEnabledMask);
 
     for (size_t pg = 0; pg < opKnobs.size(); ++pg)
         for (size_t op = 0; op < 6; ++op)
@@ -399,31 +369,8 @@ void AnalogFMEditor::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
     g.drawText ("AnalogFM", globalPanel.withTrimmedLeft (14).removeFromTop (44), juce::Justification::centredLeft);
 
-    if (page == 4)
+    if (page == 3)  // Scope
         return;
-
-    // EG ページ: 操作の説明
-    if (page == 3)
-    {
-        const auto r = egHelpBounds;
-        g.setColour (panel);
-        g.fillRoundedRectangle (r.toFloat(), 6.0f);
-        auto t = r.reduced (16, 12);
-        g.setColour (text);
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-        g.drawText (juce::String::fromUTF8 ("操作"), t.removeFromTop (24), juce::Justification::centredLeft);
-        g.setColour (textDim);
-        g.setFont (juce::FontOptions (12.0f));
-        g.drawFittedText (juce::String::fromUTF8 ("点 1〜4 をドラッグして編集\n"
-                                                  "　左右: Rate（右へ動かすほど遅い）\n"
-                                                  "　上下: Level\n"
-                                                  "　Shift + ドラッグ: 細かく\n\n"
-                                                  "点線より左が押鍵中、右が離鍵後\n"
-                                                  "横軸は時間の平方根\n"
-                                                  "PITCH EG は Level 50 が元の音程"),
-                          t, juce::Justification::topLeft, 10);
-        return;
-    }
 
     // LFO / Pitch EG ページ
     if (page == 2)
@@ -534,8 +481,6 @@ void AnalogFMEditor::resized()
     bar.removeFromLeft (4);
     modPageButton.setBounds (bar.removeFromLeft (130));
     bar.removeFromLeft (4);
-    egPageButton.setBounds (bar.removeFromLeft (80));
-    bar.removeFromLeft (4);
     scopePageButton.setBounds (bar.removeFromLeft (80));
 
     // オペレーター行（LFO / Pitch EG ページでは同じ場所に3区画）
@@ -555,15 +500,6 @@ void AnalogFMEditor::resized()
     }
     scopeView.setBounds (r.withHeight (6 * kRowH));
     egZoom.setBounds (r.withHeight (6 * kRowH - 4));
-    // EG ページ: 4列×2段（OP1〜4 / OP5, OP6, ピッチEG, 説明）
-    {
-        const auto area = r.withHeight (6 * kRowH);
-        const int cw = (area.getWidth() + 6) / 4, ch = (area.getHeight() + 2) / 2;
-        auto cell = [&] (int i) { return juce::Rectangle<int> (area.getX() + (i % 4) * cw, area.getY() + (i / 4) * ch, cw - 6, ch - 4); };
-        for (size_t i = 0; i < egEditors.size(); ++i)
-            egEditors[i]->setBounds (cell ((int) i));
-        egHelpBounds = cell (7);
-    }
     for (size_t op = 0; op < 6; ++op)
     {
         auto row = r.removeFromTop (kRowH).withTrimmedBottom (4);
