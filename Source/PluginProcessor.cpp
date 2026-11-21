@@ -322,6 +322,21 @@ bool AnalogFMProcessor::saveVoice (const juce::File& file, const VoiceFile::Info
     return true;
 }
 
+void AnalogFMProcessor::relinkVoice (const juce::File& file, const VoiceFile::Info* info)
+{
+    {
+        const juce::ScopedLock sl (voiceLock);
+        voiceFile = file;
+        if (info != nullptr)
+        {
+            voiceInfo.name = info->name;
+            voiceInfo.category = info->category;
+            voiceInfo.tags = info->tags;
+        }
+    }
+    ++voiceVersion;
+}
+
 bool AnalogFMProcessor::loadVoice (const juce::File& file, juce::String& message)
 {
     VoiceFile::Parsed parsed;

@@ -72,6 +72,8 @@ public:
     bool isVoiceModified() const;  // 読み込み・保存のあとに編集したか
     bool saveVoice (const juce::File& file, const VoiceFile::Info& info, juce::String& message);
     bool loadVoice (const juce::File& file, juce::String& message);
+    // 整理画面でファイルが動いた・消えた（file が空）・情報欄が書き換わった。編集中かどうかはそのまま
+    void relinkVoice (const juce::File& file, const VoiceFile::Info* info);
 
 private:
     void setParam (const juce::String& id, float value);

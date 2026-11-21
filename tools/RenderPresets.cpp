@@ -815,6 +815,173 @@ bool libraryTest (AnalogFMProcessor& fm, const juce::File& outDir)
     return ok;
 }
 
+// 整理画面（バンク間の移動・コピー、一括設定、削除、バンク・タグ候補の管理）の検査
+bool organizerTest (AnalogFMProcessor& fm, const juce::File& outDir)
+{
+    bool ok = true;
+    auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
+    auto report = [&] (const juce::String& name, bool pass, const juce::String& detail)
+    {
+        ok &= pass;
+        std::cout << (pass ? "OK  " : "NG  ") << name << ": " << detail << "\n";
+    };
+    const auto root = outDir.getChildFile ("organizer");
+    root.deleteRecursively();
+    root.createDirectory();
+    VoiceFile::folderOverride() = root;
+    VoiceLibrary::trashFunction() = [] (const juce::File& f) { return f.deleteFile(); };
+
+    juce::String msg;
+    auto make = [&] (const char* path, const char* name, std::vector<const char*> tags)
+    {
+        fm.initVoice();
+        VoiceFile::Info info;
+        info.name = U (name);
+        for (auto* t : tags)
+            info.tags.add (U (t));
+        fm.saveVoice (root.getChildFile (U (path)), info, msg);
+    };
+    make ("A/One.afm", "One", { "明るい" });
+    make ("A/Two.afm", "Two", { "明るい", "太い" });
+    make ("B/One.afm", "One", {});
+    make ("Loose.afm", "Loose", {});
+    fm.initVoice();
+    fm.loadVoice (root.getChildFile ("A/One.afm"), msg);
+    setParamValue (fm, "op1_r1", 11.0f);  // 編集中のまま整理しても、編集中のまま
+    std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
+    auto& ed = dynamic_cast<AnalogFMEditor&> (*editor);
+    ed.setPage (4);
+    auto& lib = ed.getLibrary();
+    lib.setOrganizing (true);
+    auto& org = lib.getOrganizer();
+    auto& L = org.getLeft();
+    auto& R = org.getRight();
+    auto& prompt = org.getPrompt();
+    report (U ("整理画面: 最初は左 = 1 つ目、右 = 2 つ目のバンク"), L.bank == "A" && R.bank == "B", L.bank + " / " + R.bank);
+
+    L.selectByName ({ "Two" });
+    org.transferSelection (L, false);
+    report (U ("コピー →"), R.names() == juce::StringArray { "One", "Two" } && L.names() == juce::StringArray { "One", "Two" }, R.names().joinIntoString (","));
+
+    L.selectByName ({ "One" });
+    org.transferSelection (L, false);
+    report (U ("同じ名前があれば確認"), prompt.isVisible(), prompt.getText());
+    prompt.press (0);  // 番号を付ける
+    juce::StringArray rn = R.names();
+    VoiceFile::Info info;
+    VoiceFile::readInfo (root.getChildFile ("B/One 2.afm"), info);
+    report (U ("番号を付けてコピー（ファイル内の名前も）"), rn == juce::StringArray { "One", "One 2", "Two" } && info.name == "One 2", rn.joinIntoString (","));
+
+    L.selectByName ({ "One" });
+    org.transferSelection (L, true);
+    prompt.press (1);  // 上書き
+    VoiceFile::readInfo (root.getChildFile ("B/One.afm"), info);
+    report (U ("上書きで移動（今の音色のつながりも移る）"), L.names() == juce::StringArray { "Two" } && info.tags.contains (U ("明るい"))
+                && fm.getVoiceFile() == root.getChildFile ("B/One.afm") && fm.isVoiceModified(),
+            fm.getVoiceFile().getRelativePathFrom (root));
+
+    R.selectByName ({ "One", "Two" });
+    org.setCategoryForSelection ("Brass");
+    org.addTagToSelection (U ("硬い"));
+    org.removeTagFromSelection (U ("明るい"));
+    VoiceFile::Info two;
+    VoiceFile::readInfo (root.getChildFile ("B/One.afm"), info);
+    VoiceFile::readInfo (root.getChildFile ("B/Two.afm"), two);
+    report (U ("まとめてカテゴリー・タグ"), info.category == "Brass" && two.category == "Brass" && info.tags == juce::StringArray { U ("硬い") }
+                && two.tags == juce::StringArray { U ("太い"), U ("硬い") },
+            two.tags.joinIntoString (","));
+    report (U ("今の音色の情報にも反映"), fm.getVoiceInfo().category == "Brass" && fm.getVoiceInfo().tags.contains (U ("硬い")) && fm.isVoiceModified(), "");
+    VoiceFile::Parsed parsed;
+    juce::String err;
+    report (U ("書き換えてもパラメーターはそのまま読める"), VoiceFile::parse (root.getChildFile ("B/Two.afm").loadFileAsString(), fm, parsed, err)
+                && parsed.missing == 0 && parsed.invalid == 0, err);
+
+    // 同じバンクの間では送らない
+    L.setBank ("B");
+    L.selectByName ({ "Two" });
+    org.transferSelection (L, false);
+    org.transferSelection (L, true);
+    report (U ("同じバンクの間ではコピー・移動しない"), L.names() == juce::StringArray { "One", "One 2", "Two" } && ! prompt.isVisible(), L.names().joinIntoString (","));
+    L.setBank ("A");
+
+    // バンク
+    org.createBank (L, "C");
+    report (U ("バンクを作る"), root.getChildFile ("C").isDirectory() && L.bank == "C", L.bank);
+    org.renameBank (R, "Brass Bank");
+    report (U ("バンクの名前を変える（今の音色のつながりも）"), R.bank == "Brass Bank" && ! root.getChildFile ("B").exists()
+                && fm.getVoiceFile() == root.getChildFile ("Brass Bank/One.afm") && fm.getVoiceFile().existsAsFile(),
+            fm.getVoiceFile().getRelativePathFrom (root));
+    org.askDeleteBank (R);
+    report (U ("空でないバンクは削除できない"), prompt.isVisible() && root.getChildFile ("Brass Bank").isDirectory(), prompt.getText());
+    prompt.press (0);
+    org.askDeleteBank (L);
+    prompt.press (0);
+    report (U ("空のバンクを削除"), ! root.getChildFile ("C").exists() && L.bank.isEmpty(), "");
+
+    // タグの候補
+    org.addTagCandidate (U ("新タグ"));
+    report (U ("候補に追加（tags.json）"), VoiceFile::tagCandidates().contains (U ("新タグ")) && VoiceFile::tagFile().existsAsFile(), "");
+    const int pos = VoiceFile::tagCandidates().indexOf (U ("硬い"));
+    org.askRenameTag (U ("硬い"), U ("固め"));
+    report (U ("名前変更は確認を出す"), prompt.isVisible(), prompt.getText());
+    prompt.press (0);
+    VoiceFile::readInfo (root.getChildFile ("Brass Bank/Two.afm"), two);
+    report (U ("名前変更: 候補の位置はそのまま、ファイルも書き換え"), VoiceFile::tagCandidates().indexOf (U ("固め")) == pos && ! VoiceFile::tagCandidates().contains (U ("硬い"))
+                && two.tags == juce::StringArray { U ("太い"), U ("固め") } && fm.getVoiceInfo().tags.contains (U ("固め")),
+            two.tags.joinIntoString (","));
+    org.askRenameTag (U ("固め"), U ("太い"));
+    report (U ("既にある名前なら統合の確認"), prompt.isVisible() && prompt.getText().contains (U ("統合")), prompt.getText());
+    prompt.press (0);
+    VoiceFile::readInfo (root.getChildFile ("Brass Bank/Two.afm"), two);
+    VoiceFile::readInfo (root.getChildFile ("Brass Bank/One.afm"), info);
+    report (U ("統合: 重ならない・候補から消える"), two.tags == juce::StringArray { U ("太い") } && info.tags == juce::StringArray { U ("太い") }
+                && ! VoiceFile::tagCandidates().contains (U ("固め")),
+            two.tags.joinIntoString (",") + " / " + info.tags.joinIntoString (","));
+    org.askDeleteTag (U ("太い"));
+    prompt.press (0);
+    VoiceFile::readInfo (root.getChildFile ("Brass Bank/Two.afm"), two);
+    report (U ("タグを削除（ファイルからも）"), two.tags.isEmpty() && ! VoiceFile::tagCandidates().contains (U ("太い")), "");
+    const auto before = VoiceFile::tagCandidates();
+    org.moveTagCandidate (before[1], -1);
+    report (U ("候補の並べ替え"), VoiceFile::tagCandidates()[0] == before[1], VoiceFile::tagCandidates()[0]);
+
+    // 削除
+    R.selectByName ({ "One 2" });
+    org.askDeleteSelection();
+    report (U ("削除は確認を出す"), prompt.isVisible(), prompt.getText());
+    prompt.press (2);
+    report (U ("やめたら消さない"), root.getChildFile ("Brass Bank/One 2.afm").existsAsFile(), "");
+    R.selectByName ({ "One 2", "One" });
+    org.askDeleteSelection();
+    prompt.press (0);
+    report (U ("削除（今の音色はファイルとのつながりだけ外れる）"), R.names() == juce::StringArray { "Two" } && fm.getVoiceFile() == juce::File()
+                && fm.isVoiceModified() && fm.getVoiceInfo().name == "One",
+            R.names().joinIntoString (","));
+
+    // 画面
+    L.setBank ({});
+    L.selectByName ({ "Loose" });
+    R.selectByName ({ "Two" });
+    auto png = outDir.getChildFile ("editor_organizer.png");
+    png.deleteFile();
+    if (auto os = png.createOutputStream())
+        juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()), *os);
+    std::cout << "PNG: " << png.getFullPathName() << "\n";
+    org.askRenameTag (U ("明るい"), U ("暗い"));
+    png = outDir.getChildFile ("editor_organizer_prompt.png");
+    png.deleteFile();
+    if (auto os = png.createOutputStream())
+        juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()), *os);
+    std::cout << "PNG: " << png.getFullPathName() << "\n";
+    prompt.cancel();
+
+    fm.editorBeingDeleted (editor.get());
+    editor.reset();
+    VoiceFile::folderOverride() = juce::File();
+    VoiceLibrary::trashFunction() = [] (const juce::File& f) { return f.moveToTrash(); };
+    return ok;
+}
+
 bool reviewTest (AnalogFMProcessor& fm)
 {
     bool ok = true;
@@ -1098,7 +1265,7 @@ int main (int argc, char** argv)
     {
         const juce::File outDir { juce::String (argv[2]) };
         outDir.createDirectory();
-        const bool ok = libraryTest (fm, outDir);
+        const bool ok = libraryTest (fm, outDir) & organizerTest (fm, outDir);
         std::cout << (ok ? "OK" : "NG") << "\n";
         return ok ? 0 : 1;
     }

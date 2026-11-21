@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "UIComponents.h"
 #include "VoiceLibrary.h"
+#include "LibraryOrganizer.h"
 
 // Library ページ: バンク（左）・音色の一覧（中央）・絞り込み（右）。
 // 音色をクリック（または上下キー）で読み込む。編集中の音色があれば、上に確認を出す
@@ -64,8 +65,15 @@ public:
             b->setColour (juce::TextButton::textColourOffId, UIColours::text);
             b->setWantsKeyboardFocus (false);
         }
-        for (auto* b : { &clearButton, &openFolderButton, &rescanButton })
+        for (auto* b : { &clearButton, &openFolderButton, &rescanButton, &organizeButton })
             addAndMakeVisible (*b);
+        organizeButton.setColour (juce::TextButton::buttonColourId, UIColours::background);
+        organizeButton.setColour (juce::TextButton::textColourOffId, UIColours::text);
+        organizeButton.setWantsKeyboardFocus (false);
+        organizeButton.setTooltip (U ("2 列の整理画面へ（バンク間の移動・コピー、タグの一括設定、タグ候補の管理）"));
+        organizeButton.onClick = [this] { setOrganizing (true); };
+        organizer.onClose = [this] { setOrganizing (false); };
+        addChildComponent (organizer);
         clearButton.onClick = [this] { clearFilter(); };
         openFolderButton.onClick = []
         {
@@ -106,7 +114,7 @@ public:
     // 上下キー: 前後の音色を選ぶ（読み込みは onChoose）
     void moveSelection (int delta)
     {
-        if (shown.empty())
+        if (shown.empty() || isOrganizing())
             return;
         int row = table.getSelectedRow();
         row = row < 0 ? (delta > 0 ? 0 : (int) shown.size() - 1) : juce::jlimit (0, (int) shown.size() - 1, row + delta);
@@ -149,6 +157,20 @@ public:
 
     bool isConfirmShowing() const { return confirmBar.isVisible(); }
 
+    // 整理画面（一覧の上に重ねる）
+    void setOrganizing (bool on)
+    {
+        hideConfirm();
+        organizer.setBounds (getLocalBounds());
+        organizer.setVisible (on);
+        if (on)
+            organizer.toFront (false);
+        else
+            rescan();
+    }
+    bool isOrganizing() const { return organizer.isVisible(); }
+    LibraryOrganizer& getOrganizer() { return organizer; }
+
     // 確認用ツール向け
     const VoiceLibrary::Contents& getContents() const { return contents; }
     int getNumShown() const { return (int) shown.size(); }
@@ -156,7 +178,11 @@ public:
     void visibilityChanged() override
     {
         if (isVisible())
+        {
             rescan();
+            if (isOrganizing())
+                organizer.rescan();
+        }
     }
 
     void paint (juce::Graphics& g) override
@@ -213,7 +239,7 @@ public:
         sectionLabels.clear();
 
         auto b = bankPanel.reduced (6);
-        b.removeFromTop (22);
+        organizeButton.setBounds (b.removeFromTop (22).removeFromRight (60).withTrimmedBottom (2));
         auto buttons = b.removeFromBottom (26);
         openFolderButton.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2 + 10).reduced (1, 0));
         rescanButton.setBounds (buttons.reduced (1, 0));
@@ -231,6 +257,8 @@ public:
         confirmDiscard.setBounds (cb.removeFromLeft (150));
         cb.removeFromLeft (6);
         confirmCancel.setBounds (cb.removeFromLeft (100));
+
+        organizer.setBounds (getLocalBounds());
 
         auto f = filterPanel.reduced (10, 6);
         f.removeFromTop (22);
@@ -337,7 +365,9 @@ private:
     juce::Component tagHolder;
     juce::Viewport tagViewport;
     juce::TextButton clearButton { juce::String::fromUTF8 ("条件をクリア") },
-        openFolderButton { juce::String::fromUTF8 ("フォルダーを開く") }, rescanButton { juce::String::fromUTF8 ("再読込") };
+        openFolderButton { juce::String::fromUTF8 ("フォルダーを開く") }, rescanButton { juce::String::fromUTF8 ("再読込") },
+        organizeButton { juce::String::fromUTF8 ("整理") };
+    LibraryOrganizer organizer;
     juce::TextButton confirmSave { juce::String::fromUTF8 ("保存してから読み込む") },
         confirmDiscard { juce::String::fromUTF8 ("破棄して読み込む") }, confirmCancel { juce::String::fromUTF8 ("キャンセル") };
     // 編集中の音色を捨てるかの確認（一覧の上に重ねる）
@@ -403,7 +433,7 @@ private:
     // タグの候補 ＋ ファイルに付いているタグ
     void rebuildTagButtons()
     {
-        auto names = VoiceFile::defaultTags();
+        auto names = VoiceFile::tagCandidates();
         juce::StringArray extra;
         for (const auto& e : contents.entries)
             for (const auto& t : e.info.tags)

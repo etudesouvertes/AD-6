@@ -19,7 +19,7 @@ inline const juce::StringArray& categories()
     return c;
 }
 
-// タグの候補（複数選べる。候補の追加・名前の変更は今後ライブラリーのページで）
+// タグの候補の初期値（tags.json がないとき）
 inline juce::StringArray defaultTags()
 {
     juce::StringArray t;
@@ -49,6 +49,42 @@ inline juce::File defaultFolder()
     // ドキュメントが OneDrive に移されていても、ホームフォルダー直下の Documents に置く
     return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Documents")
         .getChildFile ("Etudes ouvertes").getChildFile ("AnalogFM").getChildFile ("Voices");
+}
+
+inline juce::String toText (const juce::var& v)
+{
+    return juce::JSON::toString (v, juce::JSON::FormatOptions().withSpacing (juce::JSON::Spacing::multiLine).withMaxDecimalPlaces (6));
+}
+
+// タグの候補（保存先フォルダーの tags.json。ライブラリーと一緒に持ち運べるように）
+inline juce::File tagFile() { return defaultFolder().getChildFile ("tags.json"); }
+
+inline juce::StringArray tagCandidates()
+{
+    juce::var v;
+    const auto f = tagFile();
+    if (f.existsAsFile() && juce::JSON::parse (f.loadFileAsString(), v).wasOk())
+        if (const auto* a = v.getProperty ("tags", {}).getArray())
+        {
+            juce::StringArray t;
+            for (const auto& s : *a)
+                if (s.toString().trim().isNotEmpty())
+                    t.addIfNotAlreadyThere (s.toString().trim());
+            return t;
+        }
+    return defaultTags();
+}
+
+inline bool saveTagCandidates (const juce::StringArray& tags)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("format", "AnalogFM Tags");
+    o->setProperty ("version", 1);
+    juce::Array<juce::var> a;
+    for (const auto& t : tags)
+        a.add (t);
+    o->setProperty ("tags", a);
+    return defaultFolder().createDirectory() && tagFile().replaceWithText (toText (juce::var (o)), false, false, "\n");
 }
 
 // 音色名からファイル名を作る（使えない文字は置き換え）
@@ -185,7 +221,7 @@ inline juce::String toJson (juce::AudioProcessor& proc, const Info& info, const 
             params->setProperty (rp->getParameterID(), paramToVar (*rp));
     root->setProperty ("params", juce::var (params));
 
-    return juce::JSON::toString (juce::var (root), juce::JSON::FormatOptions().withSpacing (juce::JSON::Spacing::multiLine).withMaxDecimalPlaces (6));
+    return toText (juce::var (root));
 }
 
 // 読み込んだ値（すぐには反映しない。全部読めてから反映する）

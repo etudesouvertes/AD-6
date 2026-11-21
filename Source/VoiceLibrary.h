@@ -108,4 +108,133 @@ inline void sort (std::vector<const Entry*>& list, SortColumn column, bool forwa
         return a->info.name.compareNatural (b->info.name, false) < 0;  // 同じなら名前順（常に昇順）
     });
 }
+
+//==============================================================================
+// 整理（段階 3）: ファイルの移動・コピー・削除、情報欄の書き換え、バンク（フォルダー）の操作
+
+inline juce::File bankFolder (const juce::String& bank)
+{
+    return bank.isEmpty() ? VoiceFile::defaultFolder() : VoiceFile::defaultFolder().getChildFile (bank);
+}
+
+// 情報欄（名前・カテゴリー・タグなど）だけを書き換える。パラメーターや知らない項目はそのまま
+inline bool rewriteInfo (const juce::File& file, const std::function<void (VoiceFile::Info&)>& change, VoiceFile::Info* result = nullptr)
+{
+    juce::var root;
+    if (juce::JSON::parse (file.loadFileAsString(), root).failed() || root.getProperty ("format", "").toString() != VoiceFile::kFormat)
+        return false;
+    const auto* src = root.getDynamicObject();
+    if (src == nullptr)
+        return false;
+    auto info = VoiceFile::infoFromVar (root);
+    if (info.name.isEmpty())
+        info.name = file.getFileNameWithoutExtension();
+    change (info);
+
+    static const juce::StringArray infoKeys { "name", "category", "tags", "comment", "created", "modified", "source" };
+    static const juce::StringArray headKeys { "format", "version", "app" };
+    auto* out = new juce::DynamicObject();
+    for (const auto& k : headKeys)
+        if (src->hasProperty (k))
+            out->setProperty (k, src->getProperty (k));
+    const auto infoVar = VoiceFile::infoToVar (info);
+    for (const auto& p : infoVar.getDynamicObject()->getProperties())
+        out->setProperty (p.name, p.value);
+    for (const auto& p : src->getProperties())
+        if (! headKeys.contains (p.name.toString()) && ! infoKeys.contains (p.name.toString()))
+            out->setProperty (p.name, p.value);
+    if (! file.replaceWithText (VoiceFile::toText (juce::var (out)), false, false, "\n"))
+        return false;
+    if (result != nullptr)
+        *result = info;
+    return true;
+}
+
+// 番号を付けた名前（"Brass" → "Brass 2"、"Brass 2" → "Brass 3"）で、dir に空いているファイル
+inline juce::File numberedTarget (const juce::File& dir, const juce::String& name, juce::String& newName)
+{
+    auto base = name.trim();
+    int n = 2;
+    const auto last = base.fromLastOccurrenceOf (" ", false, false);
+    if (base.containsChar (' ') && last.containsOnly ("0123456789") && last.isNotEmpty())
+    {
+        n = last.getIntValue() + 1;
+        base = base.upToLastOccurrenceOf (" ", false, false);
+    }
+    for (;; ++n)
+    {
+        newName = base + " " + juce::String (n);
+        const auto f = dir.getChildFile (VoiceFile::fileNameFor (newName));
+        if (! f.exists())
+            return f;
+    }
+}
+
+// 移動・コピー先のファイル（同じ名前のファイル）
+inline juce::File targetFor (const juce::File& src, const juce::File& destDir) { return destDir.getChildFile (src.getFileName()); }
+
+inline bool wouldCollide (const juce::File& src, const juce::File& destDir)
+{
+    const auto t = targetFor (src, destDir);
+    return t.exists() && t != src;
+}
+
+struct TransferResult
+{
+    bool ok = false;
+    juce::File from, to;
+    VoiceFile::Info info;  // 移動・コピー後の情報欄（番号を付けたら名前も変わる）
+};
+
+// destDir の直下へ移動・コピーする。同じ名前があれば、number なら番号を付け、そうでなければ上書きする
+inline TransferResult transfer (const juce::File& src, const juce::File& destDir, bool move, bool number)
+{
+    TransferResult r;
+    r.from = src;
+    if (! VoiceFile::readInfo (src, r.info))
+        return r;
+    auto target = targetFor (src, destDir);
+    if (target == src)
+    {
+        if (move)  // 同じ場所への移動は何もしない
+        {
+            r.ok = true;
+            r.to = src;
+            return r;
+        }
+        number = true;  // 同じ場所へのコピーは複製
+    }
+    juce::String newName = r.info.name;
+    if (target.exists() && number)
+        target = numberedTarget (destDir, r.info.name, newName);
+    if (! destDir.createDirectory())
+        return r;
+    r.ok = move ? src.moveFileTo (target) : src.copyFileTo (target);
+    if (! r.ok)
+        return r;
+    r.to = target;
+    if (newName != r.info.name)
+        rewriteInfo (target, [&] (VoiceFile::Info& i) { i.name = newName; }, &r.info);
+    return r;
+}
+
+// 削除（ごみ箱へ）。確認用ツールでは直接消す
+inline std::function<bool (const juce::File&)>& trashFunction()
+{
+    static std::function<bool (const juce::File&)> f = [] (const juce::File& file) { return file.moveToTrash(); };
+    return f;
+}
+
+inline bool isLegalBankName (const juce::String& name)
+{
+    const auto n = name.trim();
+    return n.isNotEmpty() && n != "." && n != ".." && juce::File::createLegalFileName (n) == n;
+}
+
+// 空のバンク（ファイルもフォルダーもない）だけ消せる
+inline bool isBankEmpty (const juce::String& bank)
+{
+    const auto dir = bankFolder (bank);
+    return bank.isNotEmpty() && dir.isDirectory() && dir.findChildFiles (juce::File::findFilesAndDirectories, false).isEmpty();
+}
 } // namespace VoiceLibrary

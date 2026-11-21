@@ -111,6 +111,10 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
         saveThen ([this] { loadLibraryVoice (pendingLoad); }, library.onConfirmCancel);
     };
     addChildComponent (library);
+    auto& organizer = library.getOrganizer();
+    organizer.getCurrentFile = [this] { return processor.getVoiceFile(); };
+    organizer.onCurrentChanged = [this] (const juce::File& f, const VoiceFile::Info* info) { processor.relinkVoice (f, info); };
+    organizer.onLoad = [this] (const juce::File& f) { openVoiceWithConfirm (f); };
 
     // DX7 .syx
     loadButton.onClick = [this] { chooseSyxFile(); };
@@ -488,6 +492,8 @@ void AnalogFMEditor::updateVoiceLabel()
     const auto info = processor.getVoiceInfo();
     shownVoiceVersion = processor.getVoiceVersion();
     shownVoiceModified = processor.isVoiceModified();
+    if (library.isVisible())
+        library.repaint();  // ▶ の位置
     auto text = info.name.isEmpty() ? juce::String ("Untitled") : info.name;
     if (shownVoiceModified)
         text << " *";

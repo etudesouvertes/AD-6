@@ -91,7 +91,7 @@ public:
         commentEditor.setText (info.comment, juce::dontSendNotification);
 
         // タグの候補（候補にないタグが音色に付いていれば、それも並べる）
-        auto names = VoiceFile::defaultTags();
+        auto names = VoiceFile::tagCandidates();
         for (const auto& t : info.tags)
             names.addIfNotAlreadyThere (t);
         tagButtons.clear();
