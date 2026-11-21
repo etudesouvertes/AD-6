@@ -251,12 +251,7 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
                     devIdx += modIdx[src];
                 }
             }
-            if (i == alg.fbDst && fbAmount > 0.0)
-            {
-                const double y = 0.5 * (st.fbHist[0] + st.fbHist[1]) * fbAmount;
-                devHz += y * hz;
-                devIdx += y;
-            }
+            const double fb = (i == alg.fbDst && fbAmount > 0.0) ? 0.5 * (st.fbHist[0] + st.fbHist[1]) * fbAmount : 0.0;
 
             float amp = st.envs[ui].next();
             if (ampSens[ui] > 0.0 && ampMod > 0.0)
@@ -269,10 +264,19 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
                 if (o.digital)
                 {
                     // デジタル: 変調指数(rad)をそのまま位相に足す（DX7と同じ位相変調）
-                    y = st.ops[ui].tickPM (hz * invSr, devIdx) * amp;
+                    y = st.ops[ui].tickPM (hz * invSr, devIdx + fb) * amp;
                 }
                 else
                 {
+                    double fbPhase = 0.0;
+                    if (p.fbFreq)
+                    {
+                        devHz += fb * hz;
+                        devIdx += fb;
+                    }
+                    else
+                        fbPhase = fb;
+
                     double instHz = 0.0;
                     switch (p.mode)
                     {
@@ -280,7 +284,7 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
                         case FMMode::LinearClipped:     instHz = std::max (0.0, hz + devHz); break;
                         case FMMode::Exponential:       instHz = hz * std::exp2 (kExpOctavesPerIndex * devIdx); break;
                     }
-                    y = st.ops[ui].tick (instHz * invSr, o.shape, o.drive) * amp;
+                    y = st.ops[ui].tick (instHz * invSr, o.shape, o.drive, fbPhase) * amp;
                 }
             }
 

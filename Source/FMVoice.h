@@ -28,6 +28,9 @@ struct VoiceParams
     int algorithm = 0;       // 0〜31
     int feedback = 0;        // 0〜7
     FMMode mode = FMMode::LinearThroughZero;
+    // Analog オペレーターのフィードバック。false: 位相（DX7と同じ、音程が安定）
+    // true: 周波数（出力が偏って直流が乗り、音程が下がる。荒れた音向け）
+    bool fbFreq = false;
     float drift = 0.3f;
     int transpose = 0;           // 半音
     bool keySync = true;         // 発音ごとにオシレーターの位相を0に戻す

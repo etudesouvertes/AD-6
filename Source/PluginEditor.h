@@ -30,11 +30,11 @@ private:
     AnalogFMProcessor& processor;
     AnalogFMLookAndFeel lnf;
 
-    juce::ComboBox fmModeBox, bankBox, syxOscBox;
+    juce::ComboBox fmModeBox, fbModeBox, bankBox, syxOscBox;
     juce::TextButton initButton { "Init" }, loadButton { "Load .syx" };
     juce::Label statusLabel;
     juce::ToggleButton keySyncButton { "Key Sync" };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> fmModeAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> fmModeAttachment, fbModeAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keySyncAttachment;
     std::unique_ptr<juce::FileChooser> fileChooser;
     AlgorithmView algorithmView;
@@ -62,6 +62,7 @@ private:
 
     juce::MidiKeyboardComponent keyboard;
     juce::Label pcKeyLabel;
+    juce::TooltipWindow tooltipWindow { this, 600 };
     juce::ComboBox pcKeyBox;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AnalogFMEditor)

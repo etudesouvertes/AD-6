@@ -9,6 +9,8 @@
 //   AnalogFMRender.exe --unison <出力フォルダ> [file.syx]         … ユニゾンの検査（.syx があれば1音色目で聴き比べ用wav）
 //   AnalogFMRender.exe --scope <出力フォルダ> [file.syx 音色番号 ノート,...] … Scope ページの画面（押鍵したまま）
 //   --syx の最後に --as-digital を付けると、音色をすべて Digital のオペレーターで鳴らす
+//   --set id=値 （複数可）: 音色を選んだ後にパラメーターを上書きする（例: --set drift=0）
+//   --fb-freq を付けると、Analog のフィードバックを周波数方式（FB Freq）にする
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cmath>
@@ -606,6 +608,21 @@ int main (int argc, char** argv)
     const auto asDigital = std::remove_if (args.begin(), args.end(), [] (char* a) { return juce::String (a) == "--as-digital"; });
     const bool syxDigital = asDigital != args.end();
     args.erase (asDigital, args.end());
+    const auto fbFreqArg = std::remove_if (args.begin(), args.end(), [] (char* a) { return juce::String (a) == "--fb-freq"; });
+    const bool fbFreq = fbFreqArg != args.end();
+    args.erase (fbFreqArg, args.end());
+    std::vector<std::pair<juce::String, float>> overrides;
+    for (size_t a = 1; a + 1 < args.size();)
+    {
+        if (juce::String (args[a]) == "--set")
+        {
+            const juce::String kv (args[a + 1]);
+            overrides.emplace_back (kv.upToFirstOccurrenceOf ("=", false, false), kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
+            args.erase (args.begin() + (std::ptrdiff_t) a, args.begin() + (std::ptrdiff_t) a + 2);
+        }
+        else
+            ++a;
+    }
     argc = (int) args.size();
     argv = args.data();
 
@@ -721,6 +738,10 @@ int main (int argc, char** argv)
         for (int i = 0; i < names.size(); ++i)
         {
             fm.applyBankVoice (i);
+            if (fbFreq)
+                setParamValue (fm, "fbMode", 1.0f);
+            for (const auto& [id, v] : overrides)
+                setParamValue (fm, id.toRawUTF8(), v);
             const auto all = renderNotes (*proc, notes, 2.0, 2.5);
             const auto label = juce::String (i + 1).paddedLeft ('0', 2) + " " + names[i];
             allOk &= report (label, all);

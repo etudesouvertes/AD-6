@@ -13,6 +13,7 @@ AnalogFMProcessor::AnalogFMProcessor()
     algorithmRaw     = apvts.getRawParameterValue ("algorithm");
     feedbackRaw      = apvts.getRawParameterValue ("feedback");
     fmModeRaw        = apvts.getRawParameterValue ("fmMode");
+    fbModeRaw        = apvts.getRawParameterValue ("fbMode");
     driftRaw         = apvts.getRawParameterValue ("drift");
     gainRaw          = apvts.getRawParameterValue ("masterGain");
     lfoSpeedRaw      = apvts.getRawParameterValue ("lfoSpeed");
@@ -65,6 +66,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout AnalogFMProcessor::createLay
     global->addChild (makeInt ("feedback", "Feedback", 0, 7, 0));
     global->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "fmMode", 1 }, "FM Mode",
                                                               StringArray { "Linear TZ", "Linear", "Exponential" }, 0));
+    global->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "fbMode", 1 }, "Analog FB Mode",
+                                                              StringArray { "FB Phase", "FB Freq" }, 0));
     global->addChild (makeFloat ("drift", "Drift", { 0.0f, 1.0f, 0.001f }, 0.3f));
     global->addChild (makeInt ("transpose", "Transpose", -24, 24, 0));
     global->addChild (std::make_unique<AudioParameterBool> (ParameterID { "keySync", 1 }, "Osc Key Sync", true));
@@ -177,6 +180,7 @@ void AnalogFMProcessor::updateVoiceParams()
     voiceParams.algorithm     = (int) std::lround (algorithmRaw->load()) - 1;
     voiceParams.feedback      = (int) std::lround (feedbackRaw->load());
     voiceParams.mode          = (FMMode) (int) fmModeRaw->load();
+    voiceParams.fbFreq        = fbModeRaw->load() > 0.5f;
     voiceParams.drift         = driftRaw->load();
     auto geti = [] (std::atomic<float>* a) { return (int) std::lround (a->load()); };
     voiceParams.lfoSpeed      = geti (lfoSpeedRaw);
@@ -318,6 +322,7 @@ void AnalogFMProcessor::applyBankVoice (int index)
     setParam ("keySync",   at (Off::oscSync, 1));
     setParam ("transpose", juce::jlimit (-24.0f, 24.0f, at (Off::transpose, 48) - 24.0f));
     setParam ("fmMode", 0.0f);
+    setParam ("fbMode", 0.0f);
 
     setParam ("lfoSpeed", at (Off::lfoSpeed, 99));
     setParam ("lfoDelay", at (Off::lfoDelay, 99));

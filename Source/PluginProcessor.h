@@ -72,6 +72,7 @@ private:
     std::atomic<float>* algorithmRaw {};
     std::atomic<float>* feedbackRaw {};
     std::atomic<float>* fmModeRaw {};
+    std::atomic<float>* fbModeRaw {};
     std::atomic<float>* driftRaw {};
     std::atomic<float>* gainRaw {};
     std::atomic<float>* lfoSpeedRaw {};

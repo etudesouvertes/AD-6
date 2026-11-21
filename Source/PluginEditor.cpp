@@ -72,6 +72,11 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
         fmModeBox.addItemList (choice->choices, 1);
     fmModeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, "fmMode", fmModeBox);
     addAndMakeVisible (fmModeBox);
+    if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter ("fbMode")))
+        fbModeBox.addItemList (choice->choices, 1);
+    fbModeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, "fbMode", fbModeBox);
+    fbModeBox.setTooltip (juce::String::fromUTF8 ("Analog オペレーターのフィードバック\nPhase: DX7と同じ（音程が安定）\nFreq: 周波数を揺らす（音程が下がり荒れた音になる）"));
+    addAndMakeVisible (fbModeBox);
     keySyncButton.setColour (juce::ToggleButton::textColourId, UIColours::text);
     keySyncButton.setColour (juce::ToggleButton::tickColourId, UIColours::carrier);
     keySyncAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, "keySync", keySyncButton);
@@ -462,6 +467,8 @@ void AnalogFMEditor::resized()
     auto header = g.removeFromTop (30);
     header.removeFromLeft (130); // タイトル
     fmModeBox.setBounds (header.removeFromLeft (120).reduced (0, 2));
+    header.removeFromLeft (6);
+    fbModeBox.setBounds (header.removeFromLeft (100).reduced (0, 2));
     header.removeFromLeft (10);
     keySyncButton.setBounds (header.removeFromLeft (90));
     header.removeFromLeft (10);

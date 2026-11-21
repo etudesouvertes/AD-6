@@ -59,11 +59,17 @@ public:
     }
 
     // inc: 1サンプルあたりの位相増分（周波数 / サンプルレート）。負の値も可
-    float tick (double inc, float shape, float drive)
+    // phaseOffset: 波形の読み出し位置のずれ（ラジアン）。位相フィードバックに使う
+    float tick (double inc, float shape, float drive, double phaseOffset = 0.0)
     {
-        const double p = phase;
+        double p = phase;
         phase += inc;
         phase -= std::floor (phase);
+        if (phaseOffset != 0.0)
+        {
+            p += phaseOffset / juce::MathConstants<double>::twoPi;
+            p -= std::floor (p);
+        }
 
         const float s = (float) std::sin (juce::MathConstants<double>::twoPi * p);
         double tp = p + 0.75;
