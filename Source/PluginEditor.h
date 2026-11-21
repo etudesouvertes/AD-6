@@ -6,6 +6,8 @@
 #include "ScopeView.h"
 #include "EGZoomPanel.h"
 #include "VoiceSaveDialog.h"
+#include "LibraryView.h"
+#include "VoiceConfirmDialog.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 class AnalogFMEditor final : public juce::AudioProcessorEditor,
@@ -20,11 +22,17 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
-    void setPage (int page);  // 0 = Main, 1 = Keyboard / Osc, 2 = LFO / Pitch EG, 3 = Scope
+    void setPage (int page);  // 0 = Main, 1 = Keyboard / Osc, 2 = LFO / Pitch EG, 3 = Scope, 4 = Library
+    LibraryView& getLibrary() { return library; }
     void setPcKeyOctave (int octave);
     void openEgZoom (int target);  // 0〜5 = OP1〜6、6 = ピッチEG
     void closeEgZoom();
     void setMiniScopeShown (bool shown);
+    // 編集中なら確認を出してから進める（Init / Open / .syx の音色）。テストからも呼ぶ
+    void initVoiceWithConfirm();
+    void openVoiceWithConfirm (const juce::File& file);
+    void chooseBankVoice (int index);
+    VoiceConfirmDialog& getConfirmDialog() { return confirmDialog; }
     void saveVoiceAs();  // 「名前を付けて保存」の画面を開く  // 画面下のミニスコープ（ウィンドウの高さも変わる）
 
 private:
@@ -36,6 +44,10 @@ private:
     void saveVoice();     // つながっている .afm に上書き（なければ名前を付けて保存）
     void openVoiceFile();
     void updateVoiceLabel();
+    void chooseLibraryVoice (const juce::File& file);  // 編集中なら確認を出してから読み込む
+    void loadLibraryVoice (const juce::File& file);
+    void confirmDiscard (const juce::String& actionName, std::function<void()> action, std::function<void()> cancelled = {});
+    void saveThen (std::function<void()> action, std::function<void()> cancelled);  // 保存が済んだら action
 
     AnalogFMProcessor& processor;
     AnalogFMLookAndFeel lnf;
@@ -56,7 +68,14 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
     AlgorithmView algorithmView;
 
-    juce::TextButton mainPageButton { "Main" }, scalingPageButton { "Keyboard / Osc" }, modPageButton { "LFO / Pitch EG" }, scopePageButton { "Scope" };
+    juce::TextButton mainPageButton { "Main" }, scalingPageButton { "Keyboard / Osc" }, modPageButton { "LFO / Pitch EG" }, scopePageButton { "Scope" },
+        libraryPageButton { "Library" };
+    LibraryView library;       // Library ページ: 音色ファイルの一覧
+    juce::File pendingLoad;    // 確認待ちの音色
+    std::function<void()> afterSave;        // 「名前を付けて保存」が済んだらすること
+    std::function<void()> afterSaveCancel;  // 「名前を付けて保存」をやめたらすること
+    VoiceConfirmDialog confirmDialog;
+    std::function<void()> pendingAction, pendingCancel;  // 確認の後にすること
     int page = 0;
 
     std::vector<std::unique_ptr<Knob>> globalKnobs;

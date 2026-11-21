@@ -11,6 +11,7 @@
 //   --syx の最後に --as-digital を付けると、音色をすべて Digital のオペレーターで鳴らす
 //   AnalogFMRender.exe --review                                 … レビューで見つかった不具合の再現テスト
 //   AnalogFMRender.exe --voice <出力フォルダ>                   … 音色ファイル（.afm）の検査
+//   AnalogFMRender.exe --library <出力フォルダ>                 … ライブラリー（一覧・絞り込み・Library ページ）の検査
 //   --set id=値 （複数可）: 音色を選んだ後にパラメーターを上書きする（例: --set drift=0）
 //   --fb-freq を付けると、Analog のフィードバックを周波数方式（FB Freq）にする
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -652,6 +653,168 @@ bool voiceFileTest (AnalogFMProcessor& fm, const juce::File& outDir)
     return ok;
 }
 
+// ライブラリー（音色フォルダーの一覧・絞り込み・Library ページ）の検査。仮のフォルダーを使う
+bool libraryTest (AnalogFMProcessor& fm, const juce::File& outDir)
+{
+    bool ok = true;
+    auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
+    auto report = [&] (const juce::String& name, bool pass, const juce::String& detail)
+    {
+        ok &= pass;
+        std::cout << (pass ? "OK  " : "NG  ") << name << ": " << detail << "\n";
+    };
+    const auto root = outDir.getChildFile ("library");
+    root.deleteRecursively();
+    root.createDirectory();
+    VoiceFile::folderOverride() = root;
+
+    struct V { const char* path; const char* name; const char* category; std::vector<const char*> tags; const char* comment; };
+    const V voices[] = {
+        { "Soft Brass.afm",              "Soft Brass",  "Brass", { "明るい", "太い" }, "" },
+        { "Brass/Big Brass.afm",         "Big Brass",   "Brass", { "太い" }, "ユニゾン強め" },
+        { "Brass/old/Old Brass.afm",     "Old Brass",   "Brass", { "作りかけ" }, "" },
+        { "Pads/Warm Pad.afm",           "Warm Pad",    "Pad",   { "温かい", "ゆっくり立ち上がる" }, "" },
+        { "Pads/Glass Pad.afm",          "Glass Pad",   "Pad",   { "明るい", "金属的", "自作タグ" }, "" },
+        { "Keys/E.Piano 1.afm",          "E.Piano 1",   "E.Piano", { "明るい" }, "DX7 ROM1A から" },
+        { "Keys/E.Piano 10.afm",         "E.Piano 10",  "E.Piano", {}, "" },
+        { "Keys/E.Piano 2.afm",          "E.Piano 2",   "E.Piano", {}, "" },
+    };
+    juce::String msg;
+    for (const auto& v : voices)
+    {
+        fm.initVoice();
+        VoiceFile::Info info;
+        info.name = U (v.name);
+        info.category = v.category;
+        for (auto* t : v.tags)
+            info.tags.add (U (t));
+        info.comment = U (v.comment);
+        fm.saveVoice (root.getChildFile (U (v.path)), info, msg);
+    }
+    root.getChildFile ("Empty").createDirectory();
+    root.getChildFile ("Pads/broken.afm").replaceWithText ("{ broken");
+    root.getChildFile ("Pads/readme.txt").replaceWithText ("not a voice");
+
+    const auto c = VoiceLibrary::scan (root);
+    report (U ("音色の数（読めないものは除く）"), c.entries.size() == 8 && c.unreadable == 1,
+            juce::String ((int) c.entries.size()) + U (" 個, 読めない ") + juce::String (c.unreadable));
+    report (U ("バンク = 直下のフォルダー（空も含む）"), c.banks == juce::StringArray { "Brass", "Empty", "Keys", "Pads" },
+            c.banks.joinIntoString (","));
+    auto find = [&] (const char* name) -> const VoiceLibrary::Entry*
+    {
+        for (const auto& e : c.entries)
+            if (e.info.name == name)
+                return &e;
+        return nullptr;
+    };
+    report (U ("下の階層は一番上のバンクに"), find ("Old Brass") != nullptr && find ("Old Brass")->bank == "Brass", "");
+    report (U ("直下は未分類"), find ("Soft Brass") != nullptr && find ("Soft Brass")->bank.isEmpty(), "");
+
+    auto names = [&] (const VoiceLibrary::Filter& f, VoiceLibrary::SortColumn col = VoiceLibrary::SortColumn::name, bool fwd = true)
+    {
+        std::vector<const VoiceLibrary::Entry*> list;
+        for (const auto& e : c.entries)
+            if (f.matches (e))
+                list.push_back (&e);
+        VoiceLibrary::sort (list, col, fwd);
+        juce::StringArray n;
+        for (auto* e : list)
+            n.add (e->info.name);
+        return n;
+    };
+    VoiceLibrary::Filter f;
+    f.allBanks = false;
+    f.bank = "Keys";
+    report (U ("バンクで絞る＋名前順（数字は自然な順）"), names (f) == juce::StringArray { "E.Piano 1", "E.Piano 2", "E.Piano 10" }, names (f).joinIntoString (","));
+    f = {};
+    f.categories = { "Pad", "Brass" };
+    report (U ("カテゴリーはどれか"), names (f).size() == 5, names (f).joinIntoString (","));
+    f = {};
+    f.tags = { U ("明るい"), U ("金属的") };
+    report (U ("タグは全部を含む"), names (f) == juce::StringArray { "Glass Pad" }, names (f).joinIntoString (","));
+    f = {};
+    f.text = "rom1a";
+    report (U ("検索はメモも対象・大文字小文字を区別しない"), names (f) == juce::StringArray { "E.Piano 1" }, names (f).joinIntoString (","));
+    f = {};
+    report (U ("カテゴリーで並べ替え（逆順）"), names (f, VoiceLibrary::SortColumn::category, false)[0] == "Warm Pad"
+                                                   || names (f, VoiceLibrary::SortColumn::category, false)[0] == "Glass Pad",
+            names (f, VoiceLibrary::SortColumn::category, false).joinIntoString (","));
+
+    // Library ページ: 一覧から選ぶと読み込む。編集中なら確認を出す
+    fm.initVoice();
+    std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
+    auto& ed = dynamic_cast<AnalogFMEditor&> (*editor);
+    ed.setPage (4);
+    auto& lib = ed.getLibrary();
+    report (U ("ページを開くと一覧を読む"), lib.getNumShown() == 8, juce::String (lib.getNumShown()));
+    lib.moveSelection (1);  // 先頭の音色（Big Brass）
+    report (U ("選ぶと読み込む"), fm.getVoiceInfo().name == "Big Brass" && ! lib.isConfirmShowing(), fm.getVoiceInfo().name);
+    setParamValue (fm, "op1_r1", 3.0f);
+    lib.moveSelection (1);
+    report (U ("編集中なら確認を出し、まだ読み込まない"), lib.isConfirmShowing() && fm.getVoiceInfo().name == "Big Brass", "");
+    auto png = outDir.getChildFile ("editor_library_confirm.png");
+    png.deleteFile();
+    if (auto os = png.createOutputStream())
+        juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()), *os);
+    std::cout << "PNG: " << png.getFullPathName() << "\n";
+    lib.onConfirmCancel();
+
+    // Init / Open / .syx の音色でも、編集中なら確認を出す
+    auto& confirm = ed.getConfirmDialog();
+    auto r1 = [&] { return fm.apvts.getRawParameterValue ("op1_r1")->load(); };
+    ed.setPage (0);
+    ed.initVoiceWithConfirm();
+    report (U ("Init: 確認を出し、まだ初期化しない"), confirm.isVisible() && fm.getVoiceInfo().name == "Big Brass", "");
+    png = outDir.getChildFile ("editor_confirm.png");
+    png.deleteFile();
+    if (auto os = png.createOutputStream())
+        juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()), *os);
+    std::cout << "PNG: " << png.getFullPathName() << "\n";
+    confirm.cancel();
+    report (U ("Init: キャンセルなら編集中のまま"), ! confirm.isVisible() && fm.getVoiceInfo().name == "Big Brass" && fm.isVoiceModified(), "");
+    ed.initVoiceWithConfirm();
+    confirm.pressDiscard();
+    report (U ("Init: 破棄なら初期化"), fm.getVoiceInfo().name == "Init" && ! fm.isVoiceModified(), fm.getVoiceInfo().name);
+
+    const auto bigBrass = root.getChildFile ("Brass/Big Brass.afm");
+    ed.openVoiceWithConfirm (bigBrass);
+    report (U ("Open: 編集していなければすぐ開く"), ! confirm.isVisible() && fm.getVoiceInfo().name == "Big Brass", "");
+    setParamValue (fm, "op1_r1", 7.0f);
+    ed.openVoiceWithConfirm (root.getChildFile ("Pads/Warm Pad.afm"));
+    report (U ("Open: 確認を出す"), confirm.isVisible() && fm.getVoiceInfo().name == "Big Brass", "");
+    confirm.pressSave();
+    report (U ("Open: 保存してから開く"), fm.getVoiceInfo().name == "Warm Pad" && ! fm.isVoiceModified(), fm.getVoiceInfo().name);
+    fm.loadVoice (bigBrass, msg);
+    report (U ("Open: 元のファイルに上書きされている"), std::abs (r1() - 7.0f) < 0.01f, juce::String (r1()));
+
+    juce::MemoryBlock mb;
+    juce::File::getCurrentWorkingDirectory().getChildFile ("presets/OB8_Brass.syx").loadFileAsData (mb);
+    fm.loadSyx (mb, "OB8", msg);
+    ed.chooseBankVoice (0);
+    report (U (".syx: 編集していなければすぐ切り替える"), ! confirm.isVisible() && fm.getBankVoiceIndex() == 0, juce::String (fm.getBankVoiceIndex()));
+    setParamValue (fm, "op1_r1", 5.0f);
+    ed.chooseBankVoice (1);
+    report (U (".syx: 確認を出す"), confirm.isVisible() && fm.getBankVoiceIndex() == 0, "");
+    confirm.cancel();
+    report (U (".syx: キャンセルなら元の音色のまま"), fm.getBankVoiceIndex() == 0 && fm.isVoiceModified(), "");
+    ed.chooseBankVoice (1);
+    confirm.pressSave();  // ファイルがないので「名前を付けて保存」を開く
+    ed.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));  // それもやめる
+    report (U (".syx: 保存をやめたら切り替えない"), ! confirm.isVisible() && fm.getBankVoiceIndex() == 0 && fm.isVoiceModified(), "");
+    ed.chooseBankVoice (1);
+    confirm.pressDiscard();
+    report (U (".syx: 破棄なら切り替える"), fm.getBankVoiceIndex() == 1 && ! fm.isVoiceModified(), juce::String (fm.getBankVoiceIndex()));
+
+    fm.editorBeingDeleted (editor.get());
+    editor.reset();
+
+    fm.initVoice();
+    fm.loadVoice (root.getChildFile ("Pads/Glass Pad.afm"), msg);
+    snapshot (fm, outDir, "library", 4);
+    VoiceFile::folderOverride() = juce::File();
+    return ok;
+}
+
 bool reviewTest (AnalogFMProcessor& fm)
 {
     bool ok = true;
@@ -928,6 +1091,15 @@ int main (int argc, char** argv)
         const juce::File outDir { juce::String (argv[2]) };
         outDir.createDirectory();
         const bool ok = unisonTest (fm, outDir, argc >= 4 ? juce::File (juce::String (argv[3])) : juce::File());
+        return ok ? 0 : 1;
+    }
+
+    if (argc >= 3 && juce::String (argv[1]) == "--library")
+    {
+        const juce::File outDir { juce::String (argv[2]) };
+        outDir.createDirectory();
+        const bool ok = libraryTest (fm, outDir);
+        std::cout << (ok ? "OK" : "NG") << "\n";
         return ok ? 0 : 1;
     }
 

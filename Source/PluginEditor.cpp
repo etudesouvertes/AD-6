@@ -39,11 +39,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     auto& state = p.apvts;
 
     // 初期化
-    initButton.onClick = [this]
-    {
-        processor.initVoice();
-        bankBox.setSelectedId (0, juce::dontSendNotification);
-    };
+    initButton.onClick = [this] { initVoiceWithConfirm(); };
     addAndMakeVisible (initButton);
 
     // 音色ファイル（.afm）
@@ -64,9 +60,57 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
         juce::String message;
         const bool ok = processor.saveVoice (file, info, message);
         statusLabel.setText (message, juce::dontSendNotification);
+        if (ok && afterSave)
+            std::exchange (afterSave, nullptr)();
         return ok;
     };
+    saveDialog.onCancel = [this]
+    {
+        afterSave = nullptr;  // 確認から開いた場合は、その先もやめる
+        if (auto f = std::exchange (afterSaveCancel, nullptr))
+            f();
+    };
     addChildComponent (saveDialog);
+
+    // 編集中の音色を手放す前の確認
+    confirmDialog.onDiscard = [this]
+    {
+        pendingCancel = nullptr;
+        if (auto f = std::exchange (pendingAction, nullptr))
+            f();
+    };
+    confirmDialog.onCancel = [this]
+    {
+        pendingAction = nullptr;
+        if (auto f = std::exchange (pendingCancel, nullptr))
+            f();
+    };
+    confirmDialog.onSave = [this]
+    {
+        auto action = std::exchange (pendingAction, nullptr);
+        auto cancelled = std::exchange (pendingCancel, nullptr);
+        saveThen (std::move (action), std::move (cancelled));
+    };
+    addChildComponent (confirmDialog);
+
+    // Main の音色名をクリックすると Library ページへ
+    voiceNameLabel.addMouseListener (this, false);
+    voiceNameLabel.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+
+    // Library ページ
+    library.getCurrentFile = [this] { return processor.getVoiceFile(); };
+    library.onChoose = [this] (const juce::File& f) { chooseLibraryVoice (f); };
+    library.onConfirmDiscard = [this] { loadLibraryVoice (pendingLoad); };
+    library.onConfirmCancel = [this]
+    {
+        library.hideConfirm();
+        library.selectCurrent();
+    };
+    library.onConfirmSave = [this]
+    {
+        saveThen ([this] { loadLibraryVoice (pendingLoad); }, library.onConfirmCancel);
+    };
+    addChildComponent (library);
 
     // DX7 .syx
     loadButton.onClick = [this] { chooseSyxFile(); };
@@ -76,9 +120,9 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     bankBox.onChange = [this]
     {
         if (const auto id = bankBox.getSelectedId(); id > 0)
-            processor.applyBankVoice (id - 1);
+            chooseBankVoice (id - 1);
     };
-    bankBox.onItemChosen = [this] (int id) { processor.applyBankVoice (id - 1); };
+    bankBox.onItemChosen = [this] (int id) { chooseBankVoice (id - 1); };
     addAndMakeVisible (bankBox);
     // .syx の音色を Analog / Digital のどちらで鳴らすか
     syxOscBox.addItem ("As Analog", 1);
@@ -153,7 +197,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
             modKnobs[sec].push_back (std::move (k));
         }
 
-    for (auto* b : { &mainPageButton, &scalingPageButton, &modPageButton, &scopePageButton })
+    for (auto* b : { &mainPageButton, &scalingPageButton, &modPageButton, &scopePageButton, &libraryPageButton })
     {
         b->setClickingTogglesState (false);
         b->setColour (juce::TextButton::buttonColourId, UIColours::panel);
@@ -166,6 +210,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     scalingPageButton.onClick = [this] { setPage (1); };
     modPageButton.onClick = [this] { setPage (2); };
     scopePageButton.onClick = [this] { setPage (3); };
+    libraryPageButton.onClick = [this] { setPage (4); };
     addChildComponent (scopeView);
 
     keyboard.setLowestVisibleKey (36);
@@ -240,7 +285,17 @@ bool AnalogFMEditor::keyPressed (const juce::KeyPress& key)
 {
     if (key == juce::KeyPress::escapeKey && saveDialog.isVisible())
     {
-        saveDialog.setVisible (false);
+        saveDialog.cancel();
+        return true;
+    }
+    if (key == juce::KeyPress::escapeKey && confirmDialog.isVisible())
+    {
+        confirmDialog.cancel();
+        return true;
+    }
+    if (page == 4 && ! saveDialog.isVisible() && ! confirmDialog.isVisible() && (key == juce::KeyPress::upKey || key == juce::KeyPress::downKey))
+    {
+        library.moveSelection (key == juce::KeyPress::upKey ? -1 : 1);
         return true;
     }
     if (key == juce::KeyPress::escapeKey && egZoom.isVisible())
@@ -269,7 +324,11 @@ void AnalogFMEditor::setPage (int newPage)
     scalingPageButton.setToggleState (page == 1, juce::dontSendNotification);
     modPageButton.setToggleState (page == 2, juce::dontSendNotification);
     scopePageButton.setToggleState (page == 3, juce::dontSendNotification);
+    libraryPageButton.setToggleState (page == 4, juce::dontSendNotification);
     scopeView.setVisible (page == 3);
+    library.setVisible (page == 4);
+    if (page != 4)
+        library.hideConfirm();
     miniScope.setVisible (processor.miniScopeShown.load() && page != 3);
     miniScopeButton.setEnabled (page != 3);
     resized();
@@ -339,10 +398,89 @@ void AnalogFMEditor::openVoiceFile()
         const auto file = fc.getResult();
         if (! file.existsAsFile())
             return;
+        openVoiceWithConfirm (file);
+    });
+}
+
+void AnalogFMEditor::initVoiceWithConfirm()
+{
+    confirmDiscard (juce::String::fromUTF8 ("初期化"), [this]
+    {
+        processor.initVoice();
+        bankBox.setSelectedId (0, juce::dontSendNotification);
+    });
+}
+
+void AnalogFMEditor::openVoiceWithConfirm (const juce::File& file)
+{
+    confirmDiscard (juce::String::fromUTF8 ("開く"), [this, file]
+    {
         juce::String message;
         processor.loadVoice (file, message);
         statusLabel.setText (message, juce::dontSendNotification);
     });
+}
+
+void AnalogFMEditor::chooseBankVoice (int index)
+{
+    confirmDiscard (juce::String::fromUTF8 ("切り替える"),
+                    [this, index] { processor.applyBankVoice (index); },
+                    [this] { bankBox.setSelectedId (processor.getBankVoiceIndex() + 1, juce::dontSendNotification); });  // 表示を元に戻す
+}
+
+void AnalogFMEditor::confirmDiscard (const juce::String& actionName, std::function<void()> action, std::function<void()> cancelled)
+{
+    if (! processor.isVoiceModified())
+    {
+        action();
+        return;
+    }
+    closeEgZoom();
+    pendingAction = std::move (action);
+    pendingCancel = std::move (cancelled);
+    confirmDialog.setBounds (getLocalBounds());
+    confirmDialog.open (processor.getVoiceInfo().name, actionName);
+}
+
+void AnalogFMEditor::saveThen (std::function<void()> action, std::function<void()> cancelled)
+{
+    const auto file = processor.getVoiceFile();
+    if (file != juce::File() && file.getParentDirectory().isDirectory())
+    {
+        juce::String message;
+        const bool ok = processor.saveVoice (file, processor.getVoiceInfo(), message);
+        statusLabel.setText (message, juce::dontSendNotification);
+        if (ok && action)
+            action();
+        else if (! ok && cancelled)
+            cancelled();
+        return;
+    }
+    afterSave = std::move (action);
+    afterSaveCancel = std::move (cancelled);
+    saveVoiceAs();
+}
+
+void AnalogFMEditor::chooseLibraryVoice (const juce::File& file)
+{
+    if (file == processor.getVoiceFile() && ! processor.isVoiceModified())
+        return;
+    if (processor.isVoiceModified())
+    {
+        pendingLoad = file;
+        library.showConfirm (processor.getVoiceInfo().name);
+        return;
+    }
+    loadLibraryVoice (file);
+}
+
+void AnalogFMEditor::loadLibraryVoice (const juce::File& file)
+{
+    library.hideConfirm();
+    juce::String message;
+    processor.loadVoice (file, message);
+    statusLabel.setText (message, juce::dontSendNotification);
+    library.rescan();  // 保存した場合に一覧へ反映。選択は今の音色に合わせる
 }
 
 void AnalogFMEditor::updateVoiceLabel()
@@ -382,7 +520,7 @@ void AnalogFMEditor::timerCallback()
 {
     // PCキーボードで弾けるよう、鍵盤にキー入力を向けておく。
     // 数値の入力中・メニューやダイアログの表示中は奪わない
-    if (isShowing() && ! saveDialog.isVisible() && ! keyboard.hasKeyboardFocus (false)
+    if (isShowing() && ! saveDialog.isVisible() && ! confirmDialog.isVisible() && ! keyboard.hasKeyboardFocus (false)
         && juce::ModalComponentManager::getInstance()->getNumModalComponents() == 0
         && dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) == nullptr)
         keyboard.grabKeyboardFocus();
@@ -495,7 +633,7 @@ void AnalogFMEditor::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
     g.drawText ("AnalogFM", globalPanel.withTrimmedLeft (14).removeFromTop (44), juce::Justification::centredLeft);
 
-    if (page == 3)  // Scope
+    if (page >= 3)  // Scope / Library
         return;
 
     // LFO / Pitch EG ページ
@@ -548,6 +686,11 @@ int AnalogFMEditor::operatorLabelAt (juce::Point<int> pos) const
 
 void AnalogFMEditor::mouseDown (const juce::MouseEvent& e)
 {
+    if (e.eventComponent == &voiceNameLabel)
+    {
+        setPage (4);
+        return;
+    }
     // 拡大パネルの外（背景）をクリックしたら閉じる
     if (egZoom.isVisible())
     {
@@ -561,6 +704,8 @@ void AnalogFMEditor::mouseDown (const juce::MouseEvent& e)
 
 void AnalogFMEditor::mouseMove (const juce::MouseEvent& e)
 {
+    if (e.eventComponent != this)
+        return;
     setMouseCursor (operatorLabelAt (e.getPosition()) >= 0 ? juce::MouseCursor::PointingHandCursor
                                                          : juce::MouseCursor::NormalCursor);
 }
@@ -618,6 +763,8 @@ void AnalogFMEditor::resized()
     modPageButton.setBounds (bar.removeFromLeft (130));
     bar.removeFromLeft (4);
     scopePageButton.setBounds (bar.removeFromLeft (80));
+    bar.removeFromLeft (4);
+    libraryPageButton.setBounds (bar.removeFromLeft (90));
     miniScopeButton.setBounds (bar.removeFromRight (100));
 
     // オペレーター行（LFO / Pitch EG ページでは同じ場所に3区画）
@@ -637,8 +784,10 @@ void AnalogFMEditor::resized()
     }
     const auto rowsArea = r.withHeight (6 * kRowH);
     scopeView.setBounds (rowsArea);
+    library.setBounds (rowsArea);
     egZoom.setBounds (r.withHeight (6 * kRowH - 4));
     saveDialog.setBounds (getLocalBounds());
+    confirmDialog.setBounds (getLocalBounds());
     for (size_t op = 0; op < 6; ++op)
     {
         auto row = r.removeFromTop (kRowH).withTrimmedBottom (4);

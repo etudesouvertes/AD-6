@@ -35,8 +35,17 @@ inline bool isVoiceParameter (const juce::String& paramId)
     return paramId != "masterGain" && paramId != "voices";
 }
 
+// 確認用ツールで別のフォルダーを使うとき
+inline juce::File& folderOverride()
+{
+    static juce::File f;
+    return f;
+}
+
 inline juce::File defaultFolder()
 {
+    if (folderOverride() != juce::File())
+        return folderOverride();
     // ドキュメントが OneDrive に移されていても、ホームフォルダー直下の Documents に置く
     return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Documents")
         .getChildFile ("Etudes ouvertes").getChildFile ("AnalogFM").getChildFile ("Voices");
@@ -100,6 +109,18 @@ inline Info infoFromVar (const juce::var& v)
     info.sourceBank = src.getProperty ("bank", "").toString();
     info.sourceVoice = (int) src.getProperty ("voice", 0);
     return info;
+}
+
+// ファイルの情報欄だけを読む（ライブラリーの一覧用）
+inline bool readInfo (const juce::File& file, Info& info)
+{
+    juce::var root;
+    if (juce::JSON::parse (file.loadFileAsString(), root).failed() || root.getProperty ("format", "").toString() != kFormat)
+        return false;
+    info = infoFromVar (root);
+    if (info.name.isEmpty())
+        info.name = file.getFileNameWithoutExtension();
+    return true;
 }
 
 // パラメーター 1 つの値を JSON の値に（選択式は表示名、オン/オフは true/false、整数は整数）
