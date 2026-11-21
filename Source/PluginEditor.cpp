@@ -46,6 +46,28 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     };
     addAndMakeVisible (initButton);
 
+    // 音色ファイル（.afm）
+    voiceNameLabel.setColour (juce::Label::textColourId, UIColours::text);
+    voiceNameLabel.setFont (juce::FontOptions (16.0f, juce::Font::bold));
+    voiceNameLabel.getProperties().set ("ownFont", true);
+    addAndMakeVisible (voiceNameLabel);
+    openVoiceButton.onClick = [this] { openVoiceFile(); };
+    saveVoiceButton.onClick = [this] { saveVoice(); };
+    saveVoiceAsButton.onClick = [this] { saveVoiceAs(); };
+    openVoiceButton.setTooltip (juce::String::fromUTF8 ("音色ファイル（.afm）を開く"));
+    saveVoiceButton.setTooltip (juce::String::fromUTF8 ("開いている音色ファイルに上書き保存"));
+    saveVoiceAsButton.setTooltip (juce::String::fromUTF8 ("名前・カテゴリー・タグを付けて保存"));
+    for (auto* b : { &openVoiceButton, &saveVoiceButton, &saveVoiceAsButton })
+        addAndMakeVisible (*b);
+    saveDialog.onSave = [this] (const VoiceFile::Info& info, const juce::File& file)
+    {
+        juce::String message;
+        const bool ok = processor.saveVoice (file, info, message);
+        statusLabel.setText (message, juce::dontSendNotification);
+        return ok;
+    };
+    addChildComponent (saveDialog);
+
     // DX7 .syx
     loadButton.onClick = [this] { chooseSyxFile(); };
     addAndMakeVisible (loadButton);
@@ -216,6 +238,11 @@ void AnalogFMEditor::closeEgZoom()
 
 bool AnalogFMEditor::keyPressed (const juce::KeyPress& key)
 {
+    if (key == juce::KeyPress::escapeKey && saveDialog.isVisible())
+    {
+        saveDialog.setVisible (false);
+        return true;
+    }
     if (key == juce::KeyPress::escapeKey && egZoom.isVisible())
     {
         closeEgZoom();
@@ -278,6 +305,69 @@ void AnalogFMEditor::chooseSyxFile()
     });
 }
 
+void AnalogFMEditor::saveVoice()
+{
+    const auto file = processor.getVoiceFile();
+    if (file == juce::File() || ! file.getParentDirectory().isDirectory())
+    {
+        saveVoiceAs();
+        return;
+    }
+    juce::String message;
+    processor.saveVoice (file, processor.getVoiceInfo(), message);
+    statusLabel.setText (message, juce::dontSendNotification);
+}
+
+void AnalogFMEditor::saveVoiceAs()
+{
+    closeEgZoom();
+    saveDialog.setBounds (getLocalBounds());
+    saveDialog.open (processor.getVoiceInfo(), processor.getVoiceFile());
+}
+
+void AnalogFMEditor::openVoiceFile()
+{
+    auto dir = processor.getVoiceFile().getParentDirectory();
+    if (! dir.isDirectory())
+        dir = VoiceFile::defaultFolder();
+    if (! dir.isDirectory())
+        dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+    fileChooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("音色ファイル（.afm）を開く"), dir, "*.afm");
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc)
+    {
+        const auto file = fc.getResult();
+        if (! file.existsAsFile())
+            return;
+        juce::String message;
+        processor.loadVoice (file, message);
+        statusLabel.setText (message, juce::dontSendNotification);
+    });
+}
+
+void AnalogFMEditor::updateVoiceLabel()
+{
+    const auto info = processor.getVoiceInfo();
+    shownVoiceVersion = processor.getVoiceVersion();
+    shownVoiceModified = processor.isVoiceModified();
+    auto text = info.name.isEmpty() ? juce::String ("Untitled") : info.name;
+    if (shownVoiceModified)
+        text << " *";
+    if (info.category.isNotEmpty())
+        text << "   [" << info.category << "]";
+    voiceNameLabel.setText (text, juce::dontSendNotification);
+
+    const auto file = processor.getVoiceFile();
+    juce::String tip = file != juce::File() ? file.getFullPathName() : juce::String::fromUTF8 ("ファイルに保存していない音色");
+    if (info.sourceBank.isNotEmpty())
+        tip << "\n" << juce::String::fromUTF8 ("元: ") << info.sourceBank << " #" << info.sourceVoice;
+    if (! info.tags.isEmpty())
+        tip << "\n" << juce::String::fromUTF8 ("タグ: ") << info.tags.joinIntoString (", ");
+    if (shownVoiceModified)
+        tip << "\n" << juce::String::fromUTF8 ("* = 読み込み・保存のあとに編集");
+    voiceNameLabel.setTooltip (tip);
+}
+
 void AnalogFMEditor::refreshBankBox()
 {
     bankBox.clear (juce::dontSendNotification);
@@ -292,7 +382,7 @@ void AnalogFMEditor::timerCallback()
 {
     // PCキーボードで弾けるよう、鍵盤にキー入力を向けておく。
     // 数値の入力中・メニューやダイアログの表示中は奪わない
-    if (isShowing() && ! keyboard.hasKeyboardFocus (false)
+    if (isShowing() && ! saveDialog.isVisible() && ! keyboard.hasKeyboardFocus (false)
         && juce::ModalComponentManager::getInstance()->getNumModalComponents() == 0
         && dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) == nullptr)
         keyboard.grabKeyboardFocus();
@@ -336,6 +426,9 @@ void AnalogFMEditor::timerCallback()
         if (statusLabel.getText().isEmpty() && processor.getBankName().isNotEmpty())
             statusLabel.setText (processor.getBankName(), juce::dontSendNotification);
     }
+
+    if (processor.getVoiceVersion() != shownVoiceVersion || processor.isVoiceModified() != shownVoiceModified)
+        updateVoiceLabel();
 
     // 状態の読み込み（ホストのプリセットなど）で変わった設定を画面に合わせる
     syxOscBox.setSelectedId (processor.getSyxOscDigital() ? 2 : 1, juce::dontSendNotification);
@@ -492,15 +585,25 @@ void AnalogFMEditor::resized()
     header.removeFromLeft (10);
     keySyncButton.setBounds (header.removeFromLeft (90));
     header.removeFromLeft (10);
-    initButton.setBounds (header.removeFromLeft (56).reduced (0, 2));
-    header.removeFromLeft (6);
     loadButton.setBounds (header.removeFromLeft (84).reduced (0, 2));
     header.removeFromLeft (6);
     syxOscBox.setBounds (header.removeFromRight (112).reduced (0, 2));
     header.removeFromRight (6);
     bankBox.setBounds (header.reduced (0, 2));
 
-    statusLabel.setBounds (g.removeFromTop (18).withTrimmedLeft (g.getWidth() - 420));
+    // 今の音色: 名前と .afm の操作
+    g.removeFromTop (4);
+    auto voiceRow = g.removeFromTop (26);
+    voiceNameLabel.setBounds (voiceRow.removeFromLeft (300));
+    for (auto* b : { (juce::Button*) &initButton, (juce::Button*) &openVoiceButton, (juce::Button*) &saveVoiceButton,
+                     (juce::Button*) &saveVoiceAsButton })
+    {
+        b->setBounds (voiceRow.removeFromLeft (b == &saveVoiceAsButton ? 72 : 56).reduced (0, 1));
+        voiceRow.removeFromLeft (6);
+    }
+    voiceRow.removeFromLeft (6);
+    statusLabel.setBounds (voiceRow);
+    g.removeFromTop (6);
     const int gw = 86;
     for (auto& k : globalKnobs)
         k->setBounds (g.removeFromLeft (gw).withHeight (100));
@@ -535,6 +638,7 @@ void AnalogFMEditor::resized()
     const auto rowsArea = r.withHeight (6 * kRowH);
     scopeView.setBounds (rowsArea);
     egZoom.setBounds (r.withHeight (6 * kRowH - 4));
+    saveDialog.setBounds (getLocalBounds());
     for (size_t op = 0; op < 6; ++op)
     {
         auto row = r.removeFromTop (kRowH).withTrimmedBottom (4);

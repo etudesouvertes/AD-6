@@ -5,6 +5,7 @@
 #include "EGEditor.h"
 #include "ScopeView.h"
 #include "EGZoomPanel.h"
+#include "VoiceSaveDialog.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 class AnalogFMEditor final : public juce::AudioProcessorEditor,
@@ -23,7 +24,8 @@ public:
     void setPcKeyOctave (int octave);
     void openEgZoom (int target);  // 0〜5 = OP1〜6、6 = ピッチEG
     void closeEgZoom();
-    void setMiniScopeShown (bool shown);  // 画面下のミニスコープ（ウィンドウの高さも変わる）
+    void setMiniScopeShown (bool shown);
+    void saveVoiceAs();  // 「名前を付けて保存」の画面を開く  // 画面下のミニスコープ（ウィンドウの高さも変わる）
 
 private:
     void timerCallback() override;
@@ -31,6 +33,9 @@ private:
     void updateEnvelopeViews();
     void refreshBankBox();
     void chooseSyxFile();
+    void saveVoice();     // つながっている .afm に上書き（なければ名前を付けて保存）
+    void openVoiceFile();
+    void updateVoiceLabel();
 
     AnalogFMProcessor& processor;
     AnalogFMLookAndFeel lnf;
@@ -38,6 +43,12 @@ private:
     juce::ComboBox fmModeBox, fbModeBox, syxOscBox;
     ReselectComboBox bankBox;  // 選択中の音色をもう一度選ぶと読み込み直す
     juce::TextButton initButton { "Init" }, loadButton { "Load .syx" };
+    // 今の音色と .afm ファイルの操作
+    juce::Label voiceNameLabel;
+    juce::TextButton openVoiceButton { "Open" }, saveVoiceButton { "Save" }, saveVoiceAsButton { "Save As" };
+    VoiceSaveDialog saveDialog;
+    int shownVoiceVersion = -1;
+    bool shownVoiceModified = false;
     juce::Label statusLabel;
     juce::ToggleButton keySyncButton { "Key Sync" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> fmModeAttachment, fbModeAttachment;

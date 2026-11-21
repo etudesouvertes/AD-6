@@ -7,6 +7,7 @@
 #include "ParamDefs.h"
 #include "SysexBank.h"
 #include "AudioTap.h"
+#include "VoiceFile.h"
 
 class AnalogFMProcessor final : public juce::AudioProcessor
 {
@@ -64,6 +65,14 @@ public:
     int getBankVoiceIndex() const { return bankVoiceIndex; }
     int getBankVersion() const { return bankVersion; }
 
+    // 今の音色（名前・カテゴリー・タグ・メモと、つながっている .afm ファイル）。メッセージスレッドから使う
+    VoiceFile::Info getVoiceInfo() const;
+    juce::File getVoiceFile() const;
+    int getVoiceVersion() const { return voiceVersion.load(); }  // 音色の情報が変わるたびに増える
+    bool isVoiceModified() const;  // 読み込み・保存のあとに編集したか
+    bool saveVoice (const juce::File& file, const VoiceFile::Info& info, juce::String& message);
+    bool loadVoice (const juce::File& file, juce::String& message);
+
 private:
     void setParam (const juce::String& id, float value);
     void resetToDefaults();
@@ -103,6 +112,16 @@ private:
     int bankVoiceIndex = -1;
     int bankVersion = 0;
     bool syxOscDigital = false;
+
+    // 今の音色
+    void setCurrentVoice (const VoiceFile::Info& info, const juce::File& file, bool modified);
+    std::vector<float> currentVoiceValues() const;  // 音色に含むパラメーターの 0〜1 の値
+    juce::CriticalSection voiceLock;
+    VoiceFile::Info voiceInfo;
+    juce::File voiceFile;
+    std::vector<float> voiceSnapshot;  // 読み込み・保存したときの値（編集したかの判定用）
+    bool voiceModifiedFlag = false;    // 状態の復元時に「編集済み」だったもの
+    std::atomic<int> voiceVersion { 0 };
 
     void renderChunk (juce::dsp::AudioBlock<float>& block, const juce::MidiBuffer& midi, int startSample);
 

@@ -10,6 +10,7 @@
 //   AnalogFMRender.exe --scope <出力フォルダ> [file.syx 音色番号 ノート,...] … Scope ページの画面（押鍵したまま）
 //   --syx の最後に --as-digital を付けると、音色をすべて Digital のオペレーターで鳴らす
 //   AnalogFMRender.exe --review                                 … レビューで見つかった不具合の再現テスト
+//   AnalogFMRender.exe --voice <出力フォルダ>                   … 音色ファイル（.afm）の検査
 //   --set id=値 （複数可）: 音色を選んだ後にパラメーターを上書きする（例: --set drift=0）
 //   --fb-freq を付けると、Analog のフィードバックを周波数方式（FB Freq）にする
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -98,7 +99,7 @@ juce::String safeName (const juce::String& s)
     return s.trim().replaceCharacters (" /\\:*?\"<>|.", "___________");
 }
 
-void snapshot (juce::AudioProcessor& proc, const juce::File& outDir, const juce::String& tag, int page = 0, int egZoom = -1)
+void snapshot (juce::AudioProcessor& proc, const juce::File& outDir, const juce::String& tag, int page = 0, int egZoom = -1, bool saveDialog = false)
 {
     // 画面はタイマーで更新されるため、毎回作り直して最新の状態を反映させる
     std::unique_ptr<juce::AudioProcessorEditor> editor { proc.createEditorIfNeeded() };
@@ -109,6 +110,8 @@ void snapshot (juce::AudioProcessor& proc, const juce::File& outDir, const juce:
         fmEditor->setPage (page);
         if (egZoom >= 0)
             fmEditor->openEgZoom (egZoom);
+        if (saveDialog)
+            fmEditor->saveVoiceAs();
     }
     const auto img = editor->createComponentSnapshot (editor->getLocalBounds());
     auto png = outDir.getChildFile ("editor_" + tag + ".png");
@@ -517,6 +520,138 @@ float maxJump (const juce::AudioBuffer<float>& a, int from, int to)
     return m;
 }
 
+// 音色ファイル（.afm）の検査
+bool voiceFileTest (AnalogFMProcessor& fm, const juce::File& outDir)
+{
+    bool ok = true;
+    auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
+    auto report = [&] (const juce::String& name, bool pass, const juce::String& detail)
+    {
+        ok &= pass;
+        std::cout << (pass ? "OK  " : "NG  ") << name << ": " << detail << "\n";
+    };
+    std::vector<juce::RangedAudioParameter*> voiceParams;
+    for (auto* p : fm.getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p); rp != nullptr && VoiceFile::isVoiceParameter (rp->getParameterID()))
+            voiceParams.push_back (rp);
+    // つまみの単位の値を範囲で割ったもの（オン/オフは 0 か 1）
+    auto values = [&]
+    {
+        std::vector<float> v;
+        for (auto* p : voiceParams)
+        {
+            if (auto* b = dynamic_cast<juce::AudioParameterBool*> (p))
+                v.push_back (b->get() ? 1.0f : 0.0f);
+            else
+                v.push_back (p->convertFrom0to1 (p->getValue()) / p->getNormalisableRange().getRange().getLength());
+        }
+        return v;
+    };
+    juce::Random rng (1234);
+    auto randomise = [&]
+    {
+        for (auto* p : voiceParams)
+            p->setValueNotifyingHost (rng.nextFloat());
+        setParamValue (fm, "drift", 0.0f);  // 音の比較のため揺らぎなし
+        setParamValue (fm, "lfoWave", 0.0f);
+        setParamValue (fm, "keySync", 1.0f);  // 位相をそろえる
+        setParamValue (fm, "lfoSync", 1.0f);
+        setParamValue (fm, "unison", 1.0f);   // ユニゾンの音は位相が乱数
+    };
+    auto maxDiff = [] (const std::vector<float>& a, const std::vector<float>& b, size_t& at)
+    {
+        float m = 0.0f;
+        for (size_t i = 0; i < a.size(); ++i)
+            if (std::abs (a[i] - b[i]) > m) { m = std::abs (a[i] - b[i]); at = i; }
+        return m;
+    };
+    const auto file = outDir.getChildFile ("test_voice.afm");
+
+    // 1) でたらめな値で保存 → 別の値にして読み込み → 一致する。演奏環境の設定は変わらない
+    randomise();
+    const auto saved = values();
+    VoiceFile::Info info;
+    info.name = U ("テスト音色");
+    info.category = "Brass";
+    info.tags = { U ("明るい"), U ("太い") };
+    info.comment = U ("1行目\n2行目");
+    juce::String msg;
+    report (U ("保存"), fm.saveVoice (file, info, msg), msg);
+    report (U ("保存直後は編集なし"), ! fm.isVoiceModified(), "");
+    const auto ref = renderNotes (fm, { 60, 64, 67 }, 0.5, 0.5);
+    randomise();
+    setParamValue (fm, "voices", 5.0f);
+    report (U ("値を変えると編集あり"), fm.isVoiceModified(), "");
+    report (U ("読み込み"), fm.loadVoice (file, msg), msg);
+    size_t at = 0;
+    const float d = maxDiff (saved, values(), at);
+    report (U ("全パラメーターが一致"), d < 1.0e-3f, juce::String (d, 6) + " (" + voiceParams[at]->getParameterID() + ")");
+    report (U ("Voices は読み込みで変わらない"), std::abs (fm.apvts.getRawParameterValue ("voices")->load() - 5.0f) < 0.01f, "");
+    setParamValue (fm, "voices", 16.0f);
+    const auto inf = fm.getVoiceInfo();
+    report (U ("情報が一致"), inf.name == info.name && inf.category == info.category && inf.tags == info.tags && inf.comment == info.comment,
+            inf.name + " / " + inf.category + " / " + inf.tags.joinIntoString (",") + " / " + inf.created);
+    report (U ("読み込み直後は編集なし"), ! fm.isVoiceModified(), "");
+    const auto again = renderNotes (fm, { 60, 64, 67 }, 0.5, 0.5);
+    float audioDiff = 0.0f;
+    for (int i = 0; i < ref.getNumSamples(); ++i)
+        audioDiff = juce::jmax (audioDiff, std::abs (ref.getSample (0, i) - again.getSample (0, i)));
+    report (U ("読み込み直した音が元と同じ"), audioDiff < 1.0e-3f * juce::jmax (1.0f, ref.getMagnitude (0, 0, ref.getNumSamples())),
+            juce::String (audioDiff, 6));
+    setParamValue (fm, "voices", 16.0f);
+    setParamValue (fm, "masterGain", -12.0f);
+    fm.loadVoice (file, msg);
+    report (U ("Master は読み込みで変わらない"), std::abs (fm.apvts.getRawParameterValue ("masterGain")->load() + 12.0f) < 0.01f, "");
+    setParamValue (fm, "masterGain", 0.0f);
+
+    // 2) 足りない値・知らない ID・範囲外・読めない値・新しい版
+    const auto odd = outDir.getChildFile ("test_odd.afm");
+    odd.replaceWithText (R"({ "format": "AnalogFM Voice", "version": 99, "name": "Odd",
+      "params": { "op1_r1": 150, "op2_l1": -5, "fbMode": "FB Freq", "playMode": "Nope", "bogus": 1, "drift": 0.25 } })");
+    report (U ("おかしなファイルも読める"), fm.loadVoice (odd, msg), msg);
+    auto raw = [&] (const char* id) { return fm.apvts.getRawParameterValue (id)->load(); };
+    report (U ("範囲外は範囲内に"), raw ("op1_r1") == 99.0f && raw ("op2_l1") == 0.0f, juce::String (raw ("op1_r1")) + ", " + juce::String (raw ("op2_l1")));
+    report (U ("選択式は表示名で読む / 読めなければ初期値"), raw ("fbMode") == 1.0f && raw ("playMode") == 0.0f, "");
+    report (U ("足りない値は初期値"), raw ("algorithm") == 1.0f && std::abs (raw ("drift") - 0.25f) < 1.0e-4f, "");
+    report (U ("件数の表示"), msg.contains ("99") == false && msg.contains (U ("無視")) && msg.contains (U ("新しい版")), msg);
+
+    // 3) 音色ファイルでないものは読まず、今の音色はそのまま
+    const auto before = values();
+    const auto bad = outDir.getChildFile ("test_bad.afm");
+    bad.replaceWithText (R"({ "format": "Something", "params": {} })");
+    report (U ("形式違いは読み込まない"), ! fm.loadVoice (bad, msg) && maxDiff (before, values(), at) == 0.0f, msg);
+    bad.replaceWithText ("not json");
+    report (U ("JSON でないものは読み込まない"), ! fm.loadVoice (bad, msg) && maxDiff (before, values(), at) == 0.0f, msg);
+
+    // 4) プロジェクトの状態に音色の情報と「編集済み」が残る
+    fm.loadVoice (file, msg);
+    setParamValue (fm, "op1_r1", 10.0f);
+    juce::MemoryBlock st;
+    fm.getStateInformation (st);
+    std::unique_ptr<juce::AudioProcessor> other (createPluginFilter());
+    auto& fm2 = dynamic_cast<AnalogFMProcessor&> (*other);
+    fm2.setStateInformation (st.getData(), (int) st.getSize());
+    report (U ("状態の復元: 音色名・ファイル・編集済み"),
+            fm2.getVoiceInfo().name == info.name && fm2.getVoiceFile() == file && fm2.isVoiceModified(),
+            fm2.getVoiceInfo().name + " / " + fm2.getVoiceFile().getFileName());
+
+    // 5) Init と .syx の音色
+    fm.initVoice();
+    report (U ("Init で名前が Init、ファイルなし"), fm.getVoiceInfo().name == "Init" && fm.getVoiceFile() == juce::File() && ! fm.isVoiceModified(), "");
+    juce::MemoryBlock mb;
+    juce::File::getCurrentWorkingDirectory().getChildFile ("presets/OB8_Brass.syx").loadFileAsData (mb);
+    fm.loadSyx (mb, "OB8", msg);
+    fm.applyBankVoice (1);
+    report (U (".syx の音色名と元のバンク"), fm.getVoiceInfo().sourceBank == "OB8" && fm.getVoiceInfo().sourceVoice == 2 && ! fm.isVoiceModified(),
+            fm.getVoiceInfo().name);
+    fm.setSyxOscDigital (true);
+    report (U ("As Digital への切り替えは編集とみなさない"), ! fm.isVoiceModified(), "");
+    fm.setSyxOscDigital (false);
+
+    std::cout << file.loadFileAsString().substring (0, 400) << "...\n";
+    return ok;
+}
+
 bool reviewTest (AnalogFMProcessor& fm)
 {
     bool ok = true;
@@ -793,6 +928,17 @@ int main (int argc, char** argv)
         const juce::File outDir { juce::String (argv[2]) };
         outDir.createDirectory();
         const bool ok = unisonTest (fm, outDir, argc >= 4 ? juce::File (juce::String (argv[3])) : juce::File());
+        return ok ? 0 : 1;
+    }
+
+    if (argc >= 3 && juce::String (argv[1]) == "--voice")
+    {
+        const juce::File outDir { juce::String (argv[2]) };
+        outDir.createDirectory();
+        const bool ok = voiceFileTest (fm, outDir);
+        snapshot (*proc, outDir, "voice_main", 0);
+        snapshot (*proc, outDir, "voice_save", 0, -1, true);
+        std::cout << (ok ? "OK" : "NG") << "\n";
         return ok ? 0 : 1;
     }
 

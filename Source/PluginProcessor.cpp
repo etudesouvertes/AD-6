@@ -43,6 +43,7 @@ AnalogFMProcessor::AnalogFMProcessor()
     for (int i = 0; i < kMaxVoices; ++i)
         synth.addVoice (new FMVoice (voiceParams, synth.getFeed(), i));
     synth.addSound (new FMSound());
+    setCurrentVoice ({}, {}, false);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout AnalogFMProcessor::createLayout()
@@ -238,14 +239,118 @@ void AnalogFMProcessor::setSyxOscDigital (bool digital)
 {
     syxOscDigital = digital;
     if (bankVoiceIndex >= 0)
+    {
+        const bool wasModified = isVoiceModified();
         for (int op = 0; op < 6; ++op)
             setParam (OpParam::id (op, OpParam::osc), digital ? 1.0f : 0.0f);
+        if (! wasModified)  // 鳴らし方の切り替えなので、編集とはみなさない
+            setCurrentVoice (getVoiceInfo(), getVoiceFile(), false);
+    }
 }
 
 void AnalogFMProcessor::initVoice()
 {
     resetToDefaults();
     bankVoiceIndex = -1;
+    setCurrentVoice ({}, {}, false);
+}
+
+//==============================================================================
+// 今の音色・.afm ファイル
+std::vector<float> AnalogFMProcessor::currentVoiceValues() const
+{
+    std::vector<float> values;
+    for (auto* p : getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p); rp != nullptr && VoiceFile::isVoiceParameter (rp->getParameterID()))
+            values.push_back (rp->getValue());
+    return values;
+}
+
+void AnalogFMProcessor::setCurrentVoice (const VoiceFile::Info& info, const juce::File& file, bool modified)
+{
+    auto values = currentVoiceValues();
+    {
+        const juce::ScopedLock sl (voiceLock);
+        voiceInfo = info;
+        voiceFile = file;
+        voiceSnapshot = std::move (values);
+        voiceModifiedFlag = modified;
+    }
+    ++voiceVersion;
+}
+
+VoiceFile::Info AnalogFMProcessor::getVoiceInfo() const
+{
+    const juce::ScopedLock sl (voiceLock);
+    return voiceInfo;
+}
+
+juce::File AnalogFMProcessor::getVoiceFile() const
+{
+    const juce::ScopedLock sl (voiceLock);
+    return voiceFile;
+}
+
+bool AnalogFMProcessor::isVoiceModified() const
+{
+    const auto values = currentVoiceValues();
+    const juce::ScopedLock sl (voiceLock);
+    if (voiceModifiedFlag || values.size() != voiceSnapshot.size())
+        return true;
+    for (size_t i = 0; i < values.size(); ++i)
+        if (std::abs (values[i] - voiceSnapshot[i]) > 1.0e-6f)
+            return true;
+    return false;
+}
+
+bool AnalogFMProcessor::saveVoice (const juce::File& file, const VoiceFile::Info& infoIn, juce::String& message)
+{
+    auto info = infoIn;
+    const auto now = juce::Time::getCurrentTime().toISO8601 (true);
+    if (info.created.isEmpty() || file != getVoiceFile())
+        info.created = now;
+    info.modified = now;
+
+    if (! file.getParentDirectory().createDirectory()
+        || ! file.replaceWithText (VoiceFile::toJson (*this, info, JucePlugin_VersionString), false, false, "\n"))
+    {
+        message = juce::String::fromUTF8 ("保存できませんでした: ") + file.getFullPathName();
+        return false;
+    }
+    setCurrentVoice (info, file, false);
+    message = juce::String::fromUTF8 ("保存しました: ") + file.getFileName();
+    return true;
+}
+
+bool AnalogFMProcessor::loadVoice (const juce::File& file, juce::String& message)
+{
+    VoiceFile::Parsed parsed;
+    juce::String error;
+    if (! file.existsAsFile() || ! VoiceFile::parse (file.loadFileAsString(), *this, parsed, error))
+    {
+        message = file.getFileName() + ": " + (error.isEmpty() ? juce::String::fromUTF8 ("読み込めませんでした") : error);
+        return false;
+    }
+    for (const auto& [p, v] : parsed.values)
+        p->setValueNotifyingHost (v);
+    bankVoiceIndex = -1;  // .syx の音色の選択は外す
+    if (parsed.info.name.isEmpty())
+        parsed.info.name = file.getFileNameWithoutExtension();
+    setCurrentVoice (parsed.info, file, false);
+
+    message = juce::String::fromUTF8 ("読み込みました: ") + file.getFileName();
+    juce::StringArray notes;
+    if (parsed.newerVersion)
+        notes.add (juce::String::fromUTF8 ("新しい版の形式"));
+    if (parsed.missing > 0)
+        notes.add (juce::String::fromUTF8 ("足りない値 ") + juce::String (parsed.missing) + juce::String::fromUTF8 (" 個は初期値"));
+    if (parsed.invalid > 0)
+        notes.add (juce::String::fromUTF8 ("読めない値 ") + juce::String (parsed.invalid) + juce::String::fromUTF8 (" 個は初期値"));
+    if (parsed.unknown > 0)
+        notes.add (juce::String::fromUTF8 ("知らない値 ") + juce::String (parsed.unknown) + juce::String::fromUTF8 (" 個は無視"));
+    if (! notes.isEmpty())
+        message << juce::String::fromUTF8 ("（") << notes.joinIntoString (juce::String::fromUTF8 ("、")) << juce::String::fromUTF8 ("）");
+    return true;
 }
 
 //==============================================================================
@@ -336,6 +441,12 @@ void AnalogFMProcessor::applyBankVoice (int index)
         setParam ("peg_r" + juce::String (i + 1), at (Off::pegRate + i, 99));
         setParam ("peg_l" + juce::String (i + 1), at (Off::pegLevel + i, 99));
     }
+
+    VoiceFile::Info info;
+    info.name = DX7Sysex::voiceName (v).trim();
+    info.sourceBank = bankName;
+    info.sourceVoice = index + 1;
+    setCurrentVoice (info, {}, false);
 }
 
 //==============================================================================
@@ -427,6 +538,9 @@ void AnalogFMProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("pcKeyOctave", pcKeyOctave.load(), nullptr);
     state.setProperty ("syxOscDigital", syxOscDigital, nullptr);
     state.setProperty ("miniScope", miniScopeShown.load(), nullptr);
+    state.setProperty ("voiceInfo", juce::JSON::toString (VoiceFile::infoToVar (getVoiceInfo()), true), nullptr);
+    state.setProperty ("voiceFile", getVoiceFile().getFullPathName(), nullptr);
+    state.setProperty ("voiceModified", isVoiceModified(), nullptr);
     if (! bankVoices.empty())
     {
         // 読み込んだバンクも保存（再読み込み時に音色一覧を復元するため）
@@ -464,10 +578,30 @@ void AnalogFMProcessor::setStateInformation (const void* data, int sizeInBytes)
                 bankVoiceIndex = -1;
                 ++bankVersion;
             }
-            for (auto key : { "program", "pcKeyOctave", "syxOscDigital", "miniScope", "syxData", "syxName", "syxVoice" })
+            // 今の音色の情報（古い状態にはないので、.syx の音色名か Init にする）
+            VoiceFile::Info info;
+            juce::File file;
+            bool modified = false;
+            if (state.hasProperty ("voiceInfo"))
+            {
+                info = VoiceFile::infoFromVar (juce::JSON::parse (state.getProperty ("voiceInfo").toString()));
+                if (const auto path = state.getProperty ("voiceFile").toString(); juce::File::isAbsolutePath (path))
+                    file = juce::File (path);
+                modified = (bool) state.getProperty ("voiceModified", false);
+            }
+            else if (juce::isPositiveAndBelow (bankVoiceIndex, (int) bankVoices.size()))
+            {
+                info.name = DX7Sysex::voiceName (bankVoices[(size_t) bankVoiceIndex]).trim();
+                info.sourceBank = bankName;
+                info.sourceVoice = bankVoiceIndex + 1;
+            }
+
+            for (auto key : { "program", "pcKeyOctave", "syxOscDigital", "miniScope", "syxData", "syxName", "syxVoice",
+                              "voiceInfo", "voiceFile", "voiceModified" })
                 state.removeProperty (key, nullptr);
 
             apvts.replaceState (state);
+            setCurrentVoice (info, file, modified);
         }
 }
 

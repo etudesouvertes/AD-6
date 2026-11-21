@@ -1,0 +1,226 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+// AnalogFM の音色ファイル（.afm）。中身は UTF-8 の JSON。
+// パラメーターは ID 名と値（つまみに出る単位）の組で書くので、パラメーターが増えても古いファイルを読める。
+//   足りない値 → 初期値、知らない ID → 無視、範囲外 → 範囲内に収める
+namespace VoiceFile
+{
+inline constexpr const char* kFormat = "AnalogFM Voice";
+inline constexpr int kVersion = 1;
+inline constexpr const char* kExtension = ".afm";
+
+// カテゴリーの候補（1 つだけ選ぶ）
+inline const juce::StringArray& categories()
+{
+    static const juce::StringArray c { "Brass", "Strings", "Woodwind", "Pad", "Keys", "E.Piano", "Organ", "Bass",
+                                       "Lead", "Bell", "Mallet", "Pluck", "Percussion", "FX", "Other" };
+    return c;
+}
+
+// タグの候補（複数選べる。候補の追加・名前の変更は今後ライブラリーのページで）
+inline juce::StringArray defaultTags()
+{
+    juce::StringArray t;
+    for (const char* s : { "明るい", "暗い", "柔らかい", "硬い", "太い", "細い", "金属的", "温かい",
+                           "アタック強め", "ゆっくり立ち上がる", "余韻長め", "変化する", "モノ", "ユニゾン", "作りかけ" })
+        t.add (juce::String::fromUTF8 (s));
+    return t;
+}
+
+// 音色に含めない、演奏環境の設定
+inline bool isVoiceParameter (const juce::String& paramId)
+{
+    return paramId != "masterGain" && paramId != "voices";
+}
+
+inline juce::File defaultFolder()
+{
+    // ドキュメントが OneDrive に移されていても、ホームフォルダー直下の Documents に置く
+    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Documents")
+        .getChildFile ("Etudes ouvertes").getChildFile ("AnalogFM").getChildFile ("Voices");
+}
+
+// 音色名からファイル名を作る（使えない文字は置き換え）
+inline juce::String fileNameFor (const juce::String& voiceName)
+{
+    auto n = juce::File::createLegalFileName (voiceName.trim()).trim();
+    return (n.isEmpty() ? juce::String ("Untitled") : n) + kExtension;
+}
+
+struct Info
+{
+    juce::String name { "Init" }, category, comment;
+    juce::StringArray tags;
+    juce::String created, modified;  // ISO 8601
+    juce::String sourceBank;         // .syx から来た音色なら、元のバンク名と音色番号（1〜32）
+    int sourceVoice = 0;
+};
+
+inline juce::var infoToVar (const Info& info)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("name", info.name);
+    o->setProperty ("category", info.category);
+    juce::Array<juce::var> tags;
+    for (const auto& t : info.tags)
+        tags.add (t);
+    o->setProperty ("tags", tags);
+    o->setProperty ("comment", info.comment);
+    if (info.created.isNotEmpty())
+        o->setProperty ("created", info.created);
+    if (info.modified.isNotEmpty())
+        o->setProperty ("modified", info.modified);
+    if (info.sourceBank.isNotEmpty())
+    {
+        auto* src = new juce::DynamicObject();
+        src->setProperty ("bank", info.sourceBank);
+        src->setProperty ("voice", info.sourceVoice);
+        o->setProperty ("source", juce::var (src));
+    }
+    return juce::var (o);
+}
+
+inline Info infoFromVar (const juce::var& v)
+{
+    Info info;
+    info.name = v.getProperty ("name", "").toString();
+    info.category = v.getProperty ("category", "").toString();
+    if (! categories().contains (info.category))
+        info.category = {};
+    if (const auto* tags = v.getProperty ("tags", {}).getArray())
+        for (const auto& t : *tags)
+            if (t.toString().trim().isNotEmpty())
+                info.tags.addIfNotAlreadyThere (t.toString().trim());
+    info.comment = v.getProperty ("comment", "").toString();
+    info.created = v.getProperty ("created", "").toString();
+    info.modified = v.getProperty ("modified", "").toString();
+    const auto src = v.getProperty ("source", {});
+    info.sourceBank = src.getProperty ("bank", "").toString();
+    info.sourceVoice = (int) src.getProperty ("voice", 0);
+    return info;
+}
+
+// パラメーター 1 つの値を JSON の値に（選択式は表示名、オン/オフは true/false、整数は整数）
+inline juce::var paramToVar (juce::RangedAudioParameter& p)
+{
+    if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (&p))
+        return c->getCurrentChoiceName();
+    if (auto* b = dynamic_cast<juce::AudioParameterBool*> (&p))
+        return b->get();
+    if (auto* i = dynamic_cast<juce::AudioParameterInt*> (&p))
+        return i->get();
+    // つまみの刻み（0.001 など）の桁で書く（34.29999923… ではなく 34.3）
+    const auto& range = p.getNormalisableRange();
+    const float v = p.convertFrom0to1 (p.getValue());
+    const int decimals = range.interval > 0.0f ? juce::jlimit (0, 6, (int) std::ceil (-std::log10 (range.interval) - 1.0e-6)) : 6;
+    return juce::String (v, decimals).getDoubleValue();
+}
+
+// JSON の値をパラメーターの 0〜1 の値に。読めなければ false
+inline bool varToNormalised (juce::RangedAudioParameter& p, const juce::var& v, float& normalised)
+{
+    if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (&p))
+    {
+        int index = -1;
+        if (v.isString())
+            index = c->choices.indexOf (v.toString(), true);
+        else if (v.isInt() || v.isInt64() || v.isDouble())
+            index = (int) v;
+        if (! juce::isPositiveAndBelow (index, c->choices.size()))
+            return false;
+        normalised = c->convertTo0to1 ((float) index);
+        return true;
+    }
+    if (dynamic_cast<juce::AudioParameterBool*> (&p) != nullptr)
+    {
+        if (! (v.isBool() || v.isInt() || v.isInt64() || v.isDouble()))
+            return false;
+        normalised = (bool) v ? 1.0f : 0.0f;
+        return true;
+    }
+    if (! (v.isInt() || v.isInt64() || v.isDouble()))
+        return false;
+    const auto& range = p.getNormalisableRange();
+    normalised = p.convertTo0to1 (juce::jlimit (range.start, range.end, (float) (double) v));
+    return true;
+}
+
+inline juce::String toJson (juce::AudioProcessor& proc, const Info& info, const juce::String& appVersion)
+{
+    auto* root = new juce::DynamicObject();
+    root->setProperty ("format", kFormat);
+    root->setProperty ("version", kVersion);
+    root->setProperty ("app", "AnalogFM " + appVersion);
+    const auto infoVar = infoToVar (info);
+    if (auto* infoObj = infoVar.getDynamicObject())
+        for (const auto& prop : infoObj->getProperties())
+            root->setProperty (prop.name, prop.value);
+
+    auto* params = new juce::DynamicObject();
+    for (auto* p : proc.getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p); rp != nullptr && isVoiceParameter (rp->getParameterID()))
+            params->setProperty (rp->getParameterID(), paramToVar (*rp));
+    root->setProperty ("params", juce::var (params));
+
+    return juce::JSON::toString (juce::var (root), juce::JSON::FormatOptions().withSpacing (juce::JSON::Spacing::multiLine).withMaxDecimalPlaces (6));
+}
+
+// 読み込んだ値（すぐには反映しない。全部読めてから反映する）
+struct Parsed
+{
+    Info info;
+    std::vector<std::pair<juce::RangedAudioParameter*, float>> values;  // 0〜1 の値
+    int missing = 0, unknown = 0, invalid = 0;
+    bool newerVersion = false;
+};
+
+inline bool parse (const juce::String& text, juce::AudioProcessor& proc, Parsed& out, juce::String& error)
+{
+    juce::var root;
+    if (const auto r = juce::JSON::parse (text, root); r.failed() || ! root.isObject())
+    {
+        error = juce::String::fromUTF8 ("JSON として読めません");
+        return false;
+    }
+    if (root.getProperty ("format", "").toString() != kFormat)
+    {
+        error = juce::String::fromUTF8 ("AnalogFM の音色ファイルではありません");
+        return false;
+    }
+    out.newerVersion = (int) root.getProperty ("version", 0) > kVersion;
+    out.info = infoFromVar (root);
+
+    const auto params = root.getProperty ("params", {});
+    auto* obj = params.getDynamicObject();
+    if (obj == nullptr)
+    {
+        error = juce::String::fromUTF8 ("パラメーターがありません");
+        return false;
+    }
+
+    juce::StringArray known;
+    for (auto* p : proc.getParameters())
+    {
+        auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p);
+        if (rp == nullptr || ! isVoiceParameter (rp->getParameterID()))
+            continue;
+        const auto& paramId = rp->getParameterID();
+        known.add (paramId);
+        float v = rp->getDefaultValue();
+        if (! obj->hasProperty (paramId))
+            ++out.missing;
+        else if (! varToNormalised (*rp, obj->getProperty (paramId), v))
+        {
+            ++out.invalid;
+            v = rp->getDefaultValue();
+        }
+        out.values.push_back ({ rp, v });
+    }
+    for (const auto& prop : obj->getProperties())
+        if (! known.contains (prop.name.toString()))
+            ++out.unknown;
+    return true;
+}
+} // namespace VoiceFile

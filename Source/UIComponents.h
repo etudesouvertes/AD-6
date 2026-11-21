@@ -72,7 +72,11 @@ public:
         g.drawLine ({ centre.getPointOnCircumference (arcR * 0.25f, angle), tip }, 2.0f);
     }
 
-    juce::Font getLabelFont (juce::Label&) override { return juce::FontOptions (12.0f); }
+    // 既定は 12px。プロパティ "ownFont" を付けたラベルは setFont の大きさを使う
+    juce::Font getLabelFont (juce::Label& label) override
+    {
+        return label.getProperties().getWithDefault ("ownFont", false) ? label.getFont() : juce::Font (juce::FontOptions (12.0f));
+    }
 };
 
 //==============================================================================
