@@ -57,6 +57,8 @@ public:
 
     // PCキーボードの Z キーに割り当てるオクターブ（MIDIノート = 12 × この値）。画面の設定、状態に保存する
     std::atomic<int> pcKeyOctave { 5 }; // 5 → Z = C3 (ノート60)
+    // 画面下のミニスコープを表示するか。画面の設定、状態に保存する
+    std::atomic<bool> miniScopeShown { true };
     juce::StringArray getBankVoiceNames() const;
     juce::String getBankName() const { return bankName; }
     int getBankVoiceIndex() const { return bankVoiceIndex; }

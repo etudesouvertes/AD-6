@@ -7,6 +7,7 @@ constexpr int kTopH = 200;
 constexpr int kPageBarH = 28;
 constexpr int kRowH = 70;
 constexpr int kKeyboardH = 64;
+constexpr int kMiniScopeH = 120;
 constexpr int kMargin = 10;
 constexpr int kRowLabelW = 56;
 constexpr int kEnvViewW = 150;
@@ -31,7 +32,7 @@ const ModSection kModPage[] = {
 } // namespace
 
 AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
-    : AudioProcessorEditor (&p), processor (p), egZoom (p.apvts), scopeView (p.scopeTap),
+    : AudioProcessorEditor (&p), processor (p), egZoom (p.apvts), scopeView (p.scopeTap), miniScope (p.scopeTap, true),
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
     setLookAndFeel (&lnf);
@@ -167,7 +168,19 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     addAndMakeVisible (pcKeyBox);
     setPcKeyOctave (processor.pcKeyOctave.load());
 
-    setSize (kWidth, kTopH + kPageBarH + 6 * kRowH + kKeyboardH + kMargin * 4);
+    // ミニスコープ（On/Off はページ切り替えの右端）
+    addChildComponent (miniScope);
+    miniScopeButton.setClickingTogglesState (false);
+    miniScopeButton.setWantsKeyboardFocus (false);
+    miniScopeButton.setColour (juce::TextButton::buttonColourId, UIColours::panel);
+    miniScopeButton.setColour (juce::TextButton::buttonOnColourId, UIColours::panelEdge);
+    miniScopeButton.setColour (juce::TextButton::textColourOffId, UIColours::textDim);
+    miniScopeButton.setColour (juce::TextButton::textColourOnId, UIColours::text);
+    miniScopeButton.setTooltip (juce::String::fromUTF8 ("画面下に波形とスペクトルを常に表示"));
+    miniScopeButton.onClick = [this] { setMiniScopeShown (! processor.miniScopeShown.load()); };
+    addAndMakeVisible (miniScopeButton);
+
+    setMiniScopeShown (processor.miniScopeShown.load());
     setPage (0);
     timerCallback();
     startTimerHz (15);
@@ -184,6 +197,15 @@ void AnalogFMEditor::openEgZoom (int target)
     egZoom.setVisible (true);
     egZoom.toFront (false);
     egZoom.refresh();
+}
+
+void AnalogFMEditor::setMiniScopeShown (bool shown)
+{
+    processor.miniScopeShown = shown;
+    miniScope.setVisible (shown && page != 3);  // Scope ページでは隠し、Scope の表示を下へ広げる
+    miniScopeButton.setToggleState (shown, juce::dontSendNotification);
+    setSize (kWidth, kTopH + kPageBarH + 6 * kRowH + kKeyboardH + kMargin * 4 + (shown ? kMiniScopeH + kMargin : 0));
+    resized();
 }
 
 void AnalogFMEditor::closeEgZoom()
@@ -220,6 +242,8 @@ void AnalogFMEditor::setPage (int newPage)
     modPageButton.setToggleState (page == 2, juce::dontSendNotification);
     scopePageButton.setToggleState (page == 3, juce::dontSendNotification);
     scopeView.setVisible (page == 3);
+    miniScope.setVisible (processor.miniScopeShown.load() && page != 3);
+    miniScopeButton.setEnabled (page != 3);
     resized();
     repaint();
 }
@@ -482,6 +506,7 @@ void AnalogFMEditor::resized()
     modPageButton.setBounds (bar.removeFromLeft (130));
     bar.removeFromLeft (4);
     scopePageButton.setBounds (bar.removeFromLeft (80));
+    miniScopeButton.setBounds (bar.removeFromRight (100));
 
     // オペレーター行（LFO / Pitch EG ページでは同じ場所に3区画）
     r.removeFromTop (kMargin / 2);
@@ -498,7 +523,8 @@ void AnalogFMEditor::resized()
                 k->setBounds (knobArea.removeFromLeft (90).reduced (2, 2));
         }
     }
-    scopeView.setBounds (r.withHeight (6 * kRowH));
+    const auto rowsArea = r.withHeight (6 * kRowH);
+    scopeView.setBounds (rowsArea);
     egZoom.setBounds (r.withHeight (6 * kRowH - 4));
     for (size_t op = 0; op < 6; ++op)
     {
@@ -520,6 +546,14 @@ void AnalogFMEditor::resized()
     }
 
     r.removeFromTop (kMargin);
+    if (processor.miniScopeShown.load())
+    {
+        const auto area = r.removeFromTop (kMiniScopeH);
+        miniScope.setBounds (area);
+        if (page == 3)  // Scope ページはミニスコープの場所まで使う
+            scopeView.setBounds (rowsArea.getUnion (area));
+        r.removeFromTop (kMargin);
+    }
     auto keys = r.removeFromTop (kKeyboardH);
     auto pcKeyArea = keys.removeFromLeft (84).reduced (4, 8);
     pcKeyLabel.setBounds (pcKeyArea.removeFromTop (18));

@@ -6,25 +6,28 @@
 #include "AudioTap.h"
 #include "UIComponents.h"
 
-// Scope ページ: 出力の波形（上）とスペクトル（下）
+// Scope ページ: 出力の波形（上）とスペクトル（下）。
+// compact = true は画面下の常時表示用（波形とスペクトルを横に並べ、設定は Auto / Normalize 固定）
 class ScopeView final : public juce::Component,
                         private juce::Timer
 {
 public:
-    explicit ScopeView (const AudioTap& t) : tap (t)
+    explicit ScopeView (const AudioTap& t, bool isCompact = false) : tap (t), compact (isCompact)
     {
         spanBox.addItemList ({ "Auto (2 cycles)", "2 ms", "5 ms", "10 ms", "20 ms", "50 ms" }, 1);
         spanBox.setSelectedId (1, juce::dontSendNotification);
         spanBox.onChange = [this] { prevValid = false; };
-        addAndMakeVisible (spanBox);
+        addChildComponent (spanBox);
         spanLabel.setText ("Span", juce::dontSendNotification);
         spanLabel.setJustificationType (juce::Justification::centredRight);
         spanLabel.setColour (juce::Label::textColourId, UIColours::textDim);
-        addAndMakeVisible (spanLabel);
+        addChildComponent (spanLabel);
         normalizeButton.setToggleState (true, juce::dontSendNotification);
         normalizeButton.onClick = [this] { repaint(); };
-        addAndMakeVisible (normalizeButton);
-        addAndMakeVisible (freezeButton);
+        addChildComponent (normalizeButton);
+        addChildComponent (freezeButton);
+        for (juce::Component* c : { (juce::Component*) &spanBox, (juce::Component*) &spanLabel, (juce::Component*) &normalizeButton, (juce::Component*) &freezeButton })
+            c->setVisible (! compact);
 
         for (int i = 0; i < kFftSize; ++i)
             window[(size_t) i] = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / (float) kFftSize);
@@ -34,6 +37,13 @@ public:
     void resized() override
     {
         auto r = getLocalBounds();
+        if (compact)
+        {
+            waveBounds = r.removeFromLeft ((int) (r.getWidth() * 0.4f));
+            r.removeFromLeft (6);
+            specBounds = r;
+            return;
+        }
         auto header = r.removeFromTop (30);
         freezeButton.setBounds (header.removeFromRight (80));
         header.removeFromRight (8);
@@ -63,7 +73,8 @@ public:
         using namespace UIColours;
         g.setColour (text);
         g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-        g.drawText ("OUTPUT SCOPE", getLocalBounds().removeFromTop (30).withTrimmedLeft (4), juce::Justification::centredLeft);
+        if (! compact)
+            g.drawText ("OUTPUT SCOPE", getLocalBounds().removeFromTop (30).withTrimmedLeft (4), juce::Justification::centredLeft);
         paintWave (g);
         paintSpectrum (g);
     }
@@ -82,6 +93,7 @@ private:
     static constexpr float kDbTop = 0.0f;
 
     const AudioTap& tap;
+    const bool compact;
     juce::ComboBox spanBox;
     juce::Label spanLabel;
     juce::ToggleButton normalizeButton { "Normalize" }, freezeButton { "Freeze" };
@@ -241,7 +253,7 @@ private:
         g.setColour (panel);
         g.fillRoundedRectangle (r, 6.0f);
         auto plot = r.reduced (12.0f, 22.0f);
-        plot.setTop (r.getY() + 26.0f);
+        plot.setTop (r.getY() + (compact ? 22.0f : 26.0f));
         plot.setBottom (r.getBottom() - 10.0f);
 
         float peak = 0.0f;
@@ -311,7 +323,8 @@ private:
     juce::Rectangle<float> specPlot() const
     {
         const auto r = specBounds.toFloat();
-        return { r.getX() + 44.0f, r.getY() + 26.0f, r.getWidth() - 56.0f, r.getHeight() - 26.0f - 22.0f };
+        const float top = compact ? 22.0f : 26.0f, bottom = compact ? 16.0f : 22.0f, left = compact ? 34.0f : 44.0f;
+        return { r.getX() + left, r.getY() + top, r.getWidth() - left - 12.0f, r.getHeight() - top - bottom };
     }
 
     float binToFreq (float bin) const { return bin * (float) sampleRate / (float) kFftSize; }
@@ -326,13 +339,13 @@ private:
 
         // 目盛り
         g.setFont (juce::FontOptions (10.0f));
-        for (float db = kDbTop; db >= kDbFloor; db -= 12.0f)
+        for (float db = kDbTop; db >= kDbFloor; db -= (compact ? 24.0f : 12.0f))
         {
             const float y = dbToY (db, plot);
             g.setColour (track.withAlpha (0.6f));
             g.drawHorizontalLine ((int) y, plot.getX(), plot.getRight());
             g.setColour (textDim);
-            g.drawText (juce::String ((int) db), juce::Rectangle<float> (r.getX(), y - 7.0f, 38.0f, 14.0f), juce::Justification::centredRight);
+            g.drawText (juce::String ((int) db), juce::Rectangle<float> (plot.getX() - 40.0f, y - 7.0f, 36.0f, 14.0f), juce::Justification::centredRight);
         }
         for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f, 20000.0f })
         {

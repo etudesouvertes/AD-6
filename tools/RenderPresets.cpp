@@ -693,6 +693,7 @@ int main (int argc, char** argv)
             proc->processBlock (buf, midi);
         }
         snapshot (*proc, outDir, tag, 3);
+        snapshot (*proc, outDir, tag + "_main", 0);  // 画面下のミニスコープ
         return 0;
     }
 

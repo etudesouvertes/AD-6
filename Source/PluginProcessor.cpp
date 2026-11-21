@@ -426,6 +426,7 @@ void AnalogFMProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto state = apvts.copyState();
     state.setProperty ("pcKeyOctave", pcKeyOctave.load(), nullptr);
     state.setProperty ("syxOscDigital", syxOscDigital, nullptr);
+    state.setProperty ("miniScope", miniScopeShown.load(), nullptr);
     if (! bankVoices.empty())
     {
         // 読み込んだバンクも保存（再読み込み時に音色一覧を復元するため）
@@ -445,6 +446,7 @@ void AnalogFMProcessor::setStateInformation (const void* data, int sizeInBytes)
             auto state = juce::ValueTree::fromXml (*xml);
             pcKeyOctave = juce::jlimit (0, 9, (int) state.getProperty ("pcKeyOctave", 5));
             syxOscDigital = (bool) state.getProperty ("syxOscDigital", false);
+            miniScopeShown = (bool) state.getProperty ("miniScope", true);
 
             if (state.hasProperty ("syxData"))
             {
@@ -454,7 +456,7 @@ void AnalogFMProcessor::setStateInformation (const void* data, int sizeInBytes)
                     && loadSyx (mb, state.getProperty ("syxName").toString(), msg))
                     bankVoiceIndex = state.getProperty ("syxVoice", -1);
             }
-            for (auto key : { "program", "pcKeyOctave", "syxOscDigital", "syxData", "syxName", "syxVoice" })
+            for (auto key : { "program", "pcKeyOctave", "syxOscDigital", "miniScope", "syxData", "syxName", "syxVoice" })
                 state.removeProperty (key, nullptr);
 
             apvts.replaceState (state);
