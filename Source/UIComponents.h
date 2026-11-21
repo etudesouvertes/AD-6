@@ -76,40 +76,108 @@ public:
 };
 
 //==============================================================================
-// 名前ラベル＋ノブ＋値表示
+// 2択のスライドスイッチ（左 = 1つ目の値、右 = 2つ目の値）。クリックで切り替え、下に今の値を表示する
+class SlideSwitch final : public juce::Button
+{
+public:
+    SlideSwitch (const juce::String& leftName, const juce::String& rightName)
+        : juce::Button (leftName + "/" + rightName), left (leftName), right (rightName)
+    {
+        setClickingTogglesState (true);
+        setWantsKeyboardFocus (false);  // PCキーボードでの演奏を妨げない
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    }
+
+    void setAccent (juce::Colour c) { accent = c; repaint(); }
+
+    void paintButton (juce::Graphics& g, bool highlighted, bool) override
+    {
+        // juce::Button にも text という名前があるので色は明示する
+        const auto text = UIColours::text, textDim = UIColours::textDim;
+        const bool on = getToggleState();
+        auto b = getLocalBounds().toFloat();
+
+        constexpr float w = 30.0f, h = 15.0f;
+        const auto track = juce::Rectangle<float> (w, h).withCentre ({ b.getCentreX(), b.getY() + 6.0f + h * 0.5f });
+        g.setColour (on ? accent.withAlpha (highlighted ? 0.8f : 0.65f) : UIColours::track.brighter (highlighted ? 0.2f : 0.0f));
+        g.fillRoundedRectangle (track, h * 0.5f);
+        const float d = h - 4.0f;
+        const auto thumb = juce::Rectangle<float> (d, d).withCentre ({ on ? track.getRight() - 2.0f - d * 0.5f : track.getX() + 2.0f + d * 0.5f,
+                                                                       track.getCentreY() });
+        g.setColour (on ? text : textDim.brighter (0.3f));
+        g.fillEllipse (thumb);
+
+        // 今の値（ノブの値表示と同じ位置）
+        g.setColour (text);
+        g.setFont (juce::FontOptions (12.0f));
+        g.drawText (on ? right : left, b.withTop (track.getBottom() + 4.0f).withHeight (16.0f), juce::Justification::centred);
+    }
+
+private:
+    juce::String left, right;
+    juce::Colour accent { UIColours::modulator };
+};
+
+//==============================================================================
+// 名前ラベル＋ノブ＋値表示。値が2つだけのパラメーターはスライドスイッチになる
 class Knob final : public juce::Component
 {
 public:
     Knob (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, const juce::String& title)
     {
-        slider.setSliderStyle (juce::Slider::RotaryVerticalDrag);
-        slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 60, 14);
-        slider.setPopupDisplayEnabled (false, false, nullptr);
-        attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, paramId, slider);
+        juce::StringArray names;
+        auto* param = state.getParameter (paramId);
+        if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (param); c != nullptr && c->choices.size() == 2)
+            names = c->choices;
+        else if (dynamic_cast<juce::AudioParameterBool*> (param) != nullptr)
+            names = { "Off", "On" };
+
+        if (names.size() == 2)
+        {
+            toggle = std::make_unique<SlideSwitch> (names[0], names[1]);
+            buttonAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, paramId, *toggle);
+            addAndMakeVisible (*toggle);
+        }
+        else
+        {
+            slider.setSliderStyle (juce::Slider::RotaryVerticalDrag);
+            slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 60, 14);
+            slider.setPopupDisplayEnabled (false, false, nullptr);
+            attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, paramId, slider);
+            addAndMakeVisible (slider);
+        }
 
         label.setText (title, juce::dontSendNotification);
         label.setJustificationType (juce::Justification::centred);
         label.setColour (juce::Label::textColourId, UIColours::textDim);
         label.setFont (juce::FontOptions (11.0f));
-
-        addAndMakeVisible (slider);
         addAndMakeVisible (label);
     }
 
-    void setAccent (juce::Colour c) { slider.setColour (juce::Slider::rotarySliderFillColourId, c); }
+    void setAccent (juce::Colour c)
+    {
+        slider.setColour (juce::Slider::rotarySliderFillColourId, c);
+        if (toggle != nullptr)
+            toggle->setAccent (c);
+    }
 
     void resized() override
     {
         auto r = getLocalBounds();
         label.setBounds (r.removeFromTop (14));
-        slider.setBounds (r);
+        if (toggle != nullptr)
+            toggle->setBounds (r);
+        else
+            slider.setBounds (r);
     }
 
     juce::Slider slider;
 
 private:
     juce::Label label;
+    std::unique_ptr<SlideSwitch> toggle;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> buttonAttachment;
 };
 
 //==============================================================================
