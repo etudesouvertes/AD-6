@@ -1102,6 +1102,104 @@ bool importTest (AnalogFMProcessor& fm, const juce::File& outDir)
     return ok;
 }
 
+// Library の Osc 列（A / D / H）の検査
+bool oscColumnTest (AnalogFMProcessor& fm, const juce::File& outDir)
+{
+    bool ok = true;
+    auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
+    auto report = [&] (const juce::String& name, bool pass, const juce::String& detail)
+    {
+        ok &= pass;
+        std::cout << (pass ? "OK  " : "NG  ") << name << ": " << detail << "\n";
+    };
+    const auto root = outDir.getChildFile ("osc");
+    root.deleteRecursively();
+    root.createDirectory();
+    VoiceFile::folderOverride() = root;
+
+    // 名前, 各オペレーターの Osc（a / d）, 各オペレーターの ON（1 / 0）, 期待する文字
+    struct V { const char* name; const char* osc; const char* on; const char* letter; };
+    const V voices[] = {
+        { "All Analog",  "aaaaaa", "111111", "A" },
+        { "All Digital", "dddddd", "111111", "D" },
+        { "Mixed",       "aadddd", "111111", "H" },
+        { "Off Analog",  "adaaaa", "101111", "A" },  // Digital のオペレーターは OFF
+        { "All Off",     "dddddd", "000000", "-" },
+    };
+    juce::String msg;
+    for (const auto& v : voices)
+    {
+        fm.initVoice();
+        for (int op = 0; op < 6; ++op)
+        {
+            setParamValue (fm, OpParam::id (op, OpParam::osc).toRawUTF8(), v.osc[op] == 'd' ? 1.0f : 0.0f);
+            setParamValue (fm, OpParam::id (op, OpParam::enabled).toRawUTF8(), v.on[op] == '1' ? 1.0f : 0.0f);
+        }
+        report (U ("今の音色の判定 ") + v.name, fm.getOscSummary().letter() == v.letter, fm.getOscSummary().describe());
+        VoiceFile::Info info;
+        info.name = v.name;
+        fm.saveVoice (root.getChildFile (VoiceFile::fileNameFor (v.name)), info, msg);
+    }
+    // 古いファイル: on / osc の値がない → ON・Analog
+    {
+        const auto src = root.getChildFile ("Mixed.afm");
+        juce::var json;
+        juce::JSON::parse (src.loadFileAsString(), json);
+        auto* params = json.getProperty ("params", {}).getDynamicObject();
+        for (int op = 0; op < 6; ++op)
+        {
+            params->removeProperty (juce::Identifier (OpParam::id (op, OpParam::osc)));
+            params->removeProperty (juce::Identifier (OpParam::id (op, OpParam::enabled)));
+        }
+        json.getDynamicObject()->setProperty ("name", "Old File");
+        root.getChildFile ("Old File.afm").replaceWithText (juce::JSON::toString (json));
+    }
+
+    const auto contents = VoiceLibrary::scan (root);
+    auto letterOf = [&] (const juce::String& name)
+    {
+        for (const auto& e : contents.entries)
+            if (e.info.name == name)
+                return e.osc.letter();
+        return juce::String ("?");
+    };
+    for (const auto& v : voices)
+        report (U ("ファイルの判定 ") + v.name, letterOf (v.name) == v.letter, letterOf (v.name));
+    report (U ("値のない古いファイルは Analog"), letterOf ("Old File") == "A", letterOf ("Old File"));
+    for (const auto& e : contents.entries)
+        if (e.info.name == "Off Analog")
+            report (U ("内訳の表示"), e.osc.describe() == U ("Osc: Analog 5（OFF 1）"), e.osc.describe());
+
+    fm.initVoice();
+    std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
+    auto& ed = dynamic_cast<AnalogFMEditor&> (*editor);
+    ed.setPage (4);
+    auto& lib = ed.getLibrary();
+    lib.rescan();
+    lib.sortBy (VoiceLibrary::SortColumn::osc, true);
+    juce::StringArray order;
+    for (int i = 0; i < lib.getNumShown(); ++i)
+        order.add (lib.getShownName (i));
+    report (U ("Osc で並べ替え（A → D → H → 全部 OFF、同じなら名前順）"),
+            order.joinIntoString (",") == "All Analog,Off Analog,Old File,All Digital,Mixed,All Off", order.joinIntoString (","));
+    lib.setOscFilter ({ "H" });
+    report (U ("絞り込み Hybrid"), lib.getNumShown() == 1 && lib.getShownName (0) == "Mixed", juce::String (lib.getNumShown()));
+    lib.setOscFilter ({ "A", "D" });
+    report (U ("絞り込み Analog + Digital"), lib.getNumShown() == 4, juce::String (lib.getNumShown()));
+    auto png = outDir.getChildFile ("editor_library_osc.png");
+    png.deleteFile();
+    if (auto os = png.createOutputStream())
+        juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()), *os);
+    std::cout << "PNG: " << png.getFullPathName() << "\n";
+    lib.setOscFilter ({});
+    report (U ("絞り込みなし"), lib.getNumShown() == 6, juce::String (lib.getNumShown()));
+
+    fm.editorBeingDeleted (editor.get());
+    editor.reset();
+    VoiceFile::folderOverride() = juce::File();
+    return ok;
+}
+
 bool reviewTest (AnalogFMProcessor& fm)
 {
     bool ok = true;
@@ -1385,7 +1483,7 @@ int main (int argc, char** argv)
     {
         const juce::File outDir { juce::String (argv[2]) };
         outDir.createDirectory();
-        const bool ok = libraryTest (fm, outDir) & organizerTest (fm, outDir) & importTest (fm, outDir);
+        const bool ok = libraryTest (fm, outDir) & organizerTest (fm, outDir) & importTest (fm, outDir) & oscColumnTest (fm, outDir);
         std::cout << (ok ? "OK" : "NG") << "\n";
         return ok ? 0 : 1;
     }

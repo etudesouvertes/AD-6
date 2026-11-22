@@ -66,6 +66,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> fmModeAttachment, fbModeAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keySyncAttachment;
     std::unique_ptr<juce::FileChooser> fileChooser;
+    VoiceFile::OscSummary shownOsc;
     AlgorithmView algorithmView;
 
     juce::TextButton mainPageButton { "Main" }, scalingPageButton { "Keyboard / Osc" }, modPageButton { "LFO / Pitch EG" }, scopePageButton { "Scope" },

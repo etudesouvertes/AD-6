@@ -102,6 +102,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     library.getCurrentFile = [this] { return processor.getVoiceFile(); };
     library.getCurrentInfo = [this] { return processor.getVoiceInfo(); };
     library.isCurrentModified = [this] { return processor.isVoiceModified(); };
+    library.getCurrentOsc = [this] { return processor.getOscSummary(); };
     library.onChoose = [this] (const juce::File& f) { chooseLibraryVoice (f); };
     library.onConfirmDiscard = [this] { loadLibraryVoice (pendingLoad); };
     library.onConfirmCancel = [this]
@@ -589,6 +590,12 @@ void AnalogFMEditor::timerCallback()
 
     if (processor.getVoiceVersion() != shownVoiceVersion || processor.isVoiceModified() != shownVoiceModified)
         updateVoiceLabel();
+    if (const auto osc = processor.getOscSummary(); osc != shownOsc)
+    {
+        shownOsc = osc;
+        if (library.isVisible())
+            library.repaint();  // 下の情報欄の Osc の内訳
+    }
 
     // 状態の読み込み（ホストのプリセットなど）で変わった設定を画面に合わせる
     syxOscBox.setSelectedId (processor.getSyxOscDigital() ? 2 : 1, juce::dontSendNotification);

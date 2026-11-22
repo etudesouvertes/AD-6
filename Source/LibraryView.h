@@ -16,6 +16,7 @@ public:
     std::function<juce::File()> getCurrentFile;        // 今鳴っている音色のファイル
     std::function<VoiceFile::Info()> getCurrentInfo;   // 今鳴っている音色の情報（一覧で何も選んでいないときに出す）
     std::function<bool()> isCurrentModified;
+    std::function<VoiceFile::OscSummary()> getCurrentOsc;
     std::function<void()> onConfirmSave, onConfirmDiscard, onConfirmCancel;
     std::function<bool()> getSyxDigital;                 // 取り込みのオシレーターの初期値
     std::function<void (const juce::String&)> onStatus;  // 取り込みの結果など
@@ -32,6 +33,7 @@ public:
 
         auto& header = table.getHeader();
         header.addColumn (U ("名前"), (int) VoiceLibrary::SortColumn::name, 200, 80, -1, juce::TableHeaderComponent::defaultFlags);
+        header.addColumn ("Osc", (int) VoiceLibrary::SortColumn::osc, 48, 44, 52, juce::TableHeaderComponent::defaultFlags);
         header.addColumn (U ("カテゴリー"), (int) VoiceLibrary::SortColumn::category, 90, 60, -1, juce::TableHeaderComponent::defaultFlags);
         header.addColumn (U ("タグ"), (int) VoiceLibrary::SortColumn::tags, 200, 60, -1, juce::TableHeaderComponent::defaultFlags);
         header.addColumn (U ("バンク"), (int) VoiceLibrary::SortColumn::bank, 100, 60, -1, juce::TableHeaderComponent::defaultFlags);
@@ -61,6 +63,13 @@ public:
 
         for (const auto& c : VoiceFile::categories())
             categoryButtons.push_back (makeToggle (c, [this] { updateFilterFromButtons(); }));
+        for (const char* t : { "Analog", "Digital", "Hybrid" })  // 頭文字が Osc 列の文字
+        {
+            oscButtons.push_back (makeToggle (t, [this] { updateFilterFromButtons(); }));
+            const juce::String name (t);
+            oscButtons.back()->setTooltip (U (name == "Hybrid" ? "Analog と Digital が混在（OFF のオペレーターは数えない）"
+                                                               : (name == "Analog" ? "ON のオペレーターが全部 Analog" : "ON のオペレーターが全部 Digital")));
+        }
         tagViewport.setViewedComponent (&tagHolder, false);
         tagViewport.setScrollBarsShown (true, false);
         tagViewport.setScrollBarThickness (8);
@@ -233,6 +242,20 @@ public:
     // 確認用ツール向け
     const VoiceLibrary::Contents& getContents() const { return contents; }
     int getNumShown() const { return (int) shown.size(); }
+    juce::String getShownName (int row) const { return juce::isPositiveAndBelow (row, (int) shown.size()) ? shown[(size_t) row]->info.name : juce::String(); }
+    void setOscFilter (const juce::StringArray& letters)
+    {
+        for (auto& b : oscButtons)
+            b->setToggleState (letters.contains (b->getButtonText().substring (0, 1)), juce::dontSendNotification);
+        updateFilterFromButtons();
+    }
+    void sortBy (VoiceLibrary::SortColumn column, bool forwards)
+    {
+        table.getHeader().setSortColumnId ((int) column, forwards);  // 見出しの印（並べ替えの通知は後から来る）
+        sortColumn = column;
+        sortForwards = forwards;
+        applyFilter();
+    }
 
     void visibilityChanged() override
     {
@@ -286,6 +309,8 @@ public:
             if (info.comment.isNotEmpty())
                 g.drawFittedText (info.comment, r.removeFromTop (30), juce::Justification::topLeft, 2, 1.0f);
             juce::StringArray line;
+            if (e != nullptr || getCurrentOsc)
+                line.add ((e != nullptr ? e->osc : getCurrentOsc()).describe());
             if (info.sourceBank.isNotEmpty())
                 line.add (juce::String::fromUTF8 ("元: ") + info.sourceBank + " #" + juce::String (info.sourceVoice));
             if (! info.tags.isEmpty())
@@ -348,6 +373,9 @@ public:
         auto label = [&] (const char* s) { sectionLabels.push_back ({ f.removeFromTop (18), juce::String::fromUTF8 (s) }); };
         label ("カテゴリー（どれか）");
         layoutGrid (categoryButtons, f.removeFromTop (gridHeight (categoryButtons.size())), f.getWidth());
+        f.removeFromTop (6);
+        label ("Osc（どれか）");
+        layoutGrid (oscButtons, f.removeFromTop (gridHeight (oscButtons.size())), f.getWidth());
         f.removeFromTop (6);
         clearButton.setBounds (f.removeFromBottom (24).removeFromRight (120));
         f.removeFromBottom (6);
@@ -417,8 +445,12 @@ private:
                 case VoiceLibrary::SortColumn::tags:     s = e.info.tags.joinIntoString (", "); break;
                 case VoiceLibrary::SortColumn::bank:     s = e.bank.isEmpty() ? juce::String::fromUTF8 ("未分類") : e.bank; break;
                 case VoiceLibrary::SortColumn::modified: s = e.modified.formatted ("%Y-%m-%d"); break;
+                case VoiceLibrary::SortColumn::osc:      s = e.osc.letter(); break;
             }
-            g.drawText (s, 6, 0, w - 8, h, juce::Justification::centredLeft, true);
+            if ((VoiceLibrary::SortColumn) column == VoiceLibrary::SortColumn::osc)
+                g.drawText (s, 0, 0, w, h, juce::Justification::centred, true);
+            else
+                g.drawText (s, 6, 0, w - 8, h, juce::Justification::centredLeft, true);
         }
         void sortOrderChanged (int column, bool forwards) override
         {
@@ -442,7 +474,7 @@ private:
     juce::ListBox bankList;
     juce::TableListBox table;
     juce::TextEditor searchBox;
-    std::vector<std::unique_ptr<juce::TextButton>> categoryButtons, tagButtons;
+    std::vector<std::unique_ptr<juce::TextButton>> categoryButtons, oscButtons, tagButtons;
     juce::Component tagHolder;
     juce::Viewport tagViewport;
     juce::TextButton clearButton { juce::String::fromUTF8 ("条件をクリア") },
@@ -551,6 +583,10 @@ private:
         for (const auto& b : categoryButtons)
             if (b->getToggleState())
                 filter.categories.add (b->getButtonText());
+        filter.oscTypes.clear();
+        for (const auto& b : oscButtons)
+            if (b->getToggleState())
+                filter.oscTypes.add (b->getButtonText().substring (0, 1));
         filter.tags.clear();
         for (const auto& b : tagButtons)
             if (b->getToggleState())
@@ -560,7 +596,7 @@ private:
 
     void clearFilter()
     {
-        for (auto* list : { &categoryButtons, &tagButtons })
+        for (auto* list : { &categoryButtons, &oscButtons, &tagButtons })
             for (auto& b : *list)
                 b->setToggleState (false, juce::dontSendNotification);
         searchBox.setText ({}, juce::dontSendNotification);

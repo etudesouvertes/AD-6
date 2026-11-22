@@ -285,6 +285,15 @@ VoiceFile::Info AnalogFMProcessor::getVoiceInfo() const
     return voiceInfo;
 }
 
+VoiceFile::OscSummary AnalogFMProcessor::getOscSummary() const
+{
+    return VoiceFile::summariseOsc ([this] (int op) -> std::pair<bool, bool>
+    {
+        return { apvts.getRawParameterValue (OpParam::id (op, OpParam::enabled))->load() > 0.5f,
+                 apvts.getRawParameterValue (OpParam::id (op, OpParam::osc))->load() > 0.5f };
+    });
+}
+
 juce::File AnalogFMProcessor::getVoiceFile() const
 {
     const juce::ScopedLock sl (voiceLock);

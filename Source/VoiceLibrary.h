@@ -13,6 +13,7 @@ struct Entry
     juce::String bank;  // 空文字 = 未分類
     VoiceFile::Info info;
     juce::Time modified;
+    VoiceFile::OscSummary osc;
 };
 
 struct Contents
@@ -44,7 +45,7 @@ inline Contents scan (const juce::File& root)
     for (const auto& f : root.findChildFiles (juce::File::findFiles, true, juce::String ("*") + VoiceFile::kExtension))
     {
         Entry e;
-        if (! VoiceFile::readInfo (f, e.info))
+        if (! VoiceFile::readInfo (f, e.info, &e.osc))
         {
             ++c.unreadable;
             continue;
@@ -65,6 +66,7 @@ struct Filter
     juce::String text;            // 名前・メモに含む文字（大文字小文字を区別しない）
     juce::StringArray categories; // どれかに当てはまる
     juce::StringArray tags;       // 全部を含む
+    juce::StringArray oscTypes;   // Osc 列の文字（A / D / H）のどれかに当てはまる
 
     bool matches (const Entry& e) const
     {
@@ -75,6 +77,8 @@ struct Filter
             return false;
         if (! categories.isEmpty() && ! categories.contains (e.info.category))
             return false;
+        if (! oscTypes.isEmpty() && ! oscTypes.contains (e.osc.letter()))
+            return false;
         for (const auto& t : tags)
             if (! e.info.tags.contains (t))
                 return false;
@@ -82,7 +86,7 @@ struct Filter
     }
 };
 
-enum class SortColumn { name = 1, category, tags, bank, modified };
+enum class SortColumn { name = 1, category, tags, bank, modified, osc };
 
 inline void sort (std::vector<const Entry*>& list, SortColumn column, bool forwards)
 {
@@ -93,6 +97,7 @@ inline void sort (std::vector<const Entry*>& list, SortColumn column, bool forwa
             case SortColumn::category: return e.info.category;
             case SortColumn::tags:     return e.info.tags.joinIntoString (",");
             case SortColumn::bank:     return e.bank;
+            case SortColumn::osc:      return e.osc.letter() == "-" ? juce::String ("Z") : e.osc.letter();  // A → D → H → 全部 OFF
             default:                   return e.info.name;
         }
     };

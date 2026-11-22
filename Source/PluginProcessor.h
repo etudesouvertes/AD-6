@@ -73,7 +73,8 @@ public:
     VoiceFile::Info getVoiceInfo() const;
     juce::File getVoiceFile() const;
     int getVoiceVersion() const { return voiceVersion.load(); }  // 音色の情報が変わるたびに増える
-    bool isVoiceModified() const;  // 読み込み・保存のあとに編集したか
+    bool isVoiceModified() const;
+    VoiceFile::OscSummary getOscSummary() const;  // 今の音色のオシレーターの内訳  // 読み込み・保存のあとに編集したか
     bool saveVoice (const juce::File& file, const VoiceFile::Info& info, juce::String& message);
     bool loadVoice (const juce::File& file, juce::String& message);
     // 整理画面でファイルが動いた・消えた（file が空）・情報欄が書き換わった。編集中かどうかはそのまま

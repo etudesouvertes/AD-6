@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "ParamDefs.h"
 
 // AnalogFM の音色ファイル（.afm）。中身は UTF-8 の JSON。
 // パラメーターは ID 名と値（つまみに出る単位）の組で書くので、パラメーターが増えても古いファイルを読める。
@@ -147,8 +148,69 @@ inline Info infoFromVar (const juce::var& v)
     return info;
 }
 
-// ファイルの情報欄だけを読む（ライブラリーの一覧用）
-inline bool readInfo (const juce::File& file, Info& info)
+// オシレーターの内訳（ライブラリーの Osc 列）。OFF のオペレーターは A / D の判定に含めない
+struct OscSummary
+{
+    int analog = 0, digital = 0, off = 0;
+
+    // A = 全部 Analog、D = 全部 Digital、H = 混在、- = 全部 OFF
+    juce::String letter() const
+    {
+        if (analog + digital == 0)
+            return "-";
+        return digital == 0 ? "A" : (analog == 0 ? "D" : "H");
+    }
+
+    juce::String describe() const
+    {
+        juce::StringArray parts;
+        if (analog > 0)
+            parts.add ("Analog " + juce::String (analog));
+        if (digital > 0)
+            parts.add ("Digital " + juce::String (digital));
+        auto s = "Osc: " + (parts.isEmpty() ? juce::String::fromUTF8 ("全部 OFF") : parts.joinIntoString (" / "));
+        if (off > 0 && ! parts.isEmpty())
+            s << juce::String::fromUTF8 ("（OFF ") << off << juce::String::fromUTF8 ("）");
+        return s;
+    }
+
+    bool operator== (const OscSummary& o) const { return analog == o.analog && digital == o.digital && off == o.off; }
+    bool operator!= (const OscSummary& o) const { return ! operator== (o); }
+};
+
+// opState (op) → { ON か, Digital か }
+template <typename Fn>
+OscSummary summariseOsc (Fn&& opState)
+{
+    OscSummary s;
+    for (int op = 0; op < 6; ++op)
+    {
+        const auto [on, digital] = opState (op);
+        if (! on)
+            ++s.off;
+        else if (digital)
+            ++s.digital;
+        else
+            ++s.analog;
+    }
+    return s;
+}
+
+// .afm の params から。値がなければ初期値（ON・Analog）
+inline OscSummary oscSummaryFromParams (const juce::var& params)
+{
+    return summariseOsc ([&params] (int op) -> std::pair<bool, bool>
+    {
+        const auto on = params.getProperty (juce::Identifier (OpParam::id (op, OpParam::enabled)), {});
+        const auto osc = params.getProperty (juce::Identifier (OpParam::id (op, OpParam::osc)), {});
+        const bool isOn = on.isVoid() || (bool) on;
+        const bool isDigital = osc.isString() ? osc.toString() == "Digital" : (! osc.isVoid() && (int) osc == 1);
+        return { isOn, isDigital };
+    });
+}
+
+// ファイルの情報欄だけを読む（ライブラリーの一覧用）。osc を渡せばオシレーターの内訳も
+inline bool readInfo (const juce::File& file, Info& info, OscSummary* osc = nullptr)
 {
     juce::var root;
     if (juce::JSON::parse (file.loadFileAsString(), root).failed() || root.getProperty ("format", "").toString() != kFormat)
@@ -156,6 +218,8 @@ inline bool readInfo (const juce::File& file, Info& info)
     info = infoFromVar (root);
     if (info.name.isEmpty())
         info.name = file.getFileNameWithoutExtension();
+    if (osc != nullptr)
+        *osc = oscSummaryFromParams (root.getProperty ("params", {}));
     return true;
 }
 
