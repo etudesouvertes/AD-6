@@ -221,7 +221,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     {
         b->setClickingTogglesState (false);
         b->setColour (juce::TextButton::buttonColourId, UIColours::panel);
-        b->setColour (juce::TextButton::buttonOnColourId, UIColours::panelEdge);
+        b->setColour (juce::TextButton::buttonOnColourId, UIColours::widgetOn);
         b->setColour (juce::TextButton::textColourOffId, UIColours::textDim);
         b->setColour (juce::TextButton::textColourOnId, UIColours::text);
         addAndMakeVisible (*b);
@@ -234,6 +234,8 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     addChildComponent (scopeView);
 
     keyboard.setLowestVisibleKey (36);
+    keyboard.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, UIColours::carrier);           // 押している鍵盤
+    keyboard.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, UIColours::carrier.withAlpha (0.3f));
     addAndMakeVisible (keyboard);
 
     // PCキーボード: 下段 Z S X D C V G B H N J M , L . ; /  上段 Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P（1オクターブ上）
@@ -261,7 +263,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     miniScopeButton.setClickingTogglesState (false);
     miniScopeButton.setWantsKeyboardFocus (false);
     miniScopeButton.setColour (juce::TextButton::buttonColourId, UIColours::panel);
-    miniScopeButton.setColour (juce::TextButton::buttonOnColourId, UIColours::panelEdge);
+    miniScopeButton.setColour (juce::TextButton::buttonOnColourId, UIColours::widgetOn);
     miniScopeButton.setColour (juce::TextButton::textColourOffId, UIColours::textDim);
     miniScopeButton.setColour (juce::TextButton::textColourOnId, UIColours::text);
     miniScopeButton.setTooltip (juce::String::fromUTF8 ("画面下に波形とスペクトルを常に表示"));
@@ -272,7 +274,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     miniKeyboardButton.setClickingTogglesState (false);
     miniKeyboardButton.setWantsKeyboardFocus (false);
     miniKeyboardButton.setColour (juce::TextButton::buttonColourId, UIColours::panel);
-    miniKeyboardButton.setColour (juce::TextButton::buttonOnColourId, UIColours::panelEdge);
+    miniKeyboardButton.setColour (juce::TextButton::buttonOnColourId, UIColours::widgetOn);
     miniKeyboardButton.setColour (juce::TextButton::textColourOffId, UIColours::textDim);
     miniKeyboardButton.setColour (juce::TextButton::textColourOnId, UIColours::text);
     miniKeyboardButton.setTooltip (juce::String::fromUTF8 ("画面下の鍵盤を表示（隠しても PC キーボードで弾けます）"));
@@ -694,8 +696,8 @@ void AnalogFMEditor::paint (juce::Graphics& g)
     g.fillRoundedRectangle (globalPanel.toFloat(), 6.0f);
     g.fillRoundedRectangle (algPanel.toFloat(), 6.0f);
 
-    // タイトル
-    g.setColour (text);
+    // タイトル（Radio Gaya と同じく、色付き）
+    g.setColour (carrier);
     g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
     g.drawText ("AnalogFM", globalPanel.withTrimmedLeft (14).removeFromTop (44), juce::Justification::centredLeft);
 

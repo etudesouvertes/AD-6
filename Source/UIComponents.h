@@ -7,15 +7,19 @@
 
 namespace UIColours
 {
-inline const juce::Colour background { 0xff1b1d22 };
+inline const juce::Colour background { 0xff1b1d23 };
 inline const juce::Colour panel      { 0xff24272e };
 inline const juce::Colour panelEdge  { 0xff33373f };
 inline const juce::Colour text       { 0xffd8dade };
 inline const juce::Colour textDim    { 0xff8a8f99 };
-inline const juce::Colour carrier    { 0xffe8a33c }; // キャリア（音が出るオペレーター）
-inline const juce::Colour modulator  { 0xff4fb3bf }; // モジュレーター
+inline const juce::Colour carrier    { 0xffff7a59 }; // キャリア（音が出るオペレーター）。Radio Gaya の色
+inline const juce::Colour modulator  { 0xff7ec8e3 }; // モジュレーター。Radio Gaya の話し声の色
 inline const juce::Colour track      { 0xff3a3e47 };
 inline const juce::Colour pitchEg    { 0xffb48ead }; // ピッチエンベロープ
+// ボタンとドロップダウンリスト（Radio Gaya と同じ、JUCE の暗い配色の部品の色）
+inline const juce::Colour widget     { 0xff263238 };
+inline const juce::Colour widgetEdge { 0xff8e989b };
+inline const juce::Colour widgetOn   { 0xff3e525c }; // 今のページ、オンの切り替えボタン
 } // namespace UIColours
 
 //==============================================================================
@@ -30,10 +34,10 @@ public:
         setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
         setColour (juce::Slider::rotarySliderFillColourId, modulator);
         setColour (juce::Label::textColourId, text);
-        setColour (juce::ComboBox::backgroundColourId, panelEdge);
-        setColour (juce::ComboBox::outlineColourId, panelEdge);
+        setColour (juce::ComboBox::backgroundColourId, widget);
+        setColour (juce::ComboBox::outlineColourId, widgetEdge);
         setColour (juce::ComboBox::textColourId, text);
-        setColour (juce::ComboBox::arrowColourId, textDim);
+        setColour (juce::ComboBox::arrowColourId, text);
         setColour (juce::PopupMenu::backgroundColourId, panel);
         setColour (juce::PopupMenu::textColourId, text);
         setColour (juce::PopupMenu::highlightedBackgroundColourId, panelEdge);
@@ -70,6 +74,80 @@ public:
         const auto tip = centre.getPointOnCircumference (arcR - lineW * 1.2f, angle);
         g.setColour (UIColours::text);
         g.drawLine ({ centre.getPointOnCircumference (arcR * 0.25f, angle), tip }, 2.0f);
+    }
+
+    // ボタン: 暗い地に明るい枠（Radio Gaya と同じ形）。オンのときは各ボタンの「オン」の色で塗る
+    // パラメーターのスイッチ（SlideSwitch）は自分で描くので、ここは通らない
+    void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour& backgroundColour,
+                               bool highlighted, bool down) override
+    {
+        const auto r = b.getLocalBounds().toFloat().reduced (0.5f);
+        const float corner = juce::jmin (6.0f, r.getHeight() * 0.3f);
+        auto fill = b.getToggleState() ? backgroundColour : UIColours::widget;
+        if (down)
+            fill = fill.brighter (0.15f);
+        else if (highlighted)
+            fill = fill.brighter (0.08f);
+        const float alpha = b.isEnabled() ? 1.0f : 0.5f;
+        g.setColour (fill.withMultipliedAlpha (alpha));
+        g.fillRoundedRectangle (r, corner);
+        // オンのときは枠も明るく（今いるページが分かるように）
+        g.setColour ((b.getToggleState() ? UIColours::text : UIColours::widgetEdge.withAlpha (0.7f)).withMultipliedAlpha (alpha));
+        g.drawRoundedRectangle (r, corner, 1.0f);
+    }
+
+    // ノブの数値の欄: 角をほんの少し丸める（ほかのラベルは今まで通り）
+    static constexpr float kValueBoxCorner = 3.0f;
+    static bool isSliderValueBox (const juce::Component& c) { return dynamic_cast<juce::Slider*> (c.getParentComponent()) != nullptr; }
+
+    void drawLabel (juce::Graphics& g, juce::Label& label) override
+    {
+        if (! isSliderValueBox (label))
+        {
+            LookAndFeel_V4::drawLabel (g, label);
+            return;
+        }
+        const auto r = label.getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (label.findColour (juce::Label::backgroundColourId));
+        g.fillRoundedRectangle (r, kValueBoxCorner);
+        const float alpha = label.isEnabled() ? 1.0f : 0.5f;
+        if (! label.isBeingEdited())
+        {
+            const juce::Font font (getLabelFont (label));
+            g.setColour (label.findColour (juce::Label::textColourId).withMultipliedAlpha (alpha));
+            g.setFont (font);
+            const auto textArea = getLabelBorderSize (label).subtractedFrom (label.getLocalBounds());
+            g.drawFittedText (label.getText(), textArea, label.getJustificationType(),
+                              juce::jmax (1, (int) ((float) textArea.getHeight() / font.getHeight())), label.getMinimumHorizontalScale());
+        }
+        g.setColour (label.findColour (juce::Label::outlineColourId).withMultipliedAlpha (alpha));
+        g.drawRoundedRectangle (r, kValueBoxCorner, 1.0f);
+    }
+
+    // 数値の入力中の欄も同じ角に
+    void fillTextEditorBackground (juce::Graphics& g, int w, int h, juce::TextEditor& e) override
+    {
+        if (e.getParentComponent() == nullptr || ! isSliderValueBox (*e.getParentComponent()))
+        {
+            LookAndFeel_V4::fillTextEditorBackground (g, w, h, e);
+            return;
+        }
+        g.setColour (e.findColour (juce::TextEditor::backgroundColourId));
+        g.fillRoundedRectangle (juce::Rectangle<int> (w, h).toFloat().reduced (0.5f), kValueBoxCorner);
+    }
+
+    void drawTextEditorOutline (juce::Graphics& g, int w, int h, juce::TextEditor& e) override
+    {
+        if (e.getParentComponent() == nullptr || ! isSliderValueBox (*e.getParentComponent()))
+        {
+            LookAndFeel_V4::drawTextEditorOutline (g, w, h, e);
+            return;
+        }
+        if (! e.isEnabled())
+            return;
+        const bool focused = e.hasKeyboardFocus (true) && ! e.isReadOnly();
+        g.setColour (e.findColour (focused ? juce::TextEditor::focusedOutlineColourId : juce::TextEditor::outlineColourId));
+        g.drawRoundedRectangle (juce::Rectangle<int> (w, h).toFloat().reduced (0.5f), kValueBoxCorner, focused ? 1.5f : 1.0f);
     }
 
     // 既定は 12px。プロパティ "ownFont" を付けたラベルは setFont の大きさを使う

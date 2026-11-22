@@ -265,7 +265,7 @@ private:
     {
         b.setClickingTogglesState (false);
         b.setColour (juce::TextButton::buttonColourId, UIColours::background);
-        b.setColour (juce::TextButton::buttonOnColourId, UIColours::panelEdge);
+        b.setColour (juce::TextButton::buttonOnColourId, UIColours::widgetOn);
         b.setColour (juce::TextButton::textColourOffId, UIColours::textDim);
         b.setColour (juce::TextButton::textColourOnId, UIColours::text);
     }
