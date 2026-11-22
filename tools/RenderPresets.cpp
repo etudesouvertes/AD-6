@@ -20,6 +20,7 @@
 #include <iostream>
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
+#include "../Source/FactoryVoices.h"
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 
@@ -1102,6 +1103,73 @@ bool importTest (DiapasonProcessor& fm, const juce::File& outDir)
     return ok;
 }
 
+// 同梱の音色の書き出し（初回だけ・消した音色は戻さない・手を加えた音色は上書きしない・追加分だけ足す）
+bool factoryVoicesTest (const juce::File& outDir)
+{
+    bool ok = true;
+    auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
+    auto report = [&] (const juce::String& name, bool pass, const juce::String& detail)
+    {
+        ok &= pass;
+        std::cout << (pass ? "OK  " : "NG  ") << name << ": " << detail << "\n";
+    };
+    const auto root = outDir.getChildFile ("factory");
+    root.deleteRecursively();
+    root.createDirectory();
+    VoiceFile::folderOverride() = root.getChildFile ("Voices");
+    AppSettings::fileOverride() = root.getChildFile ("settings.json");
+    const auto dir = VoiceFile::defaultFolder().getChildFile (FactoryVoices::kBank);
+
+    const char* a = "{\"name\": \"A\"}";
+    const char* b = "{\"name\": \"B\"}";
+    const char* c = "{\"name\": \"C\"}";
+    const char* d = "{\"name\": \"D\"}";
+    using Item = FactoryVoices::Item;
+    std::vector<Item> items { { "A.hfm", a, (int) strlen (a) }, { "B.hfm", b, (int) strlen (b) } };
+
+    int n = FactoryVoices::install (items);
+    report (U ("初回は全部書き出す"), n == 2 && dir.getChildFile ("A.hfm").loadFileAsString() == a && dir.getChildFile ("B.hfm").existsAsFile(),
+            juce::String (n));
+    report (U ("書き出した名前を設定に覚える"), AppSettings::getStringArray (FactoryVoices::kSettingsKey).joinIntoString (",") == "A.hfm,B.hfm",
+            AppSettings::getStringArray (FactoryVoices::kSettingsKey).joinIntoString (","));
+    n = FactoryVoices::install (items);
+    report (U ("2 回目は何もしない"), n == 0, juce::String (n));
+
+    dir.getChildFile ("A.hfm").deleteFile();
+    dir.getChildFile ("B.hfm").replaceWithText ("edited");
+    n = FactoryVoices::install (items);
+    report (U ("消した音色は戻さず、手を加えた音色は上書きしない"),
+            n == 0 && ! dir.getChildFile ("A.hfm").exists() && dir.getChildFile ("B.hfm").loadFileAsString() == "edited", juce::String (n));
+
+    dir.getChildFile ("D.hfm").replaceWithText ("mine");
+    items.push_back ({ "C.hfm", c, (int) strlen (c) });
+    items.push_back ({ "D.hfm", d, (int) strlen (d) });
+    n = FactoryVoices::install (items);
+    report (U ("追加分だけ足す（同じ名前の自分のファイルは残す）"),
+            n == 1 && dir.getChildFile ("C.hfm").loadFileAsString() == c && dir.getChildFile ("D.hfm").loadFileAsString() == "mine"
+                && ! dir.getChildFile ("A.hfm").exists(),
+            juce::String (n) + " / " + AppSettings::getStringArray (FactoryVoices::kSettingsKey).joinIntoString (","));
+
+    // 埋め込んだ音色がリポジトリの Voices/Factory と一致し、どれも読める
+    const auto repo = juce::File::getCurrentWorkingDirectory().getChildFile ("Voices").getChildFile (FactoryVoices::kBank);
+    const auto files = repo.findChildFiles (juce::File::findFiles, false, juce::String ("*") + VoiceFile::kExtension);
+    const auto embedded = FactoryVoices::embedded();
+    int readable = 0;
+    for (const auto& item : embedded)
+    {
+        juce::var v;
+        if (juce::JSON::parse (juce::String::fromUTF8 (item.data, item.size), v).wasOk()
+            && v.getProperty ("format", {}).toString() == VoiceFile::kFormat && repo.getChildFile (item.fileName).existsAsFile())
+            ++readable;
+    }
+    report (U ("埋め込んだ音色"), (int) embedded.size() == files.size() && readable == (int) embedded.size(),
+            juce::String ((int) embedded.size()) + " / " + juce::String (files.size()));
+
+    VoiceFile::folderOverride() = juce::File();
+    AppSettings::fileOverride() = juce::File();
+    return ok;
+}
+
 // Library の Osc 列（A / D / H）の検査
 bool oscColumnTest (DiapasonProcessor& fm, const juce::File& outDir)
 {
@@ -1483,6 +1551,7 @@ bool unisonTest (DiapasonProcessor& fm, const juce::File& outDir, const juce::Fi
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
+    FactoryVoices::autoInstallEnabled() = false;  // 画面を作っても本物の Voices に書き出さない
 
     std::unique_ptr<juce::AudioProcessor> proc (createPluginFilter());
     proc->setPlayConfigDetails (0, 2, kSr, kBlock);
@@ -1542,7 +1611,7 @@ int main (int argc, char** argv)
     {
         const juce::File outDir { juce::String (argv[2]) };
         outDir.createDirectory();
-        const bool ok = libraryTest (fm, outDir) & organizerTest (fm, outDir) & importTest (fm, outDir) & oscColumnTest (fm, outDir) & miniKeyboardTest (fm, outDir);
+        const bool ok = libraryTest (fm, outDir) & organizerTest (fm, outDir) & importTest (fm, outDir) & oscColumnTest (fm, outDir) & miniKeyboardTest (fm, outDir) & factoryVoicesTest (outDir);
         std::cout << (ok ? "OK" : "NG") << "\n";
         return ok ? 0 : 1;
     }

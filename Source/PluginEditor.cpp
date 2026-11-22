@@ -1,4 +1,5 @@
 #include "AppSettings.h"
+#include "FactoryVoices.h"
 #include "PluginEditor.h"
 
 namespace
@@ -38,6 +39,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
 {
     setLookAndFeel (&lnf);
     auto& state = p.apvts;
+    FactoryVoices::install();  // 同梱の音色を Voices\Factory へ（初回と、追加リリースで増えた分だけ）
 
     // 初期化
     initButton.onClick = [this] { initVoiceWithConfirm(); };

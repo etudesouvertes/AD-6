@@ -39,6 +39,17 @@ if(MSVC)
     target_compile_options(Diapason PRIVATE /utf-8)
 endif()
 
+# 同梱の音色（Voices/Factory/*.hfm）をプラグインに埋め込む。起動時に Documents の Voices\Factory へ書き出す
+file(GLOB DIAPASON_FACTORY_VOICES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Voices/Factory/*.hfm")
+if(DIAPASON_FACTORY_VOICES)
+    juce_add_binary_data(DiapasonFactoryVoices
+        HEADER_NAME FactoryVoicesData.h
+        NAMESPACE FactoryVoicesData
+        SOURCES ${DIAPASON_FACTORY_VOICES})
+    target_link_libraries(Diapason PUBLIC DiapasonFactoryVoices)
+    target_compile_definitions(Diapason PUBLIC DIAPASON_HAS_FACTORY_VOICES=1)
+endif()
+
 target_link_libraries(Diapason
     PRIVATE
         juce::juce_audio_utils

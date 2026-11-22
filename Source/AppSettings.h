@@ -38,16 +38,40 @@ inline juce::String getString (const juce::Identifier& key)
     return read().getProperty (key, {}).toString();
 }
 
-inline bool setString (const juce::Identifier& key, const juce::String& value)
+inline bool setValue (const juce::Identifier& key, const juce::var& value)
 {
     auto v = read();
-    if (v.getProperty (key, {}).toString() == value)
+    const auto old = v.getProperty (key, {});
+    if (old.isVoid() == value.isVoid() && juce::JSON::toString (old) == juce::JSON::toString (value))  // 配列も中身で比べる
         return true;
     v.getDynamicObject()->setProperty (key, value);
     const auto f = file();
     return f.getParentDirectory().createDirectory()
         && f.replaceWithText (juce::JSON::toString (v, juce::JSON::FormatOptions().withSpacing (juce::JSON::Spacing::multiLine)),
                               false, false, "\n");
+}
+
+inline bool setString (const juce::Identifier& key, const juce::String& value)
+{
+    return setValue (key, value);
+}
+
+inline juce::StringArray getStringArray (const juce::Identifier& key)
+{
+    juce::StringArray s;
+    const auto value = read().getProperty (key, {});  // getArray() の指す先を生かしておく
+    if (const auto* a = value.getArray())
+        for (const auto& x : *a)
+            s.add (x.toString());
+    return s;
+}
+
+inline bool setStringArray (const juce::Identifier& key, const juce::StringArray& values)
+{
+    juce::Array<juce::var> a;
+    for (const auto& s : values)
+        a.add (s);
+    return setValue (key, a);
 }
 
 // .syx を選ぶときのフォルダー（上部の「.syx を開く」と Library の「取り込み」で共通）
