@@ -16,7 +16,7 @@ public:
     {
         spanBox.addItemList ({ "Auto (2 cycles)", "2 ms", "5 ms", "10 ms", "20 ms", "50 ms" }, 1);
         spanBox.setSelectedId (1, juce::dontSendNotification);
-        spanBox.onChange = [this] { prevValid = false; };
+        spanBox.onChange = [this] { prevValid = false; wake(); };
         addChildComponent (spanBox);
         spanLabel.setText ("Span", juce::dontSendNotification);
         spanLabel.setJustificationType (juce::Justification::centredRight);
@@ -24,6 +24,7 @@ public:
         addChildComponent (spanLabel);
         normalizeButton.setToggleState (true, juce::dontSendNotification);
         normalizeButton.onClick = [this] { repaint(); };
+        freezeButton.onClick = [this] { wake(); };
         addChildComponent (normalizeButton);
         addChildComponent (freezeButton);
         for (juce::Component* c : { (juce::Component*) &spanBox, (juce::Component*) &spanLabel, (juce::Component*) &normalizeButton, (juce::Component*) &freezeButton })
@@ -61,8 +62,9 @@ public:
     {
         if (isVisible())
         {
-            startTimerHz (30);
-            timerCallback();  // すぐに表示
+            startTimerHz (kRefreshHz);
+            wake();
+            refresh();  // すぐに表示
         }
         else
             stopTimer();
@@ -79,6 +81,9 @@ public:
         paintSpectrum (g);
     }
 
+    // 確認用ツールから 1 回分の更新を呼ぶ。戻り値: 計算して描き直したか
+    bool refreshForTest() { return refresh(); }
+
     void mouseMove (const juce::MouseEvent& e) override { setHover (e.getPosition()); }
     void mouseDrag (const juce::MouseEvent& e) override { setHover (e.getPosition()); }
     void mouseExit (const juce::MouseEvent&) override { setHover ({ -1, -1 }); }
@@ -91,6 +96,10 @@ private:
     static constexpr int kDecim = 256;                // 前回の波形との比較点数
     static constexpr float kDbFloor = -96.0f;
     static constexpr float kDbTop = 0.0f;
+    static constexpr int kRefreshHz = 20;
+    static constexpr float kDecayDbPerTick = 60.0f / (float) kRefreshHz;  // スペクトルが下がる速さ（60 dB/秒）
+    static constexpr int kStaleTicks = 2 * kRefreshHz;                     // 新しい音が来なくなってから計算を続ける回数
+    static constexpr float kSilence = 1.0e-6f;                             // これ未満は無音（-120 dB）
 
     const AudioTap& tap;
     const bool compact;
@@ -112,18 +121,49 @@ private:
     int prevLen = 0;
     double period = 0.0;              // 推定した周期（サンプル）。0 = 不明
     juce::Point<int> hover { -1, -1 };
+    std::int64_t lastWritePos = -1;
+    int staleTicks = 0;
+    bool idle = false;                // 無音で、スペクトルも下まで落ちた
 
     //==========================================================================
     void timerCallback() override
     {
+        if (isShowing())  // 最小化や、画面が隠れているときは計算しない
+            refresh();
+    }
+
+    void wake()
+    {
+        idle = false;
+        staleTicks = 0;
+    }
+
+    // 無音が続くときと、新しい音が来ないとき（再生が止まって処理が呼ばれないホスト）は、表示を前のままにして計算を省く
+    bool refresh()
+    {
         if (freezeButton.getToggleState())
-            return;
+            return false;
+        const auto w = tap.getWritePos();
+        staleTicks = w == lastWritePos ? staleTicks + 1 : 0;
+        lastWritePos = w;
+        if (staleTicks > kStaleTicks)
+            return false;
+
         sampleRate = tap.sampleRate.load();
         tap.copyLatest (hist.data(), kHist);
+        float peak = 0.0f;
+        for (auto s : hist)
+            peak = juce::jmax (peak, std::abs (s));
+        const bool silent = peak < kSilence;
+        if (silent && idle)
+            return false;
+
         updateSpectrum();
         updatePeriod();
         updateWave();
+        idle = silent && *std::max_element (specDb.begin(), specDb.end()) <= kDbFloor;
         repaint();
+        return true;
     }
 
     void updateSpectrum()
@@ -138,7 +178,7 @@ private:
         for (size_t k = 0; k < specDb.size(); ++k)
         {
             const float db = juce::jmax (kDbFloor, juce::Decibels::gainToDecibels (fftData[k] * norm, kDbFloor));
-            specDb[k] = juce::jmax (db, specDb[k] - 2.0f); // 下がるときはゆっくり
+            specDb[k] = juce::jmax (db, specDb[k] - kDecayDbPerTick); // 下がるときはゆっくり
         }
     }
 
@@ -253,7 +293,7 @@ private:
         g.setColour (panel);
         g.fillRoundedRectangle (r, 6.0f);
         auto plot = r.reduced (12.0f, 22.0f);
-        plot.setTop (r.getY() + (compact ? 22.0f : 26.0f));
+        plot.setTop (r.getY() + 26.0f);  // 見出し（上端から 4〜24px）の下から
         plot.setBottom (r.getBottom() - 10.0f);
 
         float peak = 0.0f;
@@ -323,7 +363,8 @@ private:
     juce::Rectangle<float> specPlot() const
     {
         const auto r = specBounds.toFloat();
-        const float top = compact ? 22.0f : 26.0f, bottom = compact ? 16.0f : 22.0f, left = compact ? 34.0f : 44.0f;
+        // top: 見出し（上端から 4〜24px）と 0 dB の目盛りの文字が重ならない高さ。bottom: 周波数の目盛りの文字（下端から 4〜18px）が収まる高さ
+        const float top = compact ? 31.0f : 26.0f, bottom = compact ? 18.0f : 22.0f, left = compact ? 34.0f : 44.0f;
         return { r.getX() + left, r.getY() + top, r.getWidth() - left - 12.0f, r.getHeight() - top - bottom };
     }
 

@@ -1408,6 +1408,85 @@ int main (int argc, char** argv)
         return ok ? 0 : 1;
     }
 
+    // --scope-bench: ミニスコープの 1 回分の更新にかかる時間と、無音・停止で計算を省けているか
+    if (argc >= 2 && juce::String (argv[1]) == "--scope-bench")
+    {
+        fm.initVoice();
+        ScopeView view (fm.scopeTap, true);
+        view.setSize (700, 120);
+        juce::AudioBuffer<float> buf (2, kBlock);
+        juce::MidiBuffer midi;
+        auto run = [&] (double seconds, int note, bool on)
+        {
+            for (int b = 0; b < (int) (seconds * kSr / kBlock); ++b)
+            {
+                midi.clear();
+                if (b == 0 && note > 0)
+                    midi.addEvent (on ? juce::MidiMessage::noteOn (1, note, (juce::uint8) 100) : juce::MidiMessage::noteOff (1, note), 0);
+                buf.clear();
+                proc->processBlock (buf, midi);
+            }
+        };
+        bool ok = true;
+        for (int note : { 28, 69 })
+        {
+            run (1.0, note, true);
+            const int n = 200;
+            const auto t0 = juce::Time::getHighResolutionTicks();
+            int worked = 0;
+            for (int i = 0; i < n; ++i)
+            {
+                run (1.0 / 20.0, 0, true);
+                worked += view.refreshForTest() ? 1 : 0;
+            }
+            const double ms = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) * 1000.0 / n;
+            std::cout << "note " << note << ": " << juce::String (ms, 3) << " ms / tick (incl. audio), worked " << worked << "/" << n << "\n";
+            ok &= worked == n;
+            run (3.0, note, false);
+        }
+        // 処理だけを測る（音は止めない）
+        run (1.0, 28, true);
+        {
+            const int n = 200;
+            double total = 0.0;
+            for (int i = 0; i < n; ++i)
+            {
+                run (1.0 / 20.0, 0, true);
+                const auto t0 = juce::Time::getHighResolutionTicks();
+                view.refreshForTest();
+                total += juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0);
+            }
+            std::cout << "refresh only (note 28): " << juce::String (total * 1000.0 / n, 3) << " ms / tick\n";
+        }
+        // 処理が呼ばれなくなったとき: しばらくで止まる
+        int stale = 0;
+        for (int i = 0; i < 200; ++i)
+            stale += view.refreshForTest() ? 1 : 0;
+        std::cout << "no new audio: worked " << stale << "/200\n";
+        ok &= stale > 0 && stale <= 41;
+        // 無音: スペクトルが落ちきったら止まる
+        run (0.1, 28, false);
+        int quietWorked = 0, lastWork = -1;
+        for (int i = 0; i < 400; ++i)
+        {
+            run (1.0 / 20.0, 0, true);
+            if (view.refreshForTest())
+            {
+                ++quietWorked;
+                lastWork = i;
+            }
+        }
+        std::cout << "silence: worked " << quietWorked << "/400, last at tick " << lastWork << "\n";
+        ok &= lastWork >= 0 && lastWork < 399;
+        // 音が戻れば再開
+        run (0.2, 69, true);
+        const bool resumed = view.refreshForTest();
+        std::cout << "resume: " << (resumed ? "yes" : "no") << "\n";
+        ok &= resumed;
+        std::cout << (ok ? "OK" : "NG") << "\n";
+        return ok ? 0 : 1;
+    }
+
     if (argc >= 3 && juce::String (argv[1]) == "--scope")
     {
         const juce::File outDir { juce::String (argv[2]) };
