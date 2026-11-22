@@ -982,6 +982,126 @@ bool organizerTest (AnalogFMProcessor& fm, const juce::File& outDir)
     return ok;
 }
 
+// .syx の取り込みの検査
+bool importTest (AnalogFMProcessor& fm, const juce::File& outDir)
+{
+    bool ok = true;
+    auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
+    auto report = [&] (const juce::String& name, bool pass, const juce::String& detail)
+    {
+        ok &= pass;
+        std::cout << (pass ? "OK  " : "NG  ") << name << ": " << detail << "\n";
+    };
+    const auto root = outDir.getChildFile ("import");
+    root.deleteRecursively();
+    root.createDirectory();
+    VoiceFile::folderOverride() = root;
+    AppSettings::fileOverride() = root.getChildFile ("settings.json");
+    const auto syx = juce::File::getCurrentWorkingDirectory().getChildFile ("presets/OB8_Brass.syx");
+    juce::MemoryBlock mb;
+    syx.loadFileAsData (mb);
+    const auto parsed = DX7Sysex::parse (mb);
+    const auto bankName = syx.getFileNameWithoutExtension();
+
+    juce::String msg;
+    fm.initVoice();
+    setParamValue (fm, "op1_r1", 13.0f);  // 編集中の音は取り込みで変わらない
+    setParamValue (fm, "drift", 0.7f);
+    std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
+    auto& ed = dynamic_cast<AnalogFMEditor&> (*editor);
+    ed.setPage (4);
+    auto& lib = ed.getLibrary();
+    auto& imp = lib.getImporter();
+    report (U ("取り込みの画面を開く"), lib.openImport (syx) && imp.isVisible(), imp.getSourceName());
+    report (U (".syx のフォルダーを覚える"), AppSettings::syxFolder() == syx.getParentDirectory()
+                && juce::JSON::parse (AppSettings::file().loadFileAsString()).getProperty ("syxFolder", {}).toString() == syx.getParentDirectory().getFullPathName(),
+            AppSettings::file().loadFileAsString().replace ("\n", " "));
+    auto png = outDir.getChildFile ("editor_import.png");
+    png.deleteFile();
+    if (auto os = png.createOutputStream())
+        juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()), *os);
+    std::cout << "PNG: " << png.getFullPathName() << "\n";
+
+    imp.setAll (false);
+    imp.setChecked (0, true);
+    imp.setChecked (2, true);
+    imp.setDigital (true);
+    imp.startImport();
+    const auto bankDir = root.getChildFile (bankName);
+    const auto files = bankDir.findChildFiles (juce::File::findFiles, false, "*.afm");
+    report (U ("選んだ音色だけ、.syx の名前のバンクに"), files.size() == 2 && ! imp.isVisible(), juce::String (files.size()));
+    report (U ("今の音は変わらない"), std::abs (fm.apvts.getRawParameterValue ("op1_r1")->load() - 13.0f) < 0.01f && fm.isVoiceModified(), "");
+    report (U ("Library はそのバンクを表示"), lib.getNumShown() == 2, juce::String (lib.getNumShown()));
+
+    // 中身: 名前・タグ・元・パラメーター（.syx の音色を当てたときと同じ）
+    const auto name0 = DX7Sysex::voiceName (parsed.voices[0]).trim();
+    const auto f0 = bankDir.getChildFile (VoiceFile::fileNameFor (name0));
+    VoiceFile::Info info;
+    VoiceFile::readInfo (f0, info);
+    report (U ("名前・タグ・元のバンク"), info.name == name0 && info.tags == juce::StringArray { bankName } && info.sourceBank == bankName
+                && info.sourceVoice == 1 && info.category.isEmpty(),
+            info.name + " / " + info.tags.joinIntoString (","));
+    report (U ("タグ候補には加えない"), ! VoiceFile::tagCandidates().contains (bankName), "");
+
+    fm.loadVoice (f0, msg);
+    const auto fromFile = fm.apvts.copyState();
+    fm.setSyxOscDigital (true);
+    fm.loadSyx (mb, bankName, msg);
+    fm.initVoice();
+    fm.applyBankVoice (0);
+    int diffs = 0;
+    juce::String firstDiff;
+    for (auto* p : fm.getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p); rp != nullptr && VoiceFile::isVoiceParameter (rp->getParameterID()))
+        {
+            const float now = rp->getValue();
+            const float saved = fromFile.getChildWithProperty ("id", rp->getParameterID()).getProperty ("value", -1.0f);
+            if (std::abs (rp->convertTo0to1 (saved) - now) > 1.0e-4f)
+            {
+                ++diffs;
+                if (firstDiff.isEmpty())
+                    firstDiff = rp->getParameterID();
+            }
+        }
+    report (U ("パラメーターは .syx の音色を Init に当てたときと同じ（As Digital）"), diffs == 0, juce::String (diffs) + " " + firstDiff);
+    fm.setSyxOscDigital (false);
+
+    // 2 回目: 同じ名前があれば確認。.syx の中で重なる名前には番号
+    lib.openImport (syx);
+    imp.setAll (true);
+    imp.startImport();
+    auto& prompt = imp.getPrompt();
+    report (U ("同じ名前があれば確認"), prompt.isVisible() && imp.isVisible(), prompt.getText());
+    prompt.press (0);  // 番号を付ける
+    const int total = bankDir.findChildFiles (juce::File::findFiles, false, "*.afm").size();
+    report (U ("番号を付けて全部取り込む"), total == 2 + (int) parsed.voices.size(), juce::String (total));
+    png = outDir.getChildFile ("editor_import_done.png");
+    png.deleteFile();
+    if (auto os = png.createOutputStream())
+        juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()), *os);
+    std::cout << "PNG: " << png.getFullPathName() << "\n";
+
+    lib.openImport (syx);
+    imp.setAll (false);
+    imp.setChecked (0, true);
+    imp.setBank ({});
+    imp.startImport();
+    report (U ("未分類にも取り込める"), root.getChildFile (VoiceFile::fileNameFor (name0)).existsAsFile(), "");
+
+    lib.openImport (syx);
+    imp.setNewBank ("bad/name");
+    imp.startImport();
+    report (U ("使えないバンク名は止める"), imp.getPrompt().isVisible() && imp.isVisible(), imp.getPrompt().getText());
+    imp.getPrompt().press (0);
+    imp.cancel();
+
+    fm.editorBeingDeleted (editor.get());
+    editor.reset();
+    VoiceFile::folderOverride() = juce::File();
+    AppSettings::fileOverride() = juce::File();
+    return ok;
+}
+
 bool reviewTest (AnalogFMProcessor& fm)
 {
     bool ok = true;
@@ -1265,7 +1385,7 @@ int main (int argc, char** argv)
     {
         const juce::File outDir { juce::String (argv[2]) };
         outDir.createDirectory();
-        const bool ok = libraryTest (fm, outDir) & organizerTest (fm, outDir);
+        const bool ok = libraryTest (fm, outDir) & organizerTest (fm, outDir) & importTest (fm, outDir);
         std::cout << (ok ? "OK" : "NG") << "\n";
         return ok ? 0 : 1;
     }

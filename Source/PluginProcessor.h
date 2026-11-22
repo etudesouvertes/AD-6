@@ -47,6 +47,10 @@ public:
     // DX7 .syx バンク（メッセージスレッドから使う）
     bool loadSyx (const juce::MemoryBlock& data, const juce::String& name, juce::String& message);
     void applyBankVoice (int index);
+    // .syx の音色をパラメーターの値（つまみの単位）に。DX7 にない値は含めない
+    static std::vector<std::pair<juce::String, float>> syxVoiceValues (const DX7Sysex::Voice& v, bool oscDigital);
+    // .syx の音色を .afm に書き出す（今の音には触れない）。DX7 にない値は初期値
+    bool writeSyxVoiceFile (const DX7Sysex::Voice& v, bool oscDigital, const VoiceFile::Info& info, const juce::File& file);
     void initVoice();  // 全パラメーターを初期値へ（サイン波1つ）
     bool isOperatorOn (int op) const { return opRaw[(size_t) op][OpParam::enabled]->load() > 0.5f; }
     bool isOperatorDigital (int op) const { return opRaw[(size_t) op][OpParam::osc]->load() > 0.5f; }

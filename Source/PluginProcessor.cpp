@@ -322,6 +322,23 @@ bool AnalogFMProcessor::saveVoice (const juce::File& file, const VoiceFile::Info
     return true;
 }
 
+bool AnalogFMProcessor::writeSyxVoiceFile (const DX7Sysex::Voice& v, bool oscDigital, const VoiceFile::Info& infoIn, const juce::File& file)
+{
+    std::map<juce::String, float> normalised;
+    for (const auto& [paramId, value] : syxVoiceValues (v, oscDigital))
+        if (auto* p = apvts.getParameter (paramId))
+            normalised[paramId] = p->convertTo0to1 (value);
+    auto info = infoIn;
+    const auto now = juce::Time::getCurrentTime().toISO8601 (true);
+    info.created = info.modified = now;
+    const auto text = VoiceFile::toJson (*this, info, JucePlugin_VersionString, [&normalised] (juce::RangedAudioParameter& p)
+    {
+        const auto it = normalised.find (p.getParameterID());
+        return it != normalised.end() ? it->second : p.getDefaultValue();
+    });
+    return file.getParentDirectory().createDirectory() && file.replaceWithText (text, false, false, "\n");
+}
+
 void AnalogFMProcessor::relinkVoice (const juce::File& file, const VoiceFile::Info* info)
 {
     {
@@ -399,13 +416,10 @@ juce::StringArray AnalogFMProcessor::getBankVoiceNames() const
     return names;
 }
 
-void AnalogFMProcessor::applyBankVoice (int index)
+std::vector<std::pair<juce::String, float>> AnalogFMProcessor::syxVoiceValues (const DX7Sysex::Voice& v, bool oscDigital)
 {
-    if (! juce::isPositiveAndBelow (index, (int) bankVoices.size()))
-        return;
-
-    bankVoiceIndex = index;
-    const auto& v = bankVoices[(size_t) index];
+    std::vector<std::pair<juce::String, float>> values;
+    auto setParam = [&values] (const juce::String& paramId, float value) { values.push_back ({ paramId, value }); };
     auto at = [&v] (int i, int maxValue) { return (float) juce::jlimit (0, maxValue, (int) v[(size_t) i]); };
 
     using namespace DX7Sysex;
@@ -435,7 +449,7 @@ void AnalogFMProcessor::applyBankVoice (int index)
         setParam (id (op, shape), 0.0f);
         setParam (id (op, drive), 0.0f);
         setParam (id (op, enabled), 1.0f); // DX7と同じく音色を選ぶと全オペレーターOn
-        setParam (id (op, osc), syxOscDigital ? 1.0f : 0.0f);
+        setParam (id (op, osc), oscDigital ? 1.0f : 0.0f);
     }
     setParam ("algorithm", at (Off::algorithm, 31) + 1.0f);
     setParam ("feedback",  at (Off::feedback, 7));
@@ -456,6 +470,19 @@ void AnalogFMProcessor::applyBankVoice (int index)
         setParam ("peg_r" + juce::String (i + 1), at (Off::pegRate + i, 99));
         setParam ("peg_l" + juce::String (i + 1), at (Off::pegLevel + i, 99));
     }
+
+    return values;
+}
+
+void AnalogFMProcessor::applyBankVoice (int index)
+{
+    if (! juce::isPositiveAndBelow (index, (int) bankVoices.size()))
+        return;
+
+    bankVoiceIndex = index;
+    const auto& v = bankVoices[(size_t) index];
+    for (const auto& [paramId, value] : syxVoiceValues (v, syxOscDigital))
+        setParam (paramId, value);
 
     VoiceFile::Info info;
     info.name = DX7Sysex::voiceName (v).trim();

@@ -160,20 +160,23 @@ inline bool readInfo (const juce::File& file, Info& info)
 }
 
 // パラメーター 1 つの値を JSON の値に（選択式は表示名、オン/オフは true/false、整数は整数）
-inline juce::var paramToVar (juce::RangedAudioParameter& p)
+// normalised = 0〜1 の値（今の値でなくてもよい）
+inline juce::var paramValueToVar (juce::RangedAudioParameter& p, float normalised)
 {
+    const float v = p.convertFrom0to1 (normalised);
     if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (&p))
-        return c->getCurrentChoiceName();
-    if (auto* b = dynamic_cast<juce::AudioParameterBool*> (&p))
-        return b->get();
-    if (auto* i = dynamic_cast<juce::AudioParameterInt*> (&p))
-        return i->get();
+        return c->choices[juce::jlimit (0, c->choices.size() - 1, juce::roundToInt (v))];
+    if (dynamic_cast<juce::AudioParameterBool*> (&p) != nullptr)
+        return normalised >= 0.5f;
+    if (dynamic_cast<juce::AudioParameterInt*> (&p) != nullptr)
+        return juce::roundToInt (v);
     // つまみの刻み（0.001 など）の桁で書く（34.29999923… ではなく 34.3）
     const auto& range = p.getNormalisableRange();
-    const float v = p.convertFrom0to1 (p.getValue());
     const int decimals = range.interval > 0.0f ? juce::jlimit (0, 6, (int) std::ceil (-std::log10 (range.interval) - 1.0e-6)) : 6;
     return juce::String (v, decimals).getDoubleValue();
 }
+
+inline juce::var paramToVar (juce::RangedAudioParameter& p) { return paramValueToVar (p, p.getValue()); }
 
 // JSON の値をパラメーターの 0〜1 の値に。読めなければ false
 inline bool varToNormalised (juce::RangedAudioParameter& p, const juce::var& v, float& normalised)
@@ -204,7 +207,9 @@ inline bool varToNormalised (juce::RangedAudioParameter& p, const juce::var& v, 
     return true;
 }
 
-inline juce::String toJson (juce::AudioProcessor& proc, const Info& info, const juce::String& appVersion)
+// normalisedOf: 各パラメーターの 0〜1 の値（省略すると今の値）
+inline juce::String toJson (juce::AudioProcessor& proc, const Info& info, const juce::String& appVersion,
+                            const std::function<float (juce::RangedAudioParameter&)>& normalisedOf = {})
 {
     auto* root = new juce::DynamicObject();
     root->setProperty ("format", kFormat);
@@ -218,7 +223,7 @@ inline juce::String toJson (juce::AudioProcessor& proc, const Info& info, const 
     auto* params = new juce::DynamicObject();
     for (auto* p : proc.getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p); rp != nullptr && isVoiceParameter (rp->getParameterID()))
-            params->setProperty (rp->getParameterID(), paramToVar (*rp));
+            params->setProperty (rp->getParameterID(), normalisedOf ? paramValueToVar (*rp, normalisedOf (*rp)) : paramToVar (*rp));
     root->setProperty ("params", juce::var (params));
 
     return toText (juce::var (root));

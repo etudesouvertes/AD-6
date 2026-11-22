@@ -1,3 +1,4 @@
+#include "AppSettings.h"
 #include "PluginEditor.h"
 
 namespace
@@ -99,6 +100,8 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
 
     // Library ページ
     library.getCurrentFile = [this] { return processor.getVoiceFile(); };
+    library.getCurrentInfo = [this] { return processor.getVoiceInfo(); };
+    library.isCurrentModified = [this] { return processor.isVoiceModified(); };
     library.onChoose = [this] (const juce::File& f) { chooseLibraryVoice (f); };
     library.onConfirmDiscard = [this] { loadLibraryVoice (pendingLoad); };
     library.onConfirmCancel = [this]
@@ -115,6 +118,18 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     organizer.getCurrentFile = [this] { return processor.getVoiceFile(); };
     organizer.onCurrentChanged = [this] (const juce::File& f, const VoiceFile::Info* info) { processor.relinkVoice (f, info); };
     organizer.onLoad = [this] (const juce::File& f) { openVoiceWithConfirm (f); };
+    library.getSyxDigital = [this] { return processor.getSyxOscDigital(); };
+    library.onStatus = [this] (const juce::String& s) { statusLabel.setText (s, juce::dontSendNotification); };
+    auto& importer = library.getImporter();
+    importer.writeVoice = [this] (const DX7Sysex::Voice& v, bool digital, const VoiceFile::Info& info, const juce::File& f)
+    {
+        return processor.writeSyxVoiceFile (v, digital, info, f);
+    };
+    importer.onFileOverwritten = [this] (const juce::File& f)
+    {
+        if (f == processor.getVoiceFile())
+            processor.relinkVoice ({}, nullptr);  // 今の音色のファイルは別の音色になった
+    };
 
     // DX7 .syx
     loadButton.onClick = [this] { chooseSyxFile(); };
@@ -349,13 +364,14 @@ void AnalogFMEditor::setPcKeyOctave (int octave)
 
 void AnalogFMEditor::chooseSyxFile()
 {
-    fileChooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("DX7 SysEx (.syx) を開く"), juce::File(), "*.syx;*.SYX");
+    fileChooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("DX7 SysEx (.syx) を開く"), AppSettings::syxFolder(), "*.syx;*.SYX");
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc)
     {
         const auto file = fc.getResult();
         if (! file.existsAsFile())
             return;
+        AppSettings::setSyxFolder (file.getParentDirectory());
 
         juce::MemoryBlock mb;
         juce::String message;
