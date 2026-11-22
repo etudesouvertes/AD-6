@@ -32,7 +32,7 @@ const ModSection kModPage[] = {
 };
 } // namespace
 
-AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
+DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     : AudioProcessorEditor (&p), processor (p), egZoom (p.apvts), scopeView (p.scopeTap), miniScope (p.scopeTap, true),
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
@@ -43,7 +43,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     initButton.onClick = [this] { initVoiceWithConfirm(); };
     addAndMakeVisible (initButton);
 
-    // 音色ファイル（.afm）
+    // 音色ファイル（.hfm）
     voiceNameLabel.setColour (juce::Label::textColourId, UIColours::text);
     voiceNameLabel.setFont (juce::FontOptions (16.0f, juce::Font::bold));
     voiceNameLabel.getProperties().set ("ownFont", true);
@@ -51,7 +51,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     openVoiceButton.onClick = [this] { openVoiceFile(); };
     saveVoiceButton.onClick = [this] { saveVoice(); };
     saveVoiceAsButton.onClick = [this] { saveVoiceAs(); };
-    openVoiceButton.setTooltip (juce::String::fromUTF8 ("音色ファイル（.afm）を開く"));
+    openVoiceButton.setTooltip (juce::String::fromUTF8 ("音色ファイル（.hfm）を開く"));
     saveVoiceButton.setTooltip (juce::String::fromUTF8 ("開いている音色ファイルに上書き保存"));
     saveVoiceAsButton.setTooltip (juce::String::fromUTF8 ("名前・カテゴリー・タグを付けて保存"));
     for (auto* b : { &openVoiceButton, &saveVoiceButton, &saveVoiceAsButton })
@@ -290,13 +290,13 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     startTimerHz (15);
 }
 
-AnalogFMEditor::~AnalogFMEditor()
+DiapasonEditor::~DiapasonEditor()
 {
     removeMouseListener (&clickFocus);
     setLookAndFeel (nullptr);
 }
 
-void AnalogFMEditor::openEgZoom (int target)
+void DiapasonEditor::openEgZoom (int target)
 {
     egZoom.setTarget (target);
     egZoom.setVisible (true);
@@ -304,7 +304,7 @@ void AnalogFMEditor::openEgZoom (int target)
     egZoom.refresh();
 }
 
-void AnalogFMEditor::setMiniScopeShown (bool shown)
+void DiapasonEditor::setMiniScopeShown (bool shown)
 {
     processor.miniScopeShown = shown;
     miniScope.setVisible (shown && page != 3);  // Scope ページでは隠し、Scope の表示を下へ広げる
@@ -313,7 +313,7 @@ void AnalogFMEditor::setMiniScopeShown (bool shown)
 }
 
 // 鍵盤を隠しても、高さ 0 で残してキー入力を受け続ける（PC キーボードで弾けるように）
-void AnalogFMEditor::setMiniKeyboardShown (bool shown)
+void DiapasonEditor::setMiniKeyboardShown (bool shown)
 {
     processor.miniKeyboardShown = shown;
     pcKeyLabel.setVisible (shown);
@@ -322,7 +322,7 @@ void AnalogFMEditor::setMiniKeyboardShown (bool shown)
     updateSize();
 }
 
-void AnalogFMEditor::updateSize()
+void DiapasonEditor::updateSize()
 {
     setSize (kWidth, kTopH + kPageBarH + 6 * kRowH + kMargin * 3
                          + (processor.miniKeyboardShown.load() ? kKeyboardH + kMargin : 0)
@@ -330,12 +330,12 @@ void AnalogFMEditor::updateSize()
     resized();
 }
 
-void AnalogFMEditor::closeEgZoom()
+void DiapasonEditor::closeEgZoom()
 {
     egZoom.setVisible (false);
 }
 
-bool AnalogFMEditor::keyPressed (const juce::KeyPress& key)
+bool DiapasonEditor::keyPressed (const juce::KeyPress& key)
 {
     if (key == juce::KeyPress::escapeKey && saveDialog.isVisible())
     {
@@ -360,7 +360,7 @@ bool AnalogFMEditor::keyPressed (const juce::KeyPress& key)
     return false;
 }
 
-void AnalogFMEditor::setPage (int newPage)
+void DiapasonEditor::setPage (int newPage)
 {
     page = newPage;
     if (page != 0)
@@ -389,7 +389,7 @@ void AnalogFMEditor::setPage (int newPage)
     repaint();
 }
 
-void AnalogFMEditor::setPcKeyOctave (int octave)
+void DiapasonEditor::setPcKeyOctave (int octave)
 {
     octave = juce::jlimit (2, 8, octave);
     processor.pcKeyOctave = octave;
@@ -397,7 +397,7 @@ void AnalogFMEditor::setPcKeyOctave (int octave)
     pcKeyBox.setSelectedId (octave, juce::dontSendNotification);
 }
 
-void AnalogFMEditor::chooseSyxFile()
+void DiapasonEditor::chooseSyxFile()
 {
     fileChooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("DX7 SysEx (.syx) を開く"), AppSettings::syxFolder(), "*.syx;*.SYX");
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
@@ -419,7 +419,7 @@ void AnalogFMEditor::chooseSyxFile()
     });
 }
 
-void AnalogFMEditor::saveVoice()
+void DiapasonEditor::saveVoice()
 {
     const auto file = processor.getVoiceFile();
     if (file == juce::File() || ! file.getParentDirectory().isDirectory())
@@ -432,21 +432,21 @@ void AnalogFMEditor::saveVoice()
     statusLabel.setText (message, juce::dontSendNotification);
 }
 
-void AnalogFMEditor::saveVoiceAs()
+void DiapasonEditor::saveVoiceAs()
 {
     closeEgZoom();
     saveDialog.setBounds (getLocalBounds());
     saveDialog.open (processor.getVoiceInfo(), processor.getVoiceFile());
 }
 
-void AnalogFMEditor::openVoiceFile()
+void DiapasonEditor::openVoiceFile()
 {
     auto dir = processor.getVoiceFile().getParentDirectory();
     if (! dir.isDirectory())
         dir = VoiceFile::defaultFolder();
     if (! dir.isDirectory())
         dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
-    fileChooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("音色ファイル（.afm）を開く"), dir, "*.afm");
+    fileChooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("音色ファイル（.hfm）を開く"), dir, "*.hfm");
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc)
     {
@@ -457,7 +457,7 @@ void AnalogFMEditor::openVoiceFile()
     });
 }
 
-void AnalogFMEditor::initVoiceWithConfirm()
+void DiapasonEditor::initVoiceWithConfirm()
 {
     confirmDiscard (juce::String::fromUTF8 ("初期化"), [this]
     {
@@ -466,7 +466,7 @@ void AnalogFMEditor::initVoiceWithConfirm()
     });
 }
 
-void AnalogFMEditor::openVoiceWithConfirm (const juce::File& file)
+void DiapasonEditor::openVoiceWithConfirm (const juce::File& file)
 {
     confirmDiscard (juce::String::fromUTF8 ("開く"), [this, file]
     {
@@ -476,14 +476,14 @@ void AnalogFMEditor::openVoiceWithConfirm (const juce::File& file)
     });
 }
 
-void AnalogFMEditor::chooseBankVoice (int index)
+void DiapasonEditor::chooseBankVoice (int index)
 {
     confirmDiscard (juce::String::fromUTF8 ("切り替える"),
                     [this, index] { processor.applyBankVoice (index); },
                     [this] { bankBox.setSelectedId (processor.getBankVoiceIndex() + 1, juce::dontSendNotification); });  // 表示を元に戻す
 }
 
-void AnalogFMEditor::confirmDiscard (const juce::String& actionName, std::function<void()> action, std::function<void()> cancelled)
+void DiapasonEditor::confirmDiscard (const juce::String& actionName, std::function<void()> action, std::function<void()> cancelled)
 {
     if (! processor.isVoiceModified())
     {
@@ -497,7 +497,7 @@ void AnalogFMEditor::confirmDiscard (const juce::String& actionName, std::functi
     confirmDialog.open (processor.getVoiceInfo().name, actionName);
 }
 
-void AnalogFMEditor::saveThen (std::function<void()> action, std::function<void()> cancelled)
+void DiapasonEditor::saveThen (std::function<void()> action, std::function<void()> cancelled)
 {
     const auto file = processor.getVoiceFile();
     if (file != juce::File() && file.getParentDirectory().isDirectory())
@@ -516,7 +516,7 @@ void AnalogFMEditor::saveThen (std::function<void()> action, std::function<void(
     saveVoiceAs();
 }
 
-void AnalogFMEditor::chooseLibraryVoice (const juce::File& file)
+void DiapasonEditor::chooseLibraryVoice (const juce::File& file)
 {
     if (file == processor.getVoiceFile() && ! processor.isVoiceModified())
         return;
@@ -529,7 +529,7 @@ void AnalogFMEditor::chooseLibraryVoice (const juce::File& file)
     loadLibraryVoice (file);
 }
 
-void AnalogFMEditor::loadLibraryVoice (const juce::File& file)
+void DiapasonEditor::loadLibraryVoice (const juce::File& file)
 {
     library.hideConfirm();
     juce::String message;
@@ -538,7 +538,7 @@ void AnalogFMEditor::loadLibraryVoice (const juce::File& file)
     library.rescan();  // 保存した場合に一覧へ反映。選択は今の音色に合わせる
 }
 
-void AnalogFMEditor::updateVoiceLabel()
+void DiapasonEditor::updateVoiceLabel()
 {
     const auto info = processor.getVoiceInfo();
     shownVoiceVersion = processor.getVoiceVersion();
@@ -563,7 +563,7 @@ void AnalogFMEditor::updateVoiceLabel()
     voiceNameLabel.setTooltip (tip);
 }
 
-void AnalogFMEditor::refreshBankBox()
+void DiapasonEditor::refreshBankBox()
 {
     bankBox.clear (juce::dontSendNotification);
     const auto names = processor.getBankVoiceNames();
@@ -573,7 +573,7 @@ void AnalogFMEditor::refreshBankBox()
 }
 
 // アルゴリズムやプリセットの変化を画面へ反映
-void AnalogFMEditor::timerCallback()
+void DiapasonEditor::timerCallback()
 {
     // PCキーボードで弾けるよう、鍵盤にキー入力を向けておく。
     // 取り返すのはキー入力がこの画面の中にあるときだけ（DAW の部品や他のウィンドウからは奪わない）。
@@ -642,7 +642,7 @@ void AnalogFMEditor::timerCallback()
         setMiniKeyboardShown (processor.miniKeyboardShown.load());
 }
 
-void AnalogFMEditor::updateEnvelopeViews()
+void DiapasonEditor::updateEnvelopeViews()
 {
     using namespace OpParam;
     auto& state = processor.apvts;
@@ -659,7 +659,7 @@ void AnalogFMEditor::updateEnvelopeViews()
     }
 }
 
-void AnalogFMEditor::updateOperatorColours()
+void DiapasonEditor::updateOperatorColours()
 {
     for (size_t op = 0; op < 6; ++op)
     {
@@ -687,7 +687,7 @@ void AnalogFMEditor::updateOperatorColours()
     repaint();
 }
 
-void AnalogFMEditor::paint (juce::Graphics& g)
+void DiapasonEditor::paint (juce::Graphics& g)
 {
     using namespace UIColours;
     g.fillAll (background);
@@ -698,8 +698,15 @@ void AnalogFMEditor::paint (juce::Graphics& g)
 
     // タイトル（Radio Gaya と同じく、色付き）
     g.setColour (carrier);
-    g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
-    g.drawText ("AnalogFM", globalPanel.withTrimmedLeft (14).removeFromTop (44), juce::Justification::centredLeft);
+    const juce::Font titleFont (juce::FontOptions (22.0f, juce::Font::bold));
+    g.setFont (titleFont);
+    const auto titleArea = globalPanel.withTrimmedLeft (14).removeFromTop (44);
+    g.drawText ("Diapason", titleArea, juce::Justification::centredLeft);
+    // 音源の方式の名前を小さく添える
+    g.setColour (textDim);
+    g.setFont (juce::FontOptions (11.0f));
+    g.drawText ("Bimetal", titleArea.withTrimmedLeft (juce::roundToInt (juce::GlyphArrangement::getStringWidth (titleFont, "Diapason")) + 6).withTrimmedTop (6),
+                juce::Justification::centredLeft);
 
     if (page >= 3)  // Scope / Library
         return;
@@ -742,7 +749,7 @@ void AnalogFMEditor::paint (juce::Graphics& g)
     }
 }
 
-int AnalogFMEditor::operatorLabelAt (juce::Point<int> pos) const
+int DiapasonEditor::operatorLabelAt (juce::Point<int> pos) const
 {
     if (page >= 2)
         return -1;
@@ -753,7 +760,7 @@ int AnalogFMEditor::operatorLabelAt (juce::Point<int> pos) const
 }
 
 // 数値の入力中・メニューやダイアログの表示中は奪わない
-void AnalogFMEditor::focusKeyboard()
+void DiapasonEditor::focusKeyboard()
 {
     if (isShowing() && ! saveDialog.isVisible() && ! confirmDialog.isVisible() && ! keyboard.hasKeyboardFocus (false)
         && juce::ModalComponentManager::getInstance()->getNumModalComponents() == 0
@@ -762,7 +769,7 @@ void AnalogFMEditor::focusKeyboard()
 }
 
 // 画面のどこかをクリックしたら鍵盤にキー入力を向ける（DAW の中でも、クリックすれば PC キーで弾ける）
-void AnalogFMEditor::ClickFocus::mouseDown (const juce::MouseEvent& e)
+void DiapasonEditor::ClickFocus::mouseDown (const juce::MouseEvent& e)
 {
     auto* c = e.eventComponent;
     if (dynamic_cast<juce::TextEditor*> (c) != nullptr || (c != nullptr && c->findParentComponentOfClass<juce::TextEditor>() != nullptr))
@@ -770,7 +777,7 @@ void AnalogFMEditor::ClickFocus::mouseDown (const juce::MouseEvent& e)
     editor.focusKeyboard();
 }
 
-void AnalogFMEditor::mouseDown (const juce::MouseEvent& e)
+void DiapasonEditor::mouseDown (const juce::MouseEvent& e)
 {
     if (e.eventComponent == &voiceNameLabel)
     {
@@ -788,7 +795,7 @@ void AnalogFMEditor::mouseDown (const juce::MouseEvent& e)
         processor.toggleOperator (op);
 }
 
-void AnalogFMEditor::mouseMove (const juce::MouseEvent& e)
+void DiapasonEditor::mouseMove (const juce::MouseEvent& e)
 {
     if (e.eventComponent != this)
         return;
@@ -796,7 +803,7 @@ void AnalogFMEditor::mouseMove (const juce::MouseEvent& e)
                                                          : juce::MouseCursor::NormalCursor);
 }
 
-void AnalogFMEditor::resized()
+void DiapasonEditor::resized()
 {
     auto r = getLocalBounds().reduced (kMargin);
 
@@ -809,7 +816,7 @@ void AnalogFMEditor::resized()
 
     auto g = globalPanel.reduced (12, 8);
     auto header = g.removeFromTop (30);
-    header.removeFromLeft (130); // タイトル
+    header.removeFromLeft (164); // タイトル（Diapason と小さい Bimetal）
     fmModeBox.setBounds (header.removeFromLeft (120).reduced (0, 2));
     header.removeFromLeft (6);
     fbModeBox.setBounds (header.removeFromLeft (100).reduced (0, 2));
@@ -822,7 +829,7 @@ void AnalogFMEditor::resized()
     header.removeFromRight (6);
     bankBox.setBounds (header.reduced (0, 2));
 
-    // 今の音色: 名前と .afm の操作
+    // 今の音色: 名前と .hfm の操作
     g.removeFromTop (4);
     auto voiceRow = g.removeFromTop (26);
     voiceNameLabel.setBounds (voiceRow.removeFromLeft (300));

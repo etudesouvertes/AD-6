@@ -23,10 +23,10 @@ inline const juce::Colour widgetOn   { 0xff3e525c }; // 今のページ、オン
 } // namespace UIColours
 
 //==============================================================================
-class AnalogFMLookAndFeel final : public juce::LookAndFeel_V4
+class DiapasonLookAndFeel final : public juce::LookAndFeel_V4
 {
 public:
-    AnalogFMLookAndFeel()
+    DiapasonLookAndFeel()
     {
         using namespace UIColours;
         setColour (juce::Slider::textBoxTextColourId, text);

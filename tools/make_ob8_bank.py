@@ -6,7 +6,7 @@
 # - モジュレーターの EG をキャリアより遅く立ち上げ、少し下げて保持 → フィルターが開いて閉じる「ブワッ」の代わり
 # - モジュレーターのベロシティ感度で、強く弾くほど明るく
 # - ピッチ EG で発音の瞬間にわずかにしゃくり上げ、LFO は遅れてかかるビブラート
-# .syx には AnalogFM 独自の設定（Analog/Digital、Sin-Tri、Drive、Drift）は入らない。
+# .syx には Diapason 独自の設定（Analog/Digital、Sin-Tri、Drive、Drift）は入らない。
 import os
 import sys
 

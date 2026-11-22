@@ -1,17 +1,17 @@
 // 確認用ツール: 音色をオフラインで鳴らし、ピーク/RMS/NaNを表示してWAVに書き出す。
 // 使い方:
-//   AnalogFMRender.exe <出力フォルダ> [アルゴリズム番号...]   … 初期音色＋画面のスナップショット
-//   AnalogFMRender.exe --syx <file.syx> <出力フォルダ> [ノート,...] … .syx の全音色（＋画面4ページと EG 拡大パネル）
-//   AnalogFMRender.exe --bench                                  … CPU負荷（同時発音数ごと）
-//   AnalogFMRender.exe --steal <出力フォルダ>                    … 音の差し替え時のクリック検査
-//   AnalogFMRender.exe --mono <出力フォルダ>                     … Mono / Legato / グライドの検査
-//   AnalogFMRender.exe --digital <出力フォルダ>                  … Digital(位相変調) / Analog(周波数変調) の検査
-//   AnalogFMRender.exe --unison <出力フォルダ> [file.syx]         … ユニゾンの検査（.syx があれば1音色目で聴き比べ用wav）
-//   AnalogFMRender.exe --scope <出力フォルダ> [file.syx 音色番号 ノート,...] … Scope ページの画面（押鍵したまま）
+//   DiapasonRender.exe <出力フォルダ> [アルゴリズム番号...]   … 初期音色＋画面のスナップショット
+//   DiapasonRender.exe --syx <file.syx> <出力フォルダ> [ノート,...] … .syx の全音色（＋画面4ページと EG 拡大パネル）
+//   DiapasonRender.exe --bench                                  … CPU負荷（同時発音数ごと）
+//   DiapasonRender.exe --steal <出力フォルダ>                    … 音の差し替え時のクリック検査
+//   DiapasonRender.exe --mono <出力フォルダ>                     … Mono / Legato / グライドの検査
+//   DiapasonRender.exe --digital <出力フォルダ>                  … Digital(位相変調) / Analog(周波数変調) の検査
+//   DiapasonRender.exe --unison <出力フォルダ> [file.syx]         … ユニゾンの検査（.syx があれば1音色目で聴き比べ用wav）
+//   DiapasonRender.exe --scope <出力フォルダ> [file.syx 音色番号 ノート,...] … Scope ページの画面（押鍵したまま）
 //   --syx の最後に --as-digital を付けると、音色をすべて Digital のオペレーターで鳴らす
-//   AnalogFMRender.exe --review                                 … レビューで見つかった不具合の再現テスト
-//   AnalogFMRender.exe --voice <出力フォルダ>                   … 音色ファイル（.afm）の検査
-//   AnalogFMRender.exe --library <出力フォルダ>                 … ライブラリー（一覧・絞り込み・Library ページ）の検査
+//   DiapasonRender.exe --review                                 … レビューで見つかった不具合の再現テスト
+//   DiapasonRender.exe --voice <出力フォルダ>                   … 音色ファイル（.hfm）の検査
+//   DiapasonRender.exe --library <出力フォルダ>                 … ライブラリー（一覧・絞り込み・Library ページ）の検査
 //   --set id=値 （複数可）: 音色を選んだ後にパラメーターを上書きする（例: --set drift=0）
 //   --fb-freq を付けると、Analog のフィードバックを周波数方式（FB Freq）にする
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -106,7 +106,7 @@ void snapshot (juce::AudioProcessor& proc, const juce::File& outDir, const juce:
     std::unique_ptr<juce::AudioProcessorEditor> editor { proc.createEditorIfNeeded() };
     if (editor == nullptr)
         return;
-    if (auto* fmEditor = dynamic_cast<AnalogFMEditor*> (editor.get()))
+    if (auto* fmEditor = dynamic_cast<DiapasonEditor*> (editor.get()))
     {
         fmEditor->setPage (page);
         if (egZoom >= 0)
@@ -122,7 +122,7 @@ void snapshot (juce::AudioProcessor& proc, const juce::File& outDir, const juce:
     std::cout << "PNG: " << png.getFullPathName() << "\n";
     proc.editorBeingDeleted (editor.get());
 }
-void setParamValue (AnalogFMProcessor& fm, const char* id, float value)
+void setParamValue (DiapasonProcessor& fm, const char* id, float value)
 {
     auto* p = fm.apvts.getParameter (id);
     if (p == nullptr)
@@ -134,7 +134,7 @@ void setParamValue (AnalogFMProcessor& fm, const char* id, float value)
 }
 
 // CPU負荷: N音を押しっぱなしで10秒分処理し、実時間に対する割合を測る
-void benchmark (AnalogFMProcessor& fm)
+void benchmark (DiapasonProcessor& fm)
 {
     setParamValue (fm, "voices", 32.0f);
     juce::AudioBuffer<float> buf (2, kBlock);
@@ -179,7 +179,7 @@ void benchmark (AnalogFMProcessor& fm)
 }
 
 // 音の差し替え: 同時発音数4で8音を0.25秒ずつずらして押し、差し替えの瞬間の段差を調べる
-bool stealTest (AnalogFMProcessor& fm, const juce::File& outDir)
+bool stealTest (DiapasonProcessor& fm, const juce::File& outDir)
 {
     setParamValue (fm, "voices", 4.0f);
     const int step = (int) (0.25 * kSr / kBlock);
@@ -224,7 +224,7 @@ bool stealTest (AnalogFMProcessor& fm, const juce::File& outDir)
 // ---- Mono / Legato / グライドの検査 ----
 struct NoteEvent { double time; int note; bool on; };
 
-juce::AudioBuffer<float> renderEvents (AnalogFMProcessor& fm, const std::vector<NoteEvent>& events, double totalSec)
+juce::AudioBuffer<float> renderEvents (DiapasonProcessor& fm, const std::vector<NoteEvent>& events, double totalSec)
 {
     const int blocks = (int) (totalSec * kSr / kBlock);
     juce::AudioBuffer<float> all (2, blocks * kBlock), buf (2, kBlock);
@@ -285,7 +285,7 @@ double minRms (const juce::AudioBuffer<float>& a, double t0, double t1)
     return m;
 }
 
-bool monoTest (AnalogFMProcessor& fm, const juce::File& outDir)
+bool monoTest (DiapasonProcessor& fm, const juce::File& outDir)
 {
     // アタックがゆっくりの音色（R1=50）にして、エンベロープのやり直しを見分けやすくする
     fm.initVoice();
@@ -407,7 +407,7 @@ double peakFreq (const juce::AudioBuffer<float>& a, double from, double to, doub
     return best;
 }
 
-bool digitalTest (AnalogFMProcessor& fm, const juce::File& outDir)
+bool digitalTest (DiapasonProcessor& fm, const juce::File& outDir)
 {
     bool ok = true;
     const std::vector<NoteEvent> ev { { 0.0, 69, true }, { 1.0, 69, false } }; // A4 = 440Hz
@@ -521,8 +521,8 @@ float maxJump (const juce::AudioBuffer<float>& a, int from, int to)
     return m;
 }
 
-// 音色ファイル（.afm）の検査
-bool voiceFileTest (AnalogFMProcessor& fm, const juce::File& outDir)
+// 音色ファイル（.hfm）の検査
+bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
 {
     bool ok = true;
     auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
@@ -566,7 +566,7 @@ bool voiceFileTest (AnalogFMProcessor& fm, const juce::File& outDir)
             if (std::abs (a[i] - b[i]) > m) { m = std::abs (a[i] - b[i]); at = i; }
         return m;
     };
-    const auto file = outDir.getChildFile ("test_voice.afm");
+    const auto file = outDir.getChildFile ("test_voice.hfm");
 
     // 1) でたらめな値で保存 → 別の値にして読み込み → 一致する。演奏環境の設定は変わらない
     randomise();
@@ -606,8 +606,8 @@ bool voiceFileTest (AnalogFMProcessor& fm, const juce::File& outDir)
     setParamValue (fm, "masterGain", 0.0f);
 
     // 2) 足りない値・知らない ID・範囲外・読めない値・新しい版
-    const auto odd = outDir.getChildFile ("test_odd.afm");
-    odd.replaceWithText (R"({ "format": "AnalogFM Voice", "version": 99, "name": "Odd",
+    const auto odd = outDir.getChildFile ("test_odd.hfm");
+    odd.replaceWithText (R"({ "format": "Diapason Voice", "version": 99, "name": "Odd",
       "params": { "op1_r1": 150, "op2_l1": -5, "fbMode": "FB Freq", "playMode": "Nope", "bogus": 1, "drift": 0.25 } })");
     report (U ("おかしなファイルも読める"), fm.loadVoice (odd, msg), msg);
     auto raw = [&] (const char* id) { return fm.apvts.getRawParameterValue (id)->load(); };
@@ -618,7 +618,7 @@ bool voiceFileTest (AnalogFMProcessor& fm, const juce::File& outDir)
 
     // 3) 音色ファイルでないものは読まず、今の音色はそのまま
     const auto before = values();
-    const auto bad = outDir.getChildFile ("test_bad.afm");
+    const auto bad = outDir.getChildFile ("test_bad.hfm");
     bad.replaceWithText (R"({ "format": "Something", "params": {} })");
     report (U ("形式違いは読み込まない"), ! fm.loadVoice (bad, msg) && maxDiff (before, values(), at) == 0.0f, msg);
     bad.replaceWithText ("not json");
@@ -630,7 +630,7 @@ bool voiceFileTest (AnalogFMProcessor& fm, const juce::File& outDir)
     juce::MemoryBlock st;
     fm.getStateInformation (st);
     std::unique_ptr<juce::AudioProcessor> other (createPluginFilter());
-    auto& fm2 = dynamic_cast<AnalogFMProcessor&> (*other);
+    auto& fm2 = dynamic_cast<DiapasonProcessor&> (*other);
     fm2.setStateInformation (st.getData(), (int) st.getSize());
     report (U ("状態の復元: 音色名・ファイル・編集済み"),
             fm2.getVoiceInfo().name == info.name && fm2.getVoiceFile() == file && fm2.isVoiceModified(),
@@ -654,7 +654,7 @@ bool voiceFileTest (AnalogFMProcessor& fm, const juce::File& outDir)
 }
 
 // ライブラリー（音色フォルダーの一覧・絞り込み・Library ページ）の検査。仮のフォルダーを使う
-bool libraryTest (AnalogFMProcessor& fm, const juce::File& outDir)
+bool libraryTest (DiapasonProcessor& fm, const juce::File& outDir)
 {
     bool ok = true;
     auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
@@ -670,14 +670,14 @@ bool libraryTest (AnalogFMProcessor& fm, const juce::File& outDir)
 
     struct V { const char* path; const char* name; const char* category; std::vector<const char*> tags; const char* comment; };
     const V voices[] = {
-        { "Soft Brass.afm",              "Soft Brass",  "Brass", { "明るい", "太い" }, "" },
-        { "Brass/Big Brass.afm",         "Big Brass",   "Brass", { "太い" }, "ユニゾン強め" },
-        { "Brass/old/Old Brass.afm",     "Old Brass",   "Brass", { "作りかけ" }, "" },
-        { "Pads/Warm Pad.afm",           "Warm Pad",    "Pad",   { "温かい", "ゆっくり立ち上がる" }, "" },
-        { "Pads/Glass Pad.afm",          "Glass Pad",   "Pad",   { "明るい", "金属的", "自作タグ" }, "" },
-        { "Keys/E.Piano 1.afm",          "E.Piano 1",   "E.Piano", { "明るい" }, "DX7 ROM1A から" },
-        { "Keys/E.Piano 10.afm",         "E.Piano 10",  "E.Piano", {}, "" },
-        { "Keys/E.Piano 2.afm",          "E.Piano 2",   "E.Piano", {}, "" },
+        { "Soft Brass.hfm",              "Soft Brass",  "Brass", { "明るい", "太い" }, "" },
+        { "Brass/Big Brass.hfm",         "Big Brass",   "Brass", { "太い" }, "ユニゾン強め" },
+        { "Brass/old/Old Brass.hfm",     "Old Brass",   "Brass", { "作りかけ" }, "" },
+        { "Pads/Warm Pad.hfm",           "Warm Pad",    "Pad",   { "温かい", "ゆっくり立ち上がる" }, "" },
+        { "Pads/Glass Pad.hfm",          "Glass Pad",   "Pad",   { "明るい", "金属的", "自作タグ" }, "" },
+        { "Keys/E.Piano 1.hfm",          "E.Piano 1",   "E.Piano", { "明るい" }, "DX7 ROM1A から" },
+        { "Keys/E.Piano 10.hfm",         "E.Piano 10",  "E.Piano", {}, "" },
+        { "Keys/E.Piano 2.hfm",          "E.Piano 2",   "E.Piano", {}, "" },
     };
     juce::String msg;
     for (const auto& v : voices)
@@ -692,7 +692,7 @@ bool libraryTest (AnalogFMProcessor& fm, const juce::File& outDir)
         fm.saveVoice (root.getChildFile (U (v.path)), info, msg);
     }
     root.getChildFile ("Empty").createDirectory();
-    root.getChildFile ("Pads/broken.afm").replaceWithText ("{ broken");
+    root.getChildFile ("Pads/broken.hfm").replaceWithText ("{ broken");
     root.getChildFile ("Pads/readme.txt").replaceWithText ("not a voice");
 
     const auto c = VoiceLibrary::scan (root);
@@ -743,7 +743,7 @@ bool libraryTest (AnalogFMProcessor& fm, const juce::File& outDir)
     // Library ページ: 一覧から選ぶと読み込む。編集中なら確認を出す
     fm.initVoice();
     std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
-    auto& ed = dynamic_cast<AnalogFMEditor&> (*editor);
+    auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
     ed.setPage (4);
     auto& lib = ed.getLibrary();
     report (U ("ページを開くと一覧を読む"), lib.getNumShown() == 8, juce::String (lib.getNumShown()));
@@ -776,11 +776,11 @@ bool libraryTest (AnalogFMProcessor& fm, const juce::File& outDir)
     confirm.pressDiscard();
     report (U ("Init: 破棄なら初期化"), fm.getVoiceInfo().name == "Init" && ! fm.isVoiceModified(), fm.getVoiceInfo().name);
 
-    const auto bigBrass = root.getChildFile ("Brass/Big Brass.afm");
+    const auto bigBrass = root.getChildFile ("Brass/Big Brass.hfm");
     ed.openVoiceWithConfirm (bigBrass);
     report (U ("Open: 編集していなければすぐ開く"), ! confirm.isVisible() && fm.getVoiceInfo().name == "Big Brass", "");
     setParamValue (fm, "op1_r1", 7.0f);
-    ed.openVoiceWithConfirm (root.getChildFile ("Pads/Warm Pad.afm"));
+    ed.openVoiceWithConfirm (root.getChildFile ("Pads/Warm Pad.hfm"));
     report (U ("Open: 確認を出す"), confirm.isVisible() && fm.getVoiceInfo().name == "Big Brass", "");
     confirm.pressSave();
     report (U ("Open: 保存してから開く"), fm.getVoiceInfo().name == "Warm Pad" && ! fm.isVoiceModified(), fm.getVoiceInfo().name);
@@ -809,14 +809,14 @@ bool libraryTest (AnalogFMProcessor& fm, const juce::File& outDir)
     editor.reset();
 
     fm.initVoice();
-    fm.loadVoice (root.getChildFile ("Pads/Glass Pad.afm"), msg);
+    fm.loadVoice (root.getChildFile ("Pads/Glass Pad.hfm"), msg);
     snapshot (fm, outDir, "library", 4);
     VoiceFile::folderOverride() = juce::File();
     return ok;
 }
 
 // 整理画面（バンク間の移動・コピー、一括設定、削除、バンク・タグ候補の管理）の検査
-bool organizerTest (AnalogFMProcessor& fm, const juce::File& outDir)
+bool organizerTest (DiapasonProcessor& fm, const juce::File& outDir)
 {
     bool ok = true;
     auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
@@ -841,15 +841,15 @@ bool organizerTest (AnalogFMProcessor& fm, const juce::File& outDir)
             info.tags.add (U (t));
         fm.saveVoice (root.getChildFile (U (path)), info, msg);
     };
-    make ("A/One.afm", "One", { "明るい" });
-    make ("A/Two.afm", "Two", { "明るい", "太い" });
-    make ("B/One.afm", "One", {});
-    make ("Loose.afm", "Loose", {});
+    make ("A/One.hfm", "One", { "明るい" });
+    make ("A/Two.hfm", "Two", { "明るい", "太い" });
+    make ("B/One.hfm", "One", {});
+    make ("Loose.hfm", "Loose", {});
     fm.initVoice();
-    fm.loadVoice (root.getChildFile ("A/One.afm"), msg);
+    fm.loadVoice (root.getChildFile ("A/One.hfm"), msg);
     setParamValue (fm, "op1_r1", 11.0f);  // 編集中のまま整理しても、編集中のまま
     std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
-    auto& ed = dynamic_cast<AnalogFMEditor&> (*editor);
+    auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
     ed.setPage (4);
     auto& lib = ed.getLibrary();
     lib.setOrganizing (true);
@@ -869,15 +869,15 @@ bool organizerTest (AnalogFMProcessor& fm, const juce::File& outDir)
     prompt.press (0);  // 番号を付ける
     juce::StringArray rn = R.names();
     VoiceFile::Info info;
-    VoiceFile::readInfo (root.getChildFile ("B/One 2.afm"), info);
+    VoiceFile::readInfo (root.getChildFile ("B/One 2.hfm"), info);
     report (U ("番号を付けてコピー（ファイル内の名前も）"), rn == juce::StringArray { "One", "One 2", "Two" } && info.name == "One 2", rn.joinIntoString (","));
 
     L.selectByName ({ "One" });
     org.transferSelection (L, true);
     prompt.press (1);  // 上書き
-    VoiceFile::readInfo (root.getChildFile ("B/One.afm"), info);
+    VoiceFile::readInfo (root.getChildFile ("B/One.hfm"), info);
     report (U ("上書きで移動（今の音色のつながりも移る）"), L.names() == juce::StringArray { "Two" } && info.tags.contains (U ("明るい"))
-                && fm.getVoiceFile() == root.getChildFile ("B/One.afm") && fm.isVoiceModified(),
+                && fm.getVoiceFile() == root.getChildFile ("B/One.hfm") && fm.isVoiceModified(),
             fm.getVoiceFile().getRelativePathFrom (root));
 
     R.selectByName ({ "One", "Two" });
@@ -885,15 +885,15 @@ bool organizerTest (AnalogFMProcessor& fm, const juce::File& outDir)
     org.addTagToSelection (U ("硬い"));
     org.removeTagFromSelection (U ("明るい"));
     VoiceFile::Info two;
-    VoiceFile::readInfo (root.getChildFile ("B/One.afm"), info);
-    VoiceFile::readInfo (root.getChildFile ("B/Two.afm"), two);
+    VoiceFile::readInfo (root.getChildFile ("B/One.hfm"), info);
+    VoiceFile::readInfo (root.getChildFile ("B/Two.hfm"), two);
     report (U ("まとめてカテゴリー・タグ"), info.category == "Brass" && two.category == "Brass" && info.tags == juce::StringArray { U ("硬い") }
                 && two.tags == juce::StringArray { U ("太い"), U ("硬い") },
             two.tags.joinIntoString (","));
     report (U ("今の音色の情報にも反映"), fm.getVoiceInfo().category == "Brass" && fm.getVoiceInfo().tags.contains (U ("硬い")) && fm.isVoiceModified(), "");
     VoiceFile::Parsed parsed;
     juce::String err;
-    report (U ("書き換えてもパラメーターはそのまま読める"), VoiceFile::parse (root.getChildFile ("B/Two.afm").loadFileAsString(), fm, parsed, err)
+    report (U ("書き換えてもパラメーターはそのまま読める"), VoiceFile::parse (root.getChildFile ("B/Two.hfm").loadFileAsString(), fm, parsed, err)
                 && parsed.missing == 0 && parsed.invalid == 0, err);
 
     // 同じバンクの間では送らない
@@ -909,7 +909,7 @@ bool organizerTest (AnalogFMProcessor& fm, const juce::File& outDir)
     report (U ("バンクを作る"), root.getChildFile ("C").isDirectory() && L.bank == "C", L.bank);
     org.renameBank (R, "Brass Bank");
     report (U ("バンクの名前を変える（今の音色のつながりも）"), R.bank == "Brass Bank" && ! root.getChildFile ("B").exists()
-                && fm.getVoiceFile() == root.getChildFile ("Brass Bank/One.afm") && fm.getVoiceFile().existsAsFile(),
+                && fm.getVoiceFile() == root.getChildFile ("Brass Bank/One.hfm") && fm.getVoiceFile().existsAsFile(),
             fm.getVoiceFile().getRelativePathFrom (root));
     org.askDeleteBank (R);
     report (U ("空でないバンクは削除できない"), prompt.isVisible() && root.getChildFile ("Brass Bank").isDirectory(), prompt.getText());
@@ -925,21 +925,21 @@ bool organizerTest (AnalogFMProcessor& fm, const juce::File& outDir)
     org.askRenameTag (U ("硬い"), U ("固め"));
     report (U ("名前変更は確認を出す"), prompt.isVisible(), prompt.getText());
     prompt.press (0);
-    VoiceFile::readInfo (root.getChildFile ("Brass Bank/Two.afm"), two);
+    VoiceFile::readInfo (root.getChildFile ("Brass Bank/Two.hfm"), two);
     report (U ("名前変更: 候補の位置はそのまま、ファイルも書き換え"), VoiceFile::tagCandidates().indexOf (U ("固め")) == pos && ! VoiceFile::tagCandidates().contains (U ("硬い"))
                 && two.tags == juce::StringArray { U ("太い"), U ("固め") } && fm.getVoiceInfo().tags.contains (U ("固め")),
             two.tags.joinIntoString (","));
     org.askRenameTag (U ("固め"), U ("太い"));
     report (U ("既にある名前なら統合の確認"), prompt.isVisible() && prompt.getText().contains (U ("統合")), prompt.getText());
     prompt.press (0);
-    VoiceFile::readInfo (root.getChildFile ("Brass Bank/Two.afm"), two);
-    VoiceFile::readInfo (root.getChildFile ("Brass Bank/One.afm"), info);
+    VoiceFile::readInfo (root.getChildFile ("Brass Bank/Two.hfm"), two);
+    VoiceFile::readInfo (root.getChildFile ("Brass Bank/One.hfm"), info);
     report (U ("統合: 重ならない・候補から消える"), two.tags == juce::StringArray { U ("太い") } && info.tags == juce::StringArray { U ("太い") }
                 && ! VoiceFile::tagCandidates().contains (U ("固め")),
             two.tags.joinIntoString (",") + " / " + info.tags.joinIntoString (","));
     org.askDeleteTag (U ("太い"));
     prompt.press (0);
-    VoiceFile::readInfo (root.getChildFile ("Brass Bank/Two.afm"), two);
+    VoiceFile::readInfo (root.getChildFile ("Brass Bank/Two.hfm"), two);
     report (U ("タグを削除（ファイルからも）"), two.tags.isEmpty() && ! VoiceFile::tagCandidates().contains (U ("太い")), "");
     const auto before = VoiceFile::tagCandidates();
     org.moveTagCandidate (before[1], -1);
@@ -950,7 +950,7 @@ bool organizerTest (AnalogFMProcessor& fm, const juce::File& outDir)
     org.askDeleteSelection();
     report (U ("削除は確認を出す"), prompt.isVisible(), prompt.getText());
     prompt.press (2);
-    report (U ("やめたら消さない"), root.getChildFile ("Brass Bank/One 2.afm").existsAsFile(), "");
+    report (U ("やめたら消さない"), root.getChildFile ("Brass Bank/One 2.hfm").existsAsFile(), "");
     R.selectByName ({ "One 2", "One" });
     org.askDeleteSelection();
     prompt.press (0);
@@ -983,7 +983,7 @@ bool organizerTest (AnalogFMProcessor& fm, const juce::File& outDir)
 }
 
 // .syx の取り込みの検査
-bool importTest (AnalogFMProcessor& fm, const juce::File& outDir)
+bool importTest (DiapasonProcessor& fm, const juce::File& outDir)
 {
     bool ok = true;
     auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
@@ -1008,7 +1008,7 @@ bool importTest (AnalogFMProcessor& fm, const juce::File& outDir)
     setParamValue (fm, "op1_r1", 13.0f);  // 編集中の音は取り込みで変わらない
     setParamValue (fm, "drift", 0.7f);
     std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
-    auto& ed = dynamic_cast<AnalogFMEditor&> (*editor);
+    auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
     ed.setPage (4);
     auto& lib = ed.getLibrary();
     auto& imp = lib.getImporter();
@@ -1028,7 +1028,7 @@ bool importTest (AnalogFMProcessor& fm, const juce::File& outDir)
     imp.setDigital (true);
     imp.startImport();
     const auto bankDir = root.getChildFile (bankName);
-    const auto files = bankDir.findChildFiles (juce::File::findFiles, false, "*.afm");
+    const auto files = bankDir.findChildFiles (juce::File::findFiles, false, "*.hfm");
     report (U ("選んだ音色だけ、.syx の名前のバンクに"), files.size() == 2 && ! imp.isVisible(), juce::String (files.size()));
     report (U ("今の音は変わらない"), std::abs (fm.apvts.getRawParameterValue ("op1_r1")->load() - 13.0f) < 0.01f && fm.isVoiceModified(), "");
     report (U ("Library はそのバンクを表示"), lib.getNumShown() == 2, juce::String (lib.getNumShown()));
@@ -1073,7 +1073,7 @@ bool importTest (AnalogFMProcessor& fm, const juce::File& outDir)
     auto& prompt = imp.getPrompt();
     report (U ("同じ名前があれば確認"), prompt.isVisible() && imp.isVisible(), prompt.getText());
     prompt.press (0);  // 番号を付ける
-    const int total = bankDir.findChildFiles (juce::File::findFiles, false, "*.afm").size();
+    const int total = bankDir.findChildFiles (juce::File::findFiles, false, "*.hfm").size();
     report (U ("番号を付けて全部取り込む"), total == 2 + (int) parsed.voices.size(), juce::String (total));
     png = outDir.getChildFile ("editor_import_done.png");
     png.deleteFile();
@@ -1103,7 +1103,7 @@ bool importTest (AnalogFMProcessor& fm, const juce::File& outDir)
 }
 
 // Library の Osc 列（A / D / H）の検査
-bool oscColumnTest (AnalogFMProcessor& fm, const juce::File& outDir)
+bool oscColumnTest (DiapasonProcessor& fm, const juce::File& outDir)
 {
     bool ok = true;
     auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
@@ -1142,7 +1142,7 @@ bool oscColumnTest (AnalogFMProcessor& fm, const juce::File& outDir)
     }
     // 古いファイル: on / osc の値がない → ON・Analog
     {
-        const auto src = root.getChildFile ("Mixed.afm");
+        const auto src = root.getChildFile ("Mixed.hfm");
         juce::var json;
         juce::JSON::parse (src.loadFileAsString(), json);
         auto* params = json.getProperty ("params", {}).getDynamicObject();
@@ -1152,7 +1152,7 @@ bool oscColumnTest (AnalogFMProcessor& fm, const juce::File& outDir)
             params->removeProperty (juce::Identifier (OpParam::id (op, OpParam::enabled)));
         }
         json.getDynamicObject()->setProperty ("name", "Old File");
-        root.getChildFile ("Old File.afm").replaceWithText (juce::JSON::toString (json));
+        root.getChildFile ("Old File.hfm").replaceWithText (juce::JSON::toString (json));
     }
 
     const auto contents = VoiceLibrary::scan (root);
@@ -1172,7 +1172,7 @@ bool oscColumnTest (AnalogFMProcessor& fm, const juce::File& outDir)
 
     fm.initVoice();
     std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
-    auto& ed = dynamic_cast<AnalogFMEditor&> (*editor);
+    auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
     ed.setPage (4);
     auto& lib = ed.getLibrary();
     lib.rescan();
@@ -1201,7 +1201,7 @@ bool oscColumnTest (AnalogFMProcessor& fm, const juce::File& outDir)
 }
 
 // 鍵盤の表示 On/Off の検査
-bool miniKeyboardTest (AnalogFMProcessor& fm, const juce::File& outDir)
+bool miniKeyboardTest (DiapasonProcessor& fm, const juce::File& outDir)
 {
     bool ok = true;
     auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
@@ -1215,7 +1215,7 @@ bool miniKeyboardTest (AnalogFMProcessor& fm, const juce::File& outDir)
     int shownH = 0, hiddenH = 0;
     {
         std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
-        auto& ed = dynamic_cast<AnalogFMEditor&> (*editor);
+        auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
         shownH = ed.getHeight();
         const int keysH = ed.getKeyboard().getHeight();
         ed.setMiniKeyboardShown (false);
@@ -1259,7 +1259,7 @@ bool miniKeyboardTest (AnalogFMProcessor& fm, const juce::File& outDir)
     return ok;
 }
 
-bool reviewTest (AnalogFMProcessor& fm)
+bool reviewTest (DiapasonProcessor& fm)
 {
     bool ok = true;
     auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
@@ -1361,7 +1361,7 @@ bool reviewTest (AnalogFMProcessor& fm)
     return ok;
 }
 
-bool unisonTest (AnalogFMProcessor& fm, const juce::File& outDir, const juce::File& syx)
+bool unisonTest (DiapasonProcessor& fm, const juce::File& outDir, const juce::File& syx)
 {
     bool ok = true;
     auto check = [&ok] (const juce::String& what, bool good, const juce::String& detail)
@@ -1487,7 +1487,7 @@ int main (int argc, char** argv)
     std::unique_ptr<juce::AudioProcessor> proc (createPluginFilter());
     proc->setPlayConfigDetails (0, 2, kSr, kBlock);
     proc->prepareToPlay (kSr, kBlock);
-    auto& fm = dynamic_cast<AnalogFMProcessor&> (*proc);
+    auto& fm = dynamic_cast<DiapasonProcessor&> (*proc);
     bool allOk = true;
 
     // --as-digital: .syx の音色を Digital で鳴らす（引数の並びからは取り除く）

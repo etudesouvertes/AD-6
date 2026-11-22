@@ -20,7 +20,7 @@ struct Contents
 {
     std::vector<Entry> entries;
     juce::StringArray banks;  // 直下のフォルダー（音色がなくても並べる）
-    int unreadable = 0;       // 読めなかった .afm の数
+    int unreadable = 0;       // 読めなかった .hfm の数
 };
 
 // root からの相対位置で、一番上のフォルダー名（直下なら空文字）

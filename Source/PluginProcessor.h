@@ -9,11 +9,11 @@
 #include "AudioTap.h"
 #include "VoiceFile.h"
 
-class AnalogFMProcessor final : public juce::AudioProcessor
+class DiapasonProcessor final : public juce::AudioProcessor
 {
 public:
-    AnalogFMProcessor();
-    ~AnalogFMProcessor() override = default;
+    DiapasonProcessor();
+    ~DiapasonProcessor() override = default;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -49,7 +49,7 @@ public:
     void applyBankVoice (int index);
     // .syx の音色をパラメーターの値（つまみの単位）に。DX7 にない値は含めない
     static std::vector<std::pair<juce::String, float>> syxVoiceValues (const DX7Sysex::Voice& v, bool oscDigital);
-    // .syx の音色を .afm に書き出す（今の音には触れない）。DX7 にない値は初期値
+    // .syx の音色を .hfm に書き出す（今の音には触れない）。DX7 にない値は初期値
     bool writeSyxVoiceFile (const DX7Sysex::Voice& v, bool oscDigital, const VoiceFile::Info& info, const juce::File& file);
     void initVoice();  // 全パラメーターを初期値へ（サイン波1つ）
     bool isOperatorOn (int op) const { return opRaw[(size_t) op][OpParam::enabled]->load() > 0.5f; }
@@ -71,7 +71,7 @@ public:
     int getBankVoiceIndex() const { return bankVoiceIndex; }
     int getBankVersion() const { return bankVersion; }
 
-    // 今の音色（名前・カテゴリー・タグ・メモと、つながっている .afm ファイル）。メッセージスレッドから使う
+    // 今の音色（名前・カテゴリー・タグ・メモと、つながっている .hfm ファイル）。メッセージスレッドから使う
     VoiceFile::Info getVoiceInfo() const;
     juce::File getVoiceFile() const;
     int getVoiceVersion() const { return voiceVersion.load(); }  // 音色の情報が変わるたびに増える
@@ -143,5 +143,5 @@ private:
     FMSynth synth { voiceParams };
     juce::SmoothedValue<float> gainSmoothed;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AnalogFMProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DiapasonProcessor)
 };

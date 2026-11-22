@@ -2,7 +2,7 @@
 #include "PluginEditor.h"
 
 //==============================================================================
-AnalogFMProcessor::AnalogFMProcessor()
+DiapasonProcessor::DiapasonProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PARAMS", createLayout())
 {
@@ -48,7 +48,7 @@ AnalogFMProcessor::AnalogFMProcessor()
     setCurrentVoice ({}, {}, false);
 }
 
-juce::AudioProcessorValueTreeState::ParameterLayout AnalogFMProcessor::createLayout()
+juce::AudioProcessorValueTreeState::ParameterLayout DiapasonProcessor::createLayout()
 {
     using namespace juce;
     AudioProcessorValueTreeState::ParameterLayout layout;
@@ -151,7 +151,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AnalogFMProcessor::createLay
     return layout;
 }
 
-void AnalogFMProcessor::updateVoiceParams()
+void DiapasonProcessor::updateVoiceParams()
 {
     using namespace OpParam;
     for (size_t op = 0; op < 6; ++op)
@@ -212,13 +212,13 @@ void AnalogFMProcessor::updateVoiceParams()
 }
 
 //==============================================================================
-void AnalogFMProcessor::setParam (const juce::String& id, float value)
+void DiapasonProcessor::setParam (const juce::String& id, float value)
 {
     if (auto* p = apvts.getParameter (id))
         p->setValueNotifyingHost (p->convertTo0to1 (value));
 }
 
-void AnalogFMProcessor::resetToDefaults()
+void DiapasonProcessor::resetToDefaults()
 {
     for (auto* p : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
@@ -227,7 +227,7 @@ void AnalogFMProcessor::resetToDefaults()
                 rp->setValueNotifyingHost (rp->getDefaultValue());
 }
 
-void AnalogFMProcessor::toggleOperator (int op)
+void DiapasonProcessor::toggleOperator (int op)
 {
     if (auto* p = apvts.getParameter (OpParam::id (op, OpParam::enabled)))
     {
@@ -237,7 +237,7 @@ void AnalogFMProcessor::toggleOperator (int op)
     }
 }
 
-void AnalogFMProcessor::setSyxOscDigital (bool digital)
+void DiapasonProcessor::setSyxOscDigital (bool digital)
 {
     syxOscDigital = digital;
     if (bankVoiceIndex >= 0)
@@ -250,7 +250,7 @@ void AnalogFMProcessor::setSyxOscDigital (bool digital)
     }
 }
 
-void AnalogFMProcessor::initVoice()
+void DiapasonProcessor::initVoice()
 {
     resetToDefaults();
     bankVoiceIndex = -1;
@@ -258,8 +258,8 @@ void AnalogFMProcessor::initVoice()
 }
 
 //==============================================================================
-// 今の音色・.afm ファイル
-std::vector<float> AnalogFMProcessor::currentVoiceValues() const
+// 今の音色・.hfm ファイル
+std::vector<float> DiapasonProcessor::currentVoiceValues() const
 {
     std::vector<float> values;
     for (auto* p : getParameters())
@@ -268,7 +268,7 @@ std::vector<float> AnalogFMProcessor::currentVoiceValues() const
     return values;
 }
 
-void AnalogFMProcessor::setCurrentVoice (const VoiceFile::Info& info, const juce::File& file, bool modified)
+void DiapasonProcessor::setCurrentVoice (const VoiceFile::Info& info, const juce::File& file, bool modified)
 {
     auto values = currentVoiceValues();
     {
@@ -281,13 +281,13 @@ void AnalogFMProcessor::setCurrentVoice (const VoiceFile::Info& info, const juce
     ++voiceVersion;
 }
 
-VoiceFile::Info AnalogFMProcessor::getVoiceInfo() const
+VoiceFile::Info DiapasonProcessor::getVoiceInfo() const
 {
     const juce::ScopedLock sl (voiceLock);
     return voiceInfo;
 }
 
-VoiceFile::OscSummary AnalogFMProcessor::getOscSummary() const
+VoiceFile::OscSummary DiapasonProcessor::getOscSummary() const
 {
     return VoiceFile::summariseOsc ([this] (int op) -> std::pair<bool, bool>
     {
@@ -296,13 +296,13 @@ VoiceFile::OscSummary AnalogFMProcessor::getOscSummary() const
     });
 }
 
-juce::File AnalogFMProcessor::getVoiceFile() const
+juce::File DiapasonProcessor::getVoiceFile() const
 {
     const juce::ScopedLock sl (voiceLock);
     return voiceFile;
 }
 
-bool AnalogFMProcessor::isVoiceModified() const
+bool DiapasonProcessor::isVoiceModified() const
 {
     const auto values = currentVoiceValues();
     const juce::ScopedLock sl (voiceLock);
@@ -314,7 +314,7 @@ bool AnalogFMProcessor::isVoiceModified() const
     return false;
 }
 
-bool AnalogFMProcessor::saveVoice (const juce::File& file, const VoiceFile::Info& infoIn, juce::String& message)
+bool DiapasonProcessor::saveVoice (const juce::File& file, const VoiceFile::Info& infoIn, juce::String& message)
 {
     auto info = infoIn;
     const auto now = juce::Time::getCurrentTime().toISO8601 (true);
@@ -333,7 +333,7 @@ bool AnalogFMProcessor::saveVoice (const juce::File& file, const VoiceFile::Info
     return true;
 }
 
-bool AnalogFMProcessor::writeSyxVoiceFile (const DX7Sysex::Voice& v, bool oscDigital, const VoiceFile::Info& infoIn, const juce::File& file)
+bool DiapasonProcessor::writeSyxVoiceFile (const DX7Sysex::Voice& v, bool oscDigital, const VoiceFile::Info& infoIn, const juce::File& file)
 {
     std::map<juce::String, float> normalised;
     for (const auto& [paramId, value] : syxVoiceValues (v, oscDigital))
@@ -350,7 +350,7 @@ bool AnalogFMProcessor::writeSyxVoiceFile (const DX7Sysex::Voice& v, bool oscDig
     return file.getParentDirectory().createDirectory() && file.replaceWithText (text, false, false, "\n");
 }
 
-void AnalogFMProcessor::relinkVoice (const juce::File& file, const VoiceFile::Info* info)
+void DiapasonProcessor::relinkVoice (const juce::File& file, const VoiceFile::Info* info)
 {
     {
         const juce::ScopedLock sl (voiceLock);
@@ -365,7 +365,7 @@ void AnalogFMProcessor::relinkVoice (const juce::File& file, const VoiceFile::In
     ++voiceVersion;
 }
 
-bool AnalogFMProcessor::loadVoice (const juce::File& file, juce::String& message)
+bool DiapasonProcessor::loadVoice (const juce::File& file, juce::String& message)
 {
     VoiceFile::Parsed parsed;
     juce::String error;
@@ -398,7 +398,7 @@ bool AnalogFMProcessor::loadVoice (const juce::File& file, juce::String& message
 
 //==============================================================================
 // DX7 .syx
-bool AnalogFMProcessor::loadSyx (const juce::MemoryBlock& data, const juce::String& name, juce::String& message)
+bool DiapasonProcessor::loadSyx (const juce::MemoryBlock& data, const juce::String& name, juce::String& message)
 {
     auto result = DX7Sysex::parse (data);
     if (! result.error.isEmpty())
@@ -419,7 +419,7 @@ bool AnalogFMProcessor::loadSyx (const juce::MemoryBlock& data, const juce::Stri
     return true;
 }
 
-juce::StringArray AnalogFMProcessor::getBankVoiceNames() const
+juce::StringArray DiapasonProcessor::getBankVoiceNames() const
 {
     juce::StringArray names;
     for (const auto& v : bankVoices)
@@ -427,7 +427,7 @@ juce::StringArray AnalogFMProcessor::getBankVoiceNames() const
     return names;
 }
 
-std::vector<std::pair<juce::String, float>> AnalogFMProcessor::syxVoiceValues (const DX7Sysex::Voice& v, bool oscDigital)
+std::vector<std::pair<juce::String, float>> DiapasonProcessor::syxVoiceValues (const DX7Sysex::Voice& v, bool oscDigital)
 {
     std::vector<std::pair<juce::String, float>> values;
     auto setParam = [&values] (const juce::String& paramId, float value) { values.push_back ({ paramId, value }); };
@@ -485,7 +485,7 @@ std::vector<std::pair<juce::String, float>> AnalogFMProcessor::syxVoiceValues (c
     return values;
 }
 
-void AnalogFMProcessor::applyBankVoice (int index)
+void DiapasonProcessor::applyBankVoice (int index)
 {
     if (! juce::isPositiveAndBelow (index, (int) bankVoices.size()))
         return;
@@ -503,7 +503,7 @@ void AnalogFMProcessor::applyBankVoice (int index)
 }
 
 //==============================================================================
-void AnalogFMProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+void DiapasonProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     maxChunk = juce::jmax (1, samplesPerBlock);
     scopeTap.sampleRate.store (sampleRate);
@@ -520,13 +520,13 @@ void AnalogFMProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     gainSmoothed.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (gainRaw->load()));
 }
 
-bool AnalogFMProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+bool DiapasonProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto& out = layouts.getMainOutputChannelSet();
     return out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
 }
 
-void AnalogFMProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void DiapasonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
@@ -556,7 +556,7 @@ void AnalogFMProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 }
 
 // 2倍のサンプルレートでシンセを鳴らし、フィルターをかけて元のレートに戻す（FMの折り返しノイズ対策）
-void AnalogFMProcessor::renderChunk (juce::dsp::AudioBlock<float>& block, const juce::MidiBuffer& midi, int startSample)
+void DiapasonProcessor::renderChunk (juce::dsp::AudioBlock<float>& block, const juce::MidiBuffer& midi, int startSample)
 {
     constexpr int factor = 1 << kOversamplingOrder;
     const int len = (int) block.getNumSamples();
@@ -580,12 +580,12 @@ void AnalogFMProcessor::renderChunk (juce::dsp::AudioBlock<float>& block, const 
     oversampling->processSamplesDown (block);
 }
 
-juce::AudioProcessorEditor* AnalogFMProcessor::createEditor()
+juce::AudioProcessorEditor* DiapasonProcessor::createEditor()
 {
-    return new AnalogFMEditor (*this);
+    return new DiapasonEditor (*this);
 }
 
-void AnalogFMProcessor::getStateInformation (juce::MemoryBlock& destData)
+void DiapasonProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("pcKeyOctave", pcKeyOctave.load(), nullptr);
@@ -606,7 +606,7 @@ void AnalogFMProcessor::getStateInformation (juce::MemoryBlock& destData)
         copyXmlToBinary (*xml, destData);
 }
 
-void AnalogFMProcessor::setStateInformation (const void* data, int sizeInBytes)
+void DiapasonProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
@@ -662,5 +662,5 @@ void AnalogFMProcessor::setStateInformation (const void* data, int sizeInBytes)
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
-    return new AnalogFMProcessor();
+    return new DiapasonProcessor();
 }

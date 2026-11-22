@@ -10,12 +10,12 @@
 #include "VoiceConfirmDialog.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
-class AnalogFMEditor final : public juce::AudioProcessorEditor,
+class DiapasonEditor final : public juce::AudioProcessorEditor,
                              private juce::Timer
 {
 public:
-    explicit AnalogFMEditor (AnalogFMProcessor&);
-    ~AnalogFMEditor() override;
+    explicit DiapasonEditor (DiapasonProcessor&);
+    ~DiapasonEditor() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -43,7 +43,7 @@ private:
     void updateEnvelopeViews();
     void refreshBankBox();
     void chooseSyxFile();
-    void saveVoice();     // つながっている .afm に上書き（なければ名前を付けて保存）
+    void saveVoice();     // つながっている .hfm に上書き（なければ名前を付けて保存）
     void openVoiceFile();
     void updateVoiceLabel();
     void chooseLibraryVoice (const juce::File& file);  // 編集中なら確認を出してから読み込む
@@ -51,13 +51,13 @@ private:
     void confirmDiscard (const juce::String& actionName, std::function<void()> action, std::function<void()> cancelled = {});
     void saveThen (std::function<void()> action, std::function<void()> cancelled);  // 保存が済んだら action
 
-    AnalogFMProcessor& processor;
-    AnalogFMLookAndFeel lnf;
+    DiapasonProcessor& processor;
+    DiapasonLookAndFeel lnf;
 
     juce::ComboBox fmModeBox, fbModeBox, syxOscBox;
     ReselectComboBox bankBox;  // 選択中の音色をもう一度選ぶと読み込み直す
     juce::TextButton initButton { "Init" }, loadButton { "Load .syx" };
-    // 今の音色と .afm ファイルの操作
+    // 今の音色と .hfm ファイルの操作
     juce::Label voiceNameLabel;
     juce::TextButton openVoiceButton { "Open" }, saveVoiceButton { "Save" }, saveVoiceAsButton { "Save As" };
     VoiceSaveDialog saveDialog;
@@ -98,9 +98,9 @@ private:
     void focusKeyboard();  // PC キーボードで弾けるよう、鍵盤にキー入力を向ける
     struct ClickFocus final : public juce::MouseListener
     {
-        explicit ClickFocus (AnalogFMEditor& e) : editor (e) {}
+        explicit ClickFocus (DiapasonEditor& e) : editor (e) {}
         void mouseDown (const juce::MouseEvent& e) override;
-        AnalogFMEditor& editor;
+        DiapasonEditor& editor;
     };
     ClickFocus clickFocus { *this };
     juce::Rectangle<int> globalPanel, algPanel;
@@ -113,5 +113,5 @@ private:
     juce::TooltipWindow tooltipWindow { this, 600 };
     juce::ComboBox pcKeyBox;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AnalogFMEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DiapasonEditor)
 };

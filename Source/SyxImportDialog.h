@@ -6,12 +6,12 @@
 #include "VoiceLibrary.h"
 #include "LibraryOrganizer.h"
 
-// .syx の取り込み（Library ページに重ねる）。選んだ音色を 1 音色 1 ファイルの .afm にしてバンクへ入れる。
+// .syx の取り込み（Library ページに重ねる）。選んだ音色を 1 音色 1 ファイルの .hfm にしてバンクへ入れる。
 // タグ = .syx のファイル名（元のバンク名）。カテゴリーは空（整理画面でまとめて設定する）
 class SyxImportDialog final : public juce::Component
 {
 public:
-    // .afm を書く（今の音には触れない）
+    // .hfm を書く（今の音には触れない）
     std::function<bool (const DX7Sysex::Voice&, bool digital, const VoiceFile::Info&, const juce::File&)> writeVoice;
     std::function<void (const juce::File&)> onFileOverwritten;  // 上書きしたファイル（今の音色のつながりを外す用）
     std::function<void (const juce::String& bank, int count, int failed)> onDone;

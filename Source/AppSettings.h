@@ -2,7 +2,7 @@
 
 #include <juce_core/juce_core.h>
 
-// アプリの設定（音色とは別。%APPDATA%\Etudes ouvertes\AnalogFM\settings.json、UTF-8 の JSON）
+// アプリの設定（音色とは別。%APPDATA%\Etudes ouvertes\Diapason\settings.json、UTF-8 の JSON）
 //   知らないキーは残したまま書き換える
 namespace AppSettings
 {
@@ -18,7 +18,7 @@ inline juce::File file()
     if (fileOverride() != juce::File())
         return fileOverride();
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-        .getChildFile ("Etudes ouvertes").getChildFile ("AnalogFM").getChildFile ("settings.json");
+        .getChildFile ("Etudes ouvertes").getChildFile ("Diapason").getChildFile ("settings.json");
 }
 
 inline juce::var read()
@@ -28,7 +28,7 @@ inline juce::var read()
     if (f.existsAsFile() && juce::JSON::parse (f.loadFileAsString(), v).wasOk() && v.getDynamicObject() != nullptr)
         return v;
     auto* o = new juce::DynamicObject();
-    o->setProperty ("format", "AnalogFM Settings");
+    o->setProperty ("format", "Diapason Settings");
     o->setProperty ("version", 1);
     return juce::var (o);
 }

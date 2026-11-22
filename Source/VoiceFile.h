@@ -3,14 +3,14 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "ParamDefs.h"
 
-// AnalogFM の音色ファイル（.afm）。中身は UTF-8 の JSON。
+// Diapason の音色ファイル（.hfm）。中身は UTF-8 の JSON。
 // パラメーターは ID 名と値（つまみに出る単位）の組で書くので、パラメーターが増えても古いファイルを読める。
 //   足りない値 → 初期値、知らない ID → 無視、範囲外 → 範囲内に収める
 namespace VoiceFile
 {
-inline constexpr const char* kFormat = "AnalogFM Voice";
+inline constexpr const char* kFormat = "Diapason Voice";
 inline constexpr int kVersion = 1;
-inline constexpr const char* kExtension = ".afm";
+inline constexpr const char* kExtension = ".hfm";
 
 // カテゴリーの候補（1 つだけ選ぶ）
 inline const juce::StringArray& categories()
@@ -49,7 +49,7 @@ inline juce::File defaultFolder()
         return folderOverride();
     // ドキュメントが OneDrive に移されていても、ホームフォルダー直下の Documents に置く
     return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Documents")
-        .getChildFile ("Etudes ouvertes").getChildFile ("AnalogFM").getChildFile ("Voices");
+        .getChildFile ("Etudes ouvertes").getChildFile ("Diapason").getChildFile ("Voices");
 }
 
 inline juce::String toText (const juce::var& v)
@@ -79,7 +79,7 @@ inline juce::StringArray tagCandidates()
 inline bool saveTagCandidates (const juce::StringArray& tags)
 {
     auto* o = new juce::DynamicObject();
-    o->setProperty ("format", "AnalogFM Tags");
+    o->setProperty ("format", "Diapason Tags");
     o->setProperty ("version", 1);
     juce::Array<juce::var> a;
     for (const auto& t : tags)
@@ -196,7 +196,7 @@ OscSummary summariseOsc (Fn&& opState)
     return s;
 }
 
-// .afm の params から。値がなければ初期値（ON・Analog）
+// .hfm の params から。値がなければ初期値（ON・Analog）
 inline OscSummary oscSummaryFromParams (const juce::var& params)
 {
     return summariseOsc ([&params] (int op) -> std::pair<bool, bool>
@@ -278,7 +278,7 @@ inline juce::String toJson (juce::AudioProcessor& proc, const Info& info, const 
     auto* root = new juce::DynamicObject();
     root->setProperty ("format", kFormat);
     root->setProperty ("version", kVersion);
-    root->setProperty ("app", "AnalogFM " + appVersion);
+    root->setProperty ("app", "Diapason " + appVersion);
     const auto infoVar = infoToVar (info);
     if (auto* infoObj = infoVar.getDynamicObject())
         for (const auto& prop : infoObj->getProperties())
@@ -312,7 +312,7 @@ inline bool parse (const juce::String& text, juce::AudioProcessor& proc, Parsed&
     }
     if (root.getProperty ("format", "").toString() != kFormat)
     {
-        error = juce::String::fromUTF8 ("AnalogFM の音色ファイルではありません");
+        error = juce::String::fromUTF8 ("Diapason の音色ファイルではありません");
         return false;
     }
     out.newerVersion = (int) root.getProperty ("version", 0) > kVersion;
