@@ -64,6 +64,7 @@ public:
     std::atomic<int> pcKeyOctave { 5 }; // 5 → Z = C3 (ノート60)
     // 画面下のミニスコープを表示するか。画面の設定、状態に保存する
     std::atomic<bool> miniScopeShown { true };
+    std::atomic<bool> miniKeyboardShown { true };  // 画面下の鍵盤（隠しても PC キーボードでは弾ける）
     juce::StringArray getBankVoiceNames() const;
     juce::String getBankName() const { return bankName; }
     int getBankVoiceIndex() const { return bankVoiceIndex; }

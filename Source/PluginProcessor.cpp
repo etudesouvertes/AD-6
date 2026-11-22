@@ -589,6 +589,7 @@ void AnalogFMProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("pcKeyOctave", pcKeyOctave.load(), nullptr);
     state.setProperty ("syxOscDigital", syxOscDigital, nullptr);
     state.setProperty ("miniScope", miniScopeShown.load(), nullptr);
+    state.setProperty ("miniKeyboard", miniKeyboardShown.load(), nullptr);
     state.setProperty ("voiceInfo", juce::JSON::toString (VoiceFile::infoToVar (getVoiceInfo()), true), nullptr);
     state.setProperty ("voiceFile", getVoiceFile().getFullPathName(), nullptr);
     state.setProperty ("voiceModified", isVoiceModified(), nullptr);
@@ -612,6 +613,7 @@ void AnalogFMProcessor::setStateInformation (const void* data, int sizeInBytes)
             pcKeyOctave = juce::jlimit (0, 9, (int) state.getProperty ("pcKeyOctave", 5));
             syxOscDigital = (bool) state.getProperty ("syxOscDigital", false);
             miniScopeShown = (bool) state.getProperty ("miniScope", true);
+            miniKeyboardShown = (bool) state.getProperty ("miniKeyboard", true);
 
             if (state.hasProperty ("syxData"))
             {

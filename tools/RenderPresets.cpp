@@ -1200,6 +1200,65 @@ bool oscColumnTest (AnalogFMProcessor& fm, const juce::File& outDir)
     return ok;
 }
 
+// 鍵盤の表示 On/Off の検査
+bool miniKeyboardTest (AnalogFMProcessor& fm, const juce::File& outDir)
+{
+    bool ok = true;
+    auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
+    auto report = [&] (const juce::String& name, bool pass, const juce::String& detail)
+    {
+        ok &= pass;
+        std::cout << (pass ? "OK  " : "NG  ") << name << ": " << detail << "\n";
+    };
+    fm.miniKeyboardShown = true;
+    fm.miniScopeShown = true;
+    int shownH = 0, hiddenH = 0;
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
+        auto& ed = dynamic_cast<AnalogFMEditor&> (*editor);
+        shownH = ed.getHeight();
+        const int keysH = ed.getKeyboard().getHeight();
+        ed.setMiniKeyboardShown (false);
+        hiddenH = ed.getHeight();
+        report (U ("隠すと鍵盤の高さぶん低くなる"), shownH - hiddenH == 64 + 10 && keysH > 0,
+                juce::String (shownH) + " -> " + juce::String (hiddenH) + " (keys " + juce::String (keysH) + ")");
+        report (U ("隠しても鍵盤は残り、キー入力を受けられる"), ed.getKeyboard().isVisible() && ed.getKeyboard().getHeight() == 0
+                    && ed.getKeyboard().getBottom() <= ed.getHeight(), juce::String (ed.getKeyboard().getHeight()));
+        ed.setMiniScopeShown (false);
+        const int bothHidden = ed.getHeight();
+        auto png = outDir.getChildFile ("editor_no_keyboard.png");
+        png.deleteFile();
+        if (auto os = png.createOutputStream())
+            juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()), *os);
+        std::cout << "PNG: " << png.getFullPathName() << "\n";
+        ed.setMiniScopeShown (true);
+        report (U ("ミニスコープだけ表示"), ed.getHeight() == hiddenH && bothHidden < hiddenH, juce::String (bothHidden));
+        png = outDir.getChildFile ("editor_no_keyboard_scope.png");
+        png.deleteFile();
+        if (auto os = png.createOutputStream())
+            juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()), *os);
+        std::cout << "PNG: " << png.getFullPathName() << "\n";
+        fm.editorBeingDeleted (editor.get());
+    }
+    // 保存と読み込み
+    juce::MemoryBlock state;
+    fm.getStateInformation (state);
+    fm.miniKeyboardShown = true;
+    fm.setStateInformation (state.getData(), (int) state.getSize());
+    report (U ("Off を保存して読み込む"), ! fm.miniKeyboardShown.load(), "");
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
+        report (U ("読み込んだ設定で開く"), editor->getHeight() == hiddenH, juce::String (editor->getHeight()));
+        fm.editorBeingDeleted (editor.get());
+    }
+    fm.miniKeyboardShown = true;
+    fm.getStateInformation (state);
+    fm.miniKeyboardShown = false;
+    fm.setStateInformation (state.getData(), (int) state.getSize());
+    report (U ("On を保存して読み込む"), fm.miniKeyboardShown.load(), "");
+    return ok;
+}
+
 bool reviewTest (AnalogFMProcessor& fm)
 {
     bool ok = true;
@@ -1483,7 +1542,7 @@ int main (int argc, char** argv)
     {
         const juce::File outDir { juce::String (argv[2]) };
         outDir.createDirectory();
-        const bool ok = libraryTest (fm, outDir) & organizerTest (fm, outDir) & importTest (fm, outDir) & oscColumnTest (fm, outDir);
+        const bool ok = libraryTest (fm, outDir) & organizerTest (fm, outDir) & importTest (fm, outDir) & oscColumnTest (fm, outDir) & miniKeyboardTest (fm, outDir);
         std::cout << (ok ? "OK" : "NG") << "\n";
         return ok ? 0 : 1;
     }

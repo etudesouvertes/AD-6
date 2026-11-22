@@ -268,6 +268,18 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     miniScopeButton.onClick = [this] { setMiniScopeShown (! processor.miniScopeShown.load()); };
     addAndMakeVisible (miniScopeButton);
 
+    // 鍵盤（On/Off は Mini Scope の左）
+    miniKeyboardButton.setClickingTogglesState (false);
+    miniKeyboardButton.setWantsKeyboardFocus (false);
+    miniKeyboardButton.setColour (juce::TextButton::buttonColourId, UIColours::panel);
+    miniKeyboardButton.setColour (juce::TextButton::buttonOnColourId, UIColours::panelEdge);
+    miniKeyboardButton.setColour (juce::TextButton::textColourOffId, UIColours::textDim);
+    miniKeyboardButton.setColour (juce::TextButton::textColourOnId, UIColours::text);
+    miniKeyboardButton.setTooltip (juce::String::fromUTF8 ("画面下の鍵盤を表示（隠しても PC キーボードで弾けます）"));
+    miniKeyboardButton.onClick = [this] { setMiniKeyboardShown (! processor.miniKeyboardShown.load()); };
+    addAndMakeVisible (miniKeyboardButton);
+
+    setMiniKeyboardShown (processor.miniKeyboardShown.load());
     setMiniScopeShown (processor.miniScopeShown.load());
     setPage (0);
     timerCallback();
@@ -292,7 +304,24 @@ void AnalogFMEditor::setMiniScopeShown (bool shown)
     processor.miniScopeShown = shown;
     miniScope.setVisible (shown && page != 3);  // Scope ページでは隠し、Scope の表示を下へ広げる
     miniScopeButton.setToggleState (shown, juce::dontSendNotification);
-    setSize (kWidth, kTopH + kPageBarH + 6 * kRowH + kKeyboardH + kMargin * 4 + (shown ? kMiniScopeH + kMargin : 0));
+    updateSize();
+}
+
+// 鍵盤を隠しても、高さ 0 で残してキー入力を受け続ける（PC キーボードで弾けるように）
+void AnalogFMEditor::setMiniKeyboardShown (bool shown)
+{
+    processor.miniKeyboardShown = shown;
+    pcKeyLabel.setVisible (shown);
+    pcKeyBox.setVisible (shown);
+    miniKeyboardButton.setToggleState (shown, juce::dontSendNotification);
+    updateSize();
+}
+
+void AnalogFMEditor::updateSize()
+{
+    setSize (kWidth, kTopH + kPageBarH + 6 * kRowH + kMargin * 3
+                         + (processor.miniKeyboardShown.load() ? kKeyboardH + kMargin : 0)
+                         + (processor.miniScopeShown.load() ? kMiniScopeH + kMargin : 0));
     resized();
 }
 
@@ -601,6 +630,8 @@ void AnalogFMEditor::timerCallback()
     syxOscBox.setSelectedId (processor.getSyxOscDigital() ? 2 : 1, juce::dontSendNotification);
     if (processor.miniScopeShown.load() != miniScopeButton.getToggleState())
         setMiniScopeShown (processor.miniScopeShown.load());
+    if (processor.miniKeyboardShown.load() != miniKeyboardButton.getToggleState())
+        setMiniKeyboardShown (processor.miniKeyboardShown.load());
 }
 
 void AnalogFMEditor::updateEnvelopeViews()
@@ -795,6 +826,8 @@ void AnalogFMEditor::resized()
     bar.removeFromLeft (4);
     libraryPageButton.setBounds (bar.removeFromLeft (90));
     miniScopeButton.setBounds (bar.removeFromRight (100));
+    bar.removeFromRight (4);
+    miniKeyboardButton.setBounds (bar.removeFromRight (120));
 
     // オペレーター行（LFO / Pitch EG ページでは同じ場所に3区画）
     r.removeFromTop (kMargin / 2);
@@ -844,6 +877,11 @@ void AnalogFMEditor::resized()
         if (page == 3)  // Scope ページはミニスコープの場所まで使う
             scopeView.setBounds (rowsArea.getUnion (area));
         r.removeFromTop (kMargin);
+    }
+    if (! processor.miniKeyboardShown.load())
+    {
+        keyboard.setBounds (r.withHeight (0));  // 見えないが、キー入力は受ける
+        return;
     }
     auto keys = r.removeFromTop (kKeyboardH);
     auto pcKeyArea = keys.removeFromLeft (84).reduced (4, 8);

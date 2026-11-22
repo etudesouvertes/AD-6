@@ -28,6 +28,8 @@ public:
     void openEgZoom (int target);  // 0〜5 = OP1〜6、6 = ピッチEG
     void closeEgZoom();
     void setMiniScopeShown (bool shown);
+    void setMiniKeyboardShown (bool shown);
+    juce::Component& getKeyboard() { return keyboard; }  // 確認用ツール向け
     // 編集中なら確認を出してから進める（Init / Open / .syx の音色）。テストからも呼ぶ
     void initVoiceWithConfirm();
     void openVoiceWithConfirm (const juce::File& file);
@@ -91,7 +93,8 @@ private:
     EGZoomPanel egZoom;   // Main ページ: EG の拡大パネル
     ScopeView scopeView;  // Scope ページ: 出力の波形とスペクトル
     ScopeView miniScope;  // 画面下に常に表示する小さいスコープ
-    juce::TextButton miniScopeButton { "Mini Scope" };
+    juce::TextButton miniScopeButton { "Mini Scope" }, miniKeyboardButton { "Mini Keyboard" };
+    void updateSize();  // ミニスコープと鍵盤の表示に合わせた高さ
     juce::Rectangle<int> globalPanel, algPanel;
     std::uint8_t shownCarrierMask = 0, shownEnabledMask = 0x3f, shownDigitalMask = 0;
     int operatorLabelAt (juce::Point<int> pos) const;  // オペレーター名の場所なら0〜5、それ以外は-1
