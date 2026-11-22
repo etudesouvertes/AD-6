@@ -95,6 +95,14 @@ private:
     ScopeView miniScope;  // 画面下に常に表示する小さいスコープ
     juce::TextButton miniScopeButton { "Mini Scope" }, miniKeyboardButton { "Mini Keyboard" };
     void updateSize();  // ミニスコープと鍵盤の表示に合わせた高さ
+    void focusKeyboard();  // PC キーボードで弾けるよう、鍵盤にキー入力を向ける
+    struct ClickFocus final : public juce::MouseListener
+    {
+        explicit ClickFocus (AnalogFMEditor& e) : editor (e) {}
+        void mouseDown (const juce::MouseEvent& e) override;
+        AnalogFMEditor& editor;
+    };
+    ClickFocus clickFocus { *this };
     juce::Rectangle<int> globalPanel, algPanel;
     std::uint8_t shownCarrierMask = 0, shownEnabledMask = 0x3f, shownDigitalMask = 0;
     int operatorLabelAt (juce::Point<int> pos) const;  // オペレーター名の場所なら0〜5、それ以外は-1

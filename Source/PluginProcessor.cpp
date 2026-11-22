@@ -10,6 +10,8 @@ AnalogFMProcessor::AnalogFMProcessor()
         for (int p = 0; p < OpParam::count; ++p)
             opRaw[(size_t) op][(size_t) p] = apvts.getRawParameterValue (OpParam::id (op, (OpParam::Index) p));
 
+    miniKeyboardShown = defaultMiniKeyboardShown();
+
     algorithmRaw     = apvts.getRawParameterValue ("algorithm");
     feedbackRaw      = apvts.getRawParameterValue ("feedback");
     fmModeRaw        = apvts.getRawParameterValue ("fmMode");
@@ -613,7 +615,7 @@ void AnalogFMProcessor::setStateInformation (const void* data, int sizeInBytes)
             pcKeyOctave = juce::jlimit (0, 9, (int) state.getProperty ("pcKeyOctave", 5));
             syxOscDigital = (bool) state.getProperty ("syxOscDigital", false);
             miniScopeShown = (bool) state.getProperty ("miniScope", true);
-            miniKeyboardShown = (bool) state.getProperty ("miniKeyboard", true);
+            miniKeyboardShown = (bool) state.getProperty ("miniKeyboard", defaultMiniKeyboardShown());
 
             if (state.hasProperty ("syxData"))
             {

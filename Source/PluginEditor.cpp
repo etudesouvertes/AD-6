@@ -279,6 +279,8 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
     miniKeyboardButton.onClick = [this] { setMiniKeyboardShown (! processor.miniKeyboardShown.load()); };
     addAndMakeVisible (miniKeyboardButton);
 
+    addMouseListener (&clickFocus, true);
+
     setMiniKeyboardShown (processor.miniKeyboardShown.load());
     setMiniScopeShown (processor.miniScopeShown.load());
     setPage (0);
@@ -288,6 +290,7 @@ AnalogFMEditor::AnalogFMEditor (AnalogFMProcessor& p)
 
 AnalogFMEditor::~AnalogFMEditor()
 {
+    removeMouseListener (&clickFocus);
     setLookAndFeel (nullptr);
 }
 
@@ -571,11 +574,14 @@ void AnalogFMEditor::refreshBankBox()
 void AnalogFMEditor::timerCallback()
 {
     // PCキーボードで弾けるよう、鍵盤にキー入力を向けておく。
-    // 数値の入力中・メニューやダイアログの表示中は奪わない
-    if (isShowing() && ! saveDialog.isVisible() && ! confirmDialog.isVisible() && ! keyboard.hasKeyboardFocus (false)
-        && juce::ModalComponentManager::getInstance()->getNumModalComponents() == 0
-        && dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) == nullptr)
-        keyboard.grabKeyboardFocus();
+    // 取り返すのはキー入力がこの画面の中にあるときだけ（DAW の部品や他のウィンドウからは奪わない）。
+    // Standalone では、ウィンドウが手前にあってキー入力がどこにもないときも
+    const auto* focused = juce::Component::getCurrentlyFocusedComponent();
+    const bool focusInside = focused != nullptr && isParentOf (focused);
+    const bool standaloneIdle = processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone
+                                && focused == nullptr && juce::Process::isForegroundProcess();
+    if (focusInside || standaloneIdle)
+        focusKeyboard();
 
     const int alg = (int) processor.apvts.getRawParameterValue ("algorithm")->load() - 1;
     algorithmView.setAlgorithm (alg);
@@ -742,6 +748,24 @@ int AnalogFMEditor::operatorLabelAt (juce::Point<int> pos) const
         if (opRowBounds[(size_t) op].withWidth (kRowLabelW).contains (pos))
             return op;
     return -1;
+}
+
+// 数値の入力中・メニューやダイアログの表示中は奪わない
+void AnalogFMEditor::focusKeyboard()
+{
+    if (isShowing() && ! saveDialog.isVisible() && ! confirmDialog.isVisible() && ! keyboard.hasKeyboardFocus (false)
+        && juce::ModalComponentManager::getInstance()->getNumModalComponents() == 0
+        && dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) == nullptr)
+        keyboard.grabKeyboardFocus();
+}
+
+// 画面のどこかをクリックしたら鍵盤にキー入力を向ける（DAW の中でも、クリックすれば PC キーで弾ける）
+void AnalogFMEditor::ClickFocus::mouseDown (const juce::MouseEvent& e)
+{
+    auto* c = e.eventComponent;
+    if (dynamic_cast<juce::TextEditor*> (c) != nullptr || (c != nullptr && c->findParentComponentOfClass<juce::TextEditor>() != nullptr))
+        return;
+    editor.focusKeyboard();
 }
 
 void AnalogFMEditor::mouseDown (const juce::MouseEvent& e)
