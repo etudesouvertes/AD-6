@@ -1103,6 +1103,171 @@ bool importTest (DiapasonProcessor& fm, const juce::File& outDir)
     return ok;
 }
 
+// ---- 同梱の音色の試し弾き ----
+// 決まったフレーズ（単音 C2〜C6、C4 の弱・強、和音 / モノの音色はレガートのフレーズ）を鳴らし、
+// 音ごとの音量・明るさ（重心 ÷ 基音）・減衰を表示する。読み込んだ音色をアプリの形式で保存し直す
+struct VelEvent { double time; int note; int vel; };  // vel 0 = ノートオフ
+
+juce::AudioBuffer<float> renderVelEvents (juce::AudioProcessor& proc, const std::vector<VelEvent>& events, double totalSec)
+{
+    const int blocks = (int) (totalSec * kSr / kBlock);
+    juce::AudioBuffer<float> all (2, blocks * kBlock), buf (2, kBlock);
+    juce::MidiBuffer midi;
+    for (int b = 0; b < blocks; ++b)
+    {
+        midi.clear();
+        for (const auto& e : events)
+        {
+            const int pos = (int) (e.time * kSr) - b * kBlock;
+            if (pos >= 0 && pos < kBlock)
+                midi.addEvent (e.vel > 0 ? juce::MidiMessage::noteOn (1, e.note, (juce::uint8) e.vel)
+                                         : juce::MidiMessage::noteOff (1, e.note), pos);
+        }
+        buf.clear();
+        proc.processBlock (buf, midi);
+        for (int ch = 0; ch < 2; ++ch)
+            all.copyFrom (ch, b * kBlock, buf, ch, 0, kBlock);
+    }
+    for (int b = 0; b < (int) (2.0 * kSr / kBlock); ++b)
+    {
+        midi.clear();
+        buf.clear();
+        proc.processBlock (buf, midi);
+    }
+    return all;
+}
+
+// t0 から 8192 点の重心（Hz）
+double centroidAt (const juce::AudioBuffer<float>& a, double t0, int order = 13)
+{
+    const int n = 1 << order;
+    juce::dsp::FFT fft (order);
+    std::vector<float> data ((size_t) n * 2, 0.0f);
+    const int s0 = (int) (t0 * kSr);
+    for (int i = 0; i < n && s0 + i < a.getNumSamples(); ++i)
+    {
+        const float w = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / (float) (n - 1));
+        data[(size_t) i] = 0.5f * (a.getSample (0, s0 + i) + a.getSample (1, s0 + i)) * w;
+    }
+    fft.performFrequencyOnlyForwardTransform (data.data());
+    double num = 0.0, den = 0.0;
+    for (int k = 1; k < n / 2; ++k)
+    {
+        const double f = k * kSr / n;
+        num += f * data[(size_t) k];
+        den += data[(size_t) k];
+    }
+    return den > 0.0 ? num / den : 0.0;
+}
+
+struct AuditionNote { const char* label; double t0, t1; int note; };
+
+bool auditionVoices (DiapasonProcessor& fm, const juce::File& inDir, const juce::File& outDir)
+{
+    bool ok = true;
+    auto files = inDir.findChildFiles (juce::File::findFiles, false, juce::String ("*") + VoiceFile::kExtension);
+    files.sort();
+    for (const auto& file : files)
+    {
+        juce::String msg;
+        if (! fm.loadVoice (file, msg))
+        {
+            std::cout << "NG  " << file.getFileName() << ": " << msg << "\n";
+            ok = false;
+            continue;
+        }
+        const bool poly = fm.apvts.getRawParameterValue ("playMode")->load() < 0.5f;
+        std::vector<VelEvent> ev;
+        std::vector<AuditionNote> notes;
+        double t = 0.0;
+        auto single = [&] (const char* label, int note, int vel, double hold, double gap)
+        {
+            ev.push_back ({ t, note, vel });
+            ev.push_back ({ t + hold, note, 0 });
+            notes.push_back ({ label, t, t + hold + gap, note });
+            t += hold + gap;
+        };
+        single ("C2", 36, 100, 1.0, 0.6);
+        single ("C3", 48, 100, 1.0, 0.6);
+        single ("C4", 60, 100, 1.0, 0.6);
+        single ("C5", 72, 100, 1.0, 0.6);
+        single ("C6", 84, 100, 1.0, 0.6);
+        single ("C4 v40", 60, 40, 1.0, 0.6);
+        single ("C4 v127", 60, 127, 1.0, 0.6);
+        if (poly)
+        {
+            for (int n : { 48, 55, 60, 64 })
+            {
+                ev.push_back ({ t, n, 90 });
+                ev.push_back ({ t + 2.5, n, 0 });
+            }
+            notes.push_back ({ "chord", t, t + 5.0, 48 });
+            t += 5.0;
+        }
+        else
+        {
+            const double t0 = t;
+            const int phrase[] = { 48, 51, 55, 58, 55 };
+            for (int i = 0; i < 5; ++i)
+            {
+                ev.push_back ({ t, phrase[i], 100 });
+                ev.push_back ({ t + (i == 4 ? 1.0 : 0.45), phrase[i], 0 });  // 次の音と重ねる（レガート）
+                t += 0.4;
+            }
+            t += 1.0 + 2.0;
+            notes.push_back ({ "legato", t0, t, 48 });
+        }
+
+        const auto all = renderVelEvents (fm, ev, t);
+        const auto info = fm.getVoiceInfo();
+        int nans = 0;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < all.getNumSamples(); ++i)
+                nans += std::isfinite (all.getSample (ch, i)) ? 0 : 1;
+        const float peak = all.getMagnitude (0, all.getNumSamples());
+        const bool pass = nans == 0 && peak < 1.0f && peak > 0.003f;
+        ok &= pass;
+        std::cout << (pass ? "OK  " : "NG  ") << info.name << " [" << info.category << ", " << fm.getOscSummary().letter() << "]"
+                  << "  peak " << juce::String (juce::Decibels::gainToDecibels (peak), 1) << " dB\n";
+        std::cout << "      note      peak   rms(1s)  bright@10ms  @0.1s  @0.8s   -30dB\n";
+        for (const auto& nt : notes)
+        {
+            const int s0 = (int) (nt.t0 * kSr), s1 = juce::jmin (all.getNumSamples(), (int) (nt.t1 * kSr));
+            const float p = juce::jmax (all.getMagnitude (0, s0, s1 - s0), all.getMagnitude (1, s0, s1 - s0));
+            const int rmsLen = juce::jmin (s1 - s0, (int) kSr);
+            const float r = 0.5f * (all.getRMSLevel (0, s0, rmsLen) + all.getRMSLevel (1, s0, rmsLen));
+            const double f0 = 440.0 * std::pow (2.0, (nt.note - 69) / 12.0);
+            // 20ms ごとの RMS が最大から 30dB 下がるまで
+            const int hop = (int) (0.02 * kSr);
+            float maxR = 0.0f;
+            int maxAt = s0;
+            for (int s = s0; s + hop <= s1; s += hop)
+                if (const float v = all.getRMSLevel (0, s, hop); v > maxR) { maxR = v; maxAt = s; }
+            juce::String decay = ">" + juce::String ((s1 - s0) / kSr, 1) + "s";
+            for (int s = maxAt; s + hop <= s1; s += hop)
+                if (all.getRMSLevel (0, s, hop) < maxR * 0.0316f)
+                {
+                    decay = juce::String ((s - s0) / kSr, 2) + "s";
+                    break;
+                }
+            std::cout << "      " << juce::String (nt.label).paddedRight (' ', 8)
+                      << juce::String (juce::Decibels::gainToDecibels (p, -120.0f), 1).paddedLeft (' ', 7)
+                      << juce::String (juce::Decibels::gainToDecibels (r, -120.0f), 1).paddedLeft (' ', 9)
+                      << juce::String (centroidAt (all, nt.t0 + 0.005, 11) / f0, 1).paddedLeft (' ', 12)
+                      << juce::String (centroidAt (all, nt.t0 + 0.1, 12) / f0, 1).paddedLeft (' ', 7)
+                      << juce::String (centroidAt (all, nt.t0 + 0.8) / f0, 1).paddedLeft (' ', 7)
+                      << decay.paddedLeft (' ', 8) << "\n";
+        }
+        writeWav (outDir.getChildFile (safeName (info.name) + ".wav"), all);
+        if (! fm.saveVoice (outDir.getChildFile (file.getFileName()), info, msg))
+        {
+            std::cout << "NG  save " << file.getFileName() << ": " << msg << "\n";
+            ok = false;
+        }
+    }
+    return ok;
+}
+
 // 同梱の音色の書き出し（初回だけ・消した音色は戻さない・手を加えた音色は上書きしない・追加分だけ足す）
 bool factoryVoicesTest (const juce::File& outDir)
 {
@@ -1623,6 +1788,16 @@ int main (int argc, char** argv)
         const bool ok = voiceFileTest (fm, outDir);
         snapshot (*proc, outDir, "voice_main", 0);
         snapshot (*proc, outDir, "voice_save", 0, -1, true);
+        std::cout << (ok ? "OK" : "NG") << "\n";
+        return ok ? 0 : 1;
+    }
+
+    // --audition <.hfm のフォルダー> <出力先>: 同梱の音色の試し弾き（WAV と、保存し直した .hfm）
+    if (argc >= 4 && juce::String (argv[1]) == "--audition")
+    {
+        const juce::File outDir { juce::String (argv[3]) };
+        outDir.createDirectory();
+        const bool ok = auditionVoices (fm, juce::File (juce::String (argv[2])), outDir);
         std::cout << (ok ? "OK" : "NG") << "\n";
         return ok ? 0 : 1;
     }
