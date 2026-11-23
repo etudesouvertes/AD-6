@@ -409,8 +409,178 @@ ROUND3 = [
           lfoWave="Sine", lfoSpeed=36, lfoDelay=60, lfoPmd=6, pms=4, keySync=True, lfoSync=True),
 ]
 
-ROUNDS = {1: ROUND1, 2: ROUND2, 3: ROUND3}
-VOICES = ROUND1 + ROUND2 + ROUND3
+ROUND4 = [
+    # 25. 声のようなパッド: 基音の組に、3 倍と 5 倍の鳴る側で「アー」の帯域を足す。
+    #     5 は 6（フィードバックでノイズ寄り）に弱く変調されて息が混じる。ゆっくり立ち上がり、遅れてビブラート
+    voice("Air Choir", "Pad", ["柔らかい", "ゆっくり立ち上がる", "ユニゾン"],
+          "A breathy digital choir pad with an open 'ah' vowel colour.",
+          5, [
+              op((1, 0), 96, r=(40, 30, 30, 40), l=(99, 94, 92, 0), osc=D),
+              op((1, 0), 62, vel=2, r=(36, 30, 30, 42), l=(90, 84, 80, 0), osc=D),
+              op((3, 0), 84, r=(42, 30, 30, 40), l=(99, 92, 90, 0), detune=2, osc=D),
+              op((1, 0), 52, vel=2, r=(36, 30, 30, 42), l=(85, 80, 76, 0), osc=D),
+              op((5, 0), 70, r=(44, 30, 30, 40), l=(99, 90, 86, 0), detune=-2, osc=D),
+              op((1, 0), 50, r=(36, 30, 30, 42), l=(90, 84, 80, 0), osc=D),
+          ], feedback=7, drift=0.0, unison=2, uniDetune=9.0, uniSpread=80.0,
+          lfoWave="Sine", lfoSpeed=30, lfoDelay=70, lfoPmd=4, pms=3, keySync=False, lfoSync=False),
+
+    # 26. ピアノ寄りの鍵盤: アナログの胴（1 倍と 2 倍）をデジタルの変調で強く弾くほど硬くする。
+    #     5・6 はデジタルで、ハンマーが当たる瞬間の短い「コン」
+    voice("Ivory Keys", "Keys", ["明るい", "アタック強め"],
+          "Piano-like keys: an analog body and a hard digital hammer. Harder playing is brighter.",
+          5, [
+              op((1, 0), 99, vel=3, r=(99, 34, 24, 52), l=(99, 76, 0, 0), osc=A, shape=0.1, rs=3),
+              op((1, 0), 82, vel=5, r=(99, 48, 30, 55), l=(99, 56, 0, 0), osc=D, rs=3),
+              op((2, 0), 82, vel=3, r=(99, 38, 26, 52), l=(99, 66, 0, 0), detune=2, osc=A, rs=3,
+                 bp=60, rd=20, rc="-EXP"),
+              op((1, 0), 72, vel=5, r=(99, 52, 32, 55), l=(99, 46, 0, 0), osc=D, rs=3),
+              op((1, 0), 76, vel=5, r=(99, 80, 55, 70), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((7, 0), 70, vel=5, r=(99, 82, 55, 70), l=(99, 0, 0, 0), osc=D, rs=3),
+          ], feedback=4, drift=0.2, keySync=True),
+
+    # 27. 歪んだ電気ピアノ: すべてアナログ。鳴る側に強めの Drive、14 倍の打鍵音。強く弾くほど荒れる
+    voice("Rust Tine", "E.Piano", ["太い", "硬い", "アタック強め"],
+          "A driven analog electric piano that turns gritty when played hard.",
+          5, [
+              op((1, 0), 96, vel=3, r=(96, 36, 26, 55), l=(99, 76, 0, 0), osc=A, shape=0.1, drive=0.6, rs=3),
+              op((1, 0), 74, vel=6, r=(95, 44, 30, 60), l=(99, 58, 0, 0), osc=A, rs=3),
+              op((1, 0), 86, vel=3, r=(98, 40, 28, 55), l=(99, 66, 0, 0), detune=3, osc=A, drive=0.4, rs=3,
+                 bp=60, rd=30, rc="-EXP"),
+              op((14, 0), 70, vel=6, r=(99, 64, 45, 60), l=(99, 0, 0, 0), osc=A, rs=4),
+              op((1, 0), 80, vel=3, r=(98, 38, 26, 55), l=(99, 64, 0, 0), detune=-3, osc=A, rs=3),
+              op((1, 0), 60, vel=6, r=(95, 48, 30, 60), l=(99, 44, 0, 0), osc=A, rs=3),
+          ], feedback=0, drift=0.4, keySync=False),
+
+    # 28. ハンドベル: 1 倍を 3.5 倍で変調すると 1・2.5・4.5・6 倍…と鐘らしく並ぶ。もう 1 組（2 倍を 2.8 倍で）でうなり。
+    #     変調は早めに消えて、丸いサインが長く残る。アナログの揺れで温かく
+    voice("Hand Bells", "Bell", ["柔らかい", "温かい", "余韻長め"],
+          "Soft analog hand bells. A gentle strike that settles into a warm, wavering ring.",
+          5, [
+              op((1, 0), 97, vel=2, r=(99, 30, 22, 36), l=(99, 0, 0, 0), osc=A, rs=2),
+              op((3, 17), 72, vel=5, r=(99, 46, 30, 45), l=(99, 0, 0, 0), osc=A, rs=2),
+              op((2, 0), 84, vel=2, r=(99, 32, 24, 38), l=(99, 0, 0, 0), detune=3, osc=A, rs=2),
+              op((2, 40), 60, vel=5, r=(99, 50, 32, 45), l=(99, 0, 0, 0), osc=A, rs=2),
+              op((1, 0), 80, vel=2, r=(99, 30, 22, 36), l=(99, 0, 0, 0), detune=-3, osc=A, rs=2),
+              OFF,
+          ], feedback=0, drift=0.4, keySync=True),
+
+    # 29. 細い弦: デジタルの 3 つの組（1・1・2 倍）を少しずつずらし、変調はゆっくり持ち上げて明るく細く。遅れてビブラート
+    voice("Silk Strings", "Strings", ["明るい", "細い", "ゆっくり立ち上がる"],
+          "Thin, bright digital strings. A smooth bow and delayed vibrato.",
+          5, [
+              op((1, 0), 94, r=(48, 30, 30, 44), l=(99, 94, 92, 0), detune=-3, osc=D),
+              op((1, 0), 88, vel=2, r=(40, 30, 30, 46), l=(92, 90, 86, 0), osc=D),
+              op((1, 0), 90, r=(50, 30, 30, 44), l=(99, 94, 92, 0), detune=3, osc=D),
+              op((1, 0), 86, vel=2, r=(40, 30, 30, 46), l=(92, 90, 86, 0), osc=D),
+              op((2, 0), 84, r=(46, 30, 30, 44), l=(99, 94, 92, 0), detune=1, osc=D),
+              op((1, 0), 82, vel=2, r=(40, 30, 30, 46), l=(92, 90, 86, 0), osc=D),
+          ], feedback=0, drift=0.0, unison=2, uniDetune=10.0, uniSpread=90.0,
+          lfoWave="Sine", lfoSpeed=34, lfoDelay=65, lfoPmd=5, pms=3, keySync=False, lfoSync=False),
+
+    # 30. ロック寄りのオルガン: 0.5・1・2・3・4 倍のアナログを Drive で歪ませる。
+    #     6（3 倍）が 4・5 を短く変調して押した瞬間のかみつき。ユニゾンと速めのビブラートで揺らす
+    voice("Tube Organ", "Organ", ["太い", "明るい", "ユニゾン"],
+          "A driven analog rock organ with a short percussive bite and a fast wobble.",
+          25, [
+              op((0, 0), 88, r=(99, 99, 99, 85), l=(99, 99, 99, 0), osc=A, drive=0.5),
+              op((1, 0), 94, r=(99, 99, 99, 85), l=(99, 99, 99, 0), osc=A, drive=0.5),
+              op((2, 0), 86, r=(99, 99, 99, 85), l=(99, 99, 99, 0), osc=A, drive=0.4),
+              op((3, 0), 76, r=(99, 99, 99, 85), l=(99, 99, 99, 0), osc=A),
+              op((4, 0), 72, r=(99, 99, 99, 85), l=(99, 99, 99, 0), osc=A),
+              op((3, 0), 70, vel=2, r=(99, 70, 99, 99), l=(99, 40, 40, 0), osc=A),
+          ], feedback=2, drift=0.35, unison=2, uniDetune=6.0, uniSpread=60.0,
+          lfoWave="Sine", lfoSpeed=70, lfoPmd=3, pms=3, keySync=False, lfoSync=False),
+
+    # 31. ビブラフォン寄り: アナログの 1 倍が長く鳴り、4 倍の鳴る側は早めに消える。打った瞬間はデジタルの変調で硬く。
+    #     鳴る側の音量を LFO で揺らしてトレモロ
+    voice("Vibe Bars", "Mallet", ["金属的", "柔らかい", "余韻長め"],
+          "Vibraphone-like metal bars with a soft strike and a gentle tremolo.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 32, 24, 40), l=(99, 0, 0, 0), osc=A, rs=2, ams=2),
+              op((4, 0), 66, vel=5, r=(99, 66, 40, 55), l=(99, 0, 0, 0), osc=D, rs=2),
+              op((4, 0), 72, vel=3, r=(99, 48, 32, 45), l=(99, 0, 0, 0), osc=A, rs=2, ams=2),
+              op((1, 0), 44, vel=4, r=(99, 60, 40, 55), l=(99, 0, 0, 0), osc=D, rs=2),
+              op((1, 0), 82, vel=2, r=(99, 32, 24, 40), l=(99, 0, 0, 0), detune=2, osc=A, rs=2, ams=2),
+              op((3, 0), 50, vel=5, r=(99, 72, 45, 55), l=(99, 0, 0, 0), osc=D, rs=2),
+          ], feedback=0, drift=0.25, keySync=True,
+          lfoWave="Sine", lfoSpeed=56, lfoAmd=30, lfoPmd=0, pms=0, lfoSync=False),
+
+    # 32. カリンバ: デジタルの 1 倍が鳴り、はじいた瞬間だけ 5.4 倍の金属の響き。5・6 で爪の当たる短いノイズ
+    voice("Thumb Piano", "Pluck", ["明るい", "金属的", "アタック強め"],
+          "A digital thumb piano: a clear tone with a quick metallic tine and a soft click.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 40, 30, 50), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((1, 0), 62, vel=4, r=(99, 66, 45, 60), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((5, 40), 90, vel=4, r=(99, 62, 45, 60), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((1, 0), 40, vel=5, r=(99, 72, 50, 60), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((3, 0), 78, vel=5, r=(99, 82, 60, 70), l=(99, 0, 0, 0), osc=D),
+              op((1, 0), 80, vel=4, r=(99, 85, 60, 70), l=(99, 0, 0, 0), osc=D),
+          ], feedback=7, drift=0.0, keySync=True),
+]
+
+VOICES = ROUND1 + ROUND2 + ROUND3 + ROUND4
+
+
+def variant(base, name, category=None, tags=None, comment=None, **changes):
+    """元の音色を写して一部だけ変える。changes は params のキー（op2_level など）。None はキーを消す（初期値に戻す）"""
+    src = next(v for v in VOICES if v["name"] == base)
+    v = json.loads(json.dumps(src))
+    v["name"] = name
+    if category is not None:
+        v["category"] = category
+    if tags is not None:
+        v["tags"] = tags
+    if comment is not None:
+        v["comment"] = comment
+    for k, val in changes.items():
+        if val is None:
+            v["params"].pop(k, None)
+        else:
+            v["params"][k] = val
+    return v
+
+
+def op_params(n, o):
+    return {"op%d_%s" % (n, k): val for k, val in o.items()}
+
+
+# 改良（2026-11-23 の感想から）。名前に連番。元の音色は番号なし
+ROUND5 = [
+    # しゃくり上げを小さく、短く
+    variant("Brass Section", "Brass Section 2", peg_l4=48, peg_r1=86),
+    # 音はそのまま、Lead として
+    variant("Breath Flute", "Breath Lead 2", category="Lead", tags=["柔らかい", "細い"],
+            comment="A soft, breathy analog lead with a digital chiff at the start."),
+    # 太く: ユニゾン 2、鳴る側をさらに少し歪ませる
+    variant("Copper Lead", "Copper Lead 2", tags=["明るい", "太い", "ユニゾン"],
+            unison=2, uniDetune=9.0, uniSpread=50.0, op1_drive=0.4, op3_drive=0.25, op5_drive=0.2),
+    # 金属感: 2 組の変調を強め、3 つ目の組（4.2 倍を 1.41 倍で）で整数倍から外れた響きを足す
+    variant("Cowbell", "Cowbell 2", op2_level=86, op4_level=82,
+            **op_params(5, op((4, 20), 74, vel=3, r=(99, 62, 42, 55), l=(99, 70, 0, 0), osc=D)),
+            **op_params(6, op((1, 41), 70, vel=4, r=(99, 66, 42, 55), l=(99, 70, 0, 0), osc=D))),
+    # 音程感を減らす: 変調の比を整数から外して倍音を不規則に並べ、6 にフィードバックでざらつきを足す
+    variant("Cowbell", "Cowbell 3", op2_level=88, op2_coarse=2, op2_fine=37, op4_level=84, op4_coarse=3, op4_fine=11,
+            feedback=4,
+            **op_params(5, op((4, 20), 76, vel=3, r=(99, 62, 42, 55), l=(99, 70, 0, 0), osc=D)),
+            **op_params(6, op((1, 41), 74, vel=4, r=(99, 66, 42, 55), l=(99, 70, 0, 0), osc=D))),
+    # ユニゾン 4
+    variant("Growl Bass", "Growl Bass 2", tags=["太い", "変化する", "モノ", "ユニゾン"],
+            unison=4, uniDetune=8.0, uniSpread=40.0),
+    # 方向 1: 胴を太く深く（音程の落ち込みを大きく、胴鳴りを長く、Drive）
+    variant("Hand Drum", "Hand Drum 2", peg_l4=57, peg_r1=70,
+            op1_r2=44, op1_drive=0.35, op2_level=78, op2_r2=56, op3_level=86),
+    # 方向 2: 手の当たりを明るく（叩いた瞬間のノイズと皮のにごりを強く、高めの倍音を足す）
+    variant("Hand Drum", "Hand Drum 3",
+            op4_level=82, op5_level=94, op5_r2=76, op6_level=97, op2_coarse=2, op2_fine=30, op2_level=74),
+    # アタックを強く: 変調を弾いた瞬間だけ大きくしてから少し引く
+    variant("Hollow Lead", "Hollow Lead 2",
+            op2_level=86, op2_l2=78, op2_l3=76, op2_r2=45,
+            op4_level=84, op4_l2=78, op4_l3=76, op4_r2=45,
+            op6_level=80, op6_l2=78, op6_l3=76, op6_r2=45),
+]
+
+ROUNDS = {1: ROUND1, 2: ROUND2, 3: ROUND3, 4: ROUND4, 5: ROUND5}
+VOICES = VOICES + ROUND5
 
 
 def main():
