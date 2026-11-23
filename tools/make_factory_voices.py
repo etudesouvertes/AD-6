@@ -149,16 +149,129 @@ VOICES = [
           ], feedback=7, drift=0.2, keySync=True,
           peg_r1=72, peg_r2=99, peg_r3=99, peg_r4=99, peg_l1=50, peg_l2=50, peg_l3=50, peg_l4=58),
 ]
+ROUND1 = VOICES
+
+ROUND2 = [
+    # 9. 弦楽合奏: 1:1 の変調でノコギリ波寄りにした 3 つの組をずらし、ユニゾンで広げる。ゆっくり立ち上がり、遅れてビブラート
+    voice("Bowed Ensemble", "Strings", ["温かい", "ゆっくり立ち上がる", "ユニゾン"],
+          "A wide analog string ensemble. Slow bow-like attack and delayed vibrato.",
+          5, [
+              op((1, 0), 92, r=(45, 30, 30, 42), l=(99, 94, 92, 0), detune=-3, osc=A),
+              op((1, 0), 84, vel=2, r=(55, 30, 30, 45), l=(99, 94, 90, 0), osc=A),
+              op((1, 0), 90, r=(46, 30, 30, 42), l=(99, 94, 92, 0), detune=3, osc=A),
+              op((1, 0), 82, vel=2, r=(55, 30, 30, 45), l=(99, 94, 90, 0), osc=A),
+              op((2, 0), 80, r=(44, 30, 30, 42), l=(99, 94, 92, 0), detune=0, osc=A),
+              op((1, 0), 78, vel=2, r=(55, 30, 30, 45), l=(99, 94, 90, 0), osc=A),
+          ], feedback=0, drift=0.45, unison=3, uniDetune=12.0, uniSpread=90.0,
+          lfoWave="Sine", lfoSpeed=32, lfoDelay=70, lfoPmd=5, pms=3, keySync=False, lfoSync=False),
+
+    # 10. フルート: 本体はアナログのサイン寄り（1 倍と 2 倍）。吹き始めの息は、デジタルの 6（強いフィードバックでノイズ寄り）→ 5
+    voice("Breath Flute", "Woodwind", ["柔らかい", "細い"],
+          "A soft analog flute body with a breathy digital chiff at the start.",
+          5, [
+              op((1, 0), 99, vel=1, r=(70, 40, 30, 60), l=(99, 94, 92, 0), osc=A, shape=0.1),
+              op((1, 0), 42, vel=3, r=(65, 40, 30, 60), l=(85, 70, 66, 0), osc=A),
+              op((2, 0), 70, vel=1, r=(70, 40, 30, 60), l=(99, 90, 86, 0), osc=A),
+              OFF,
+              op((1, 0), 72, vel=4, r=(99, 60, 40, 60), l=(99, 40, 28, 0), osc=D),
+              op((7, 0), 80, vel=2, r=(99, 50, 40, 60), l=(99, 85, 80, 0), osc=D),
+          ], feedback=7, drift=0.35,
+          lfoWave="Sine", lfoSpeed=34, lfoDelay=55, lfoPmd=4, pms=3, keySync=False, lfoSync=True),
+
+    # 11. オルガン: 0.5・1・2・3・4 倍を足し合わせ、6（8 倍）の短い変調で鍵盤を押した瞬間のクリック
+    voice("Parlor Organ", "Organ", ["明るい", "硬い"],
+          "A clean digital organ from summed partials, with a short key click.",
+          25, [
+              op((0, 0), 92, r=(99, 99, 99, 85), l=(99, 99, 99, 0), osc=D),
+              op((1, 0), 99, r=(99, 99, 99, 85), l=(99, 99, 99, 0), osc=D),
+              op((2, 0), 88, r=(99, 99, 99, 85), l=(99, 99, 99, 0), osc=D),
+              op((3, 0), 78, r=(99, 99, 99, 85), l=(99, 99, 99, 0), osc=D),
+              op((4, 0), 76, r=(99, 99, 99, 85), l=(99, 99, 99, 0), osc=D),
+              op((8, 0), 80, vel=2, r=(99, 84, 99, 99), l=(99, 0, 0, 0), osc=D),
+          ], feedback=0, drift=0.0,
+          lfoWave="Sine", lfoSpeed=62, lfoPmd=2, pms=3, keySync=False, lfoSync=False),
+
+    # 12. 木の鍵盤: 基音に、すぐ消える 4 倍と 10 倍の倍音。打った瞬間の短い胴鳴り
+    voice("Rosewood", "Mallet", ["柔らかい", "アタック強め"],
+          "A wooden mallet: a mellow tone with quickly fading upper partials.",
+          5, [
+              op((1, 0), 99, vel=3, r=(99, 42, 30, 50), l=(99, 0, 0, 0), osc=D, rs=4),
+              op((1, 0), 52, vel=4, r=(99, 75, 40, 60), l=(99, 0, 0, 0), osc=D, rs=4),
+              op((4, 0), 86, vel=4, r=(99, 60, 40, 55), l=(99, 0, 0, 0), osc=D, rs=4),
+              OFF,
+              op((10, 0), 76, vel=5, r=(99, 72, 45, 60), l=(99, 0, 0, 0), osc=D, rs=4),
+              OFF,
+          ], feedback=0, drift=0.0, keySync=True),
+
+    # 13. はじく音: 変調をはじいた瞬間だけ強めて明るく、すぐ丸く。アナログの揺れで生っぽく
+    voice("Nylon Pluck", "Pluck", ["柔らかい", "温かい", "アタック強め"],
+          "A plucked analog string. Bright at the pick, then soft and round.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 36, 28, 58), l=(99, 70, 0, 0), osc=A, shape=0.1, rs=3),
+              op((1, 0), 88, vel=4, r=(99, 58, 35, 60), l=(99, 40, 0, 0), osc=A, rs=3),
+              op((2, 0), 76, vel=2, r=(99, 40, 30, 58), l=(99, 60, 0, 0), detune=2, osc=A, rs=3),
+              op((3, 0), 72, vel=5, r=(99, 68, 40, 60), l=(99, 0, 0, 0), osc=A, rs=3),
+              OFF, OFF,
+          ], feedback=0, drift=0.3, keySync=True),
+
+    # 14. 効果音: デジタルの変調器の量を S&H の LFO で不規則に動かし、アナログの鳴る側で鳴らす。
+    #     ピッチ EG でゆっくり上下し、長く伸びる
+    voice("Signal Drift", "FX", ["変化する", "金属的", "余韻長め"],
+          "Analog carriers under digital modulators that wander at random. Slowly bends in pitch.",
+          5, [
+              op((1, 0), 90, r=(40, 30, 30, 30), l=(99, 94, 92, 0), detune=-2, osc=A),
+              op((3, 50), 66, r=(35, 25, 30, 35), l=(90, 80, 80, 0), osc=D, ams=3),
+              op((1, 0), 86, r=(38, 30, 30, 30), l=(99, 94, 92, 0), detune=2, osc=A),
+              op((5, 20), 58, r=(30, 22, 30, 35), l=(80, 90, 80, 0), osc=D, ams=2),
+              op((0, 0), 80, r=(36, 30, 30, 30), l=(99, 94, 92, 0), osc=A),
+              op((7, 70), 54, r=(25, 20, 30, 35), l=(70, 85, 75, 0), osc=D, ams=3),
+          ], feedback=3, drift=0.6, unison=2, uniDetune=10.0, uniSpread=100.0,
+          peg_r1=22, peg_r2=18, peg_r3=20, peg_r4=30, peg_l1=53, peg_l2=47, peg_l3=50, peg_l4=46,
+          lfoWave="S&H", lfoSpeed=40, lfoAmd=55, lfoPmd=0, pms=0, keySync=False, lfoSync=False),
+
+    # 15. デジタルのベース: 弾いた瞬間の硬い変調（1 倍と 3 倍）と、0.5 倍のサインで締まった低音
+    voice("Punch Bass", "Bass", ["硬い", "アタック強め", "モノ"],
+          "A tight digital FM bass with a hard attack and a clean sub.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 50, 35, 72), l=(99, 86, 80, 0), osc=D),
+              op((1, 0), 88, vel=4, r=(99, 66, 40, 72), l=(99, 58, 52, 0), osc=D),
+              op((1, 0), 76, vel=2, r=(99, 50, 35, 72), l=(99, 80, 74, 0), osc=D),
+              op((3, 0), 82, vel=5, r=(99, 78, 45, 72), l=(99, 0, 0, 0), osc=D),
+              op((0, 0), 80, r=(99, 45, 35, 72), l=(99, 92, 90, 0), osc=D),
+              OFF,
+          ], feedback=0, drift=0.0, playMode="Mono", glideTime=0.0, keySync=True),
+
+    # 16. 温かい電気ピアノ: 鳴る側はアナログで温かく揺れ、打鍵の倍音（13 倍）はデジタルで澄ませる
+    voice("Warm Tine", "E.Piano", ["温かい", "柔らかい"],
+          "A warm electric piano: drifting analog body, clear digital tine.",
+          5, [
+              op((1, 0), 97, vel=2, r=(96, 34, 25, 55), l=(99, 78, 0, 0), osc=A, shape=0.15, rs=3),
+              op((1, 0), 64, vel=4, r=(95, 45, 30, 60), l=(99, 55, 0, 0), osc=D, rs=3),
+              op((1, 0), 89, vel=3, r=(98, 42, 28, 55), l=(99, 62, 0, 0), detune=2, osc=A, rs=3,
+                 bp=60, rd=30, rc="-EXP"),
+              op((13, 0), 80, vel=6, r=(99, 62, 45, 60), l=(99, 0, 0, 0), osc=D, rs=4),
+              op((2, 0), 66, vel=3, r=(98, 45, 28, 55), l=(99, 50, 0, 0), detune=-2, osc=A, rs=3),
+              op((1, 0), 50, vel=4, r=(95, 50, 30, 60), l=(99, 40, 0, 0), osc=D, rs=3),
+          ], feedback=0, drift=0.3, keySync=False),
+]
+
+ROUNDS = {1: ROUND1, 2: ROUND2}
+VOICES = ROUND1 + ROUND2
 
 
 def main():
+    # 使い方: python tools/make_factory_voices.py <出力フォルダー> [回の番号（カンマ区切り）]
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join("Voices", "Factory")
+    rounds = [int(x) for x in sys.argv[2].split(",")] if len(sys.argv) > 2 else sorted(ROUNDS)
     os.makedirs(out, exist_ok=True)
-    for v in VOICES:
+    chosen = [v for r in rounds for v in ROUNDS[r]]
+    names = [v["name"] for v in VOICES]
+    assert len(names) == len(set(names)), "同じ名前の音色がある"
+    for v in chosen:
         path = os.path.join(out, v["name"] + ".hfm")
         with io.open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(v, ensure_ascii=False, indent=2) + "\n")
-    print(len(VOICES), "voices ->", out)
+    print(len(chosen), "voices ->", out)
 
 
 if __name__ == "__main__":
