@@ -105,7 +105,14 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     library.getCurrentInfo = [this] { return processor.getVoiceInfo(); };
     library.isCurrentModified = [this] { return processor.isVoiceModified(); };
     library.getCurrentOsc = [this] { return processor.getOscSummary(); };
-    library.onChoose = [this] (const juce::File& f) { chooseLibraryVoice (f); };
+    library.onChoose = [this] (const juce::File& f)
+    {
+        chooseLibraryVoice (f);
+        // Mini Keyboard が出ていれば、検索欄に残ったキー入力を鍵盤へ移して、選んだ音色をすぐ弾けるようにする
+        if (processor.miniKeyboardShown.load() && isShowing() && ! saveDialog.isVisible() && ! confirmDialog.isVisible()
+            && juce::ModalComponentManager::getInstance()->getNumModalComponents() == 0)
+            keyboard.grabKeyboardFocus();
+    };
     library.onConfirmDiscard = [this] { loadLibraryVoice (pendingLoad); };
     library.onConfirmCancel = [this]
     {
