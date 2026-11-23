@@ -255,8 +255,162 @@ ROUND2 = [
           ], feedback=0, drift=0.3, keySync=False),
 ]
 
-ROUNDS = {1: ROUND1, 2: ROUND2}
-VOICES = ROUND1 + ROUND2
+ROUND3 = [
+    # 17. 電子タム: アナログの胴鳴りに、叩いた瞬間の大きな音程の落ち込み。3 は 1.41 倍の変調で皮のにごり、
+    #     6（強いフィードバックでノイズ）→ 5 でスティックの当たり
+    voice("Synth Tom", "Percussion", ["太い", "アタック強め"],
+          "An electronic analog tom with a deep pitch drop. Play it across the keyboard.",
+          29, [
+              op((1, 0), 99, vel=2, r=(99, 40, 30, 40), l=(99, 0, 0, 0), osc=A, shape=0.3, drive=0.35, rs=1),
+              op((1, 50), 60, vel=4, r=(99, 55, 40, 50), l=(99, 0, 0, 0), osc=A, rs=1),
+              op((1, 0), 80, vel=4, r=(99, 62, 45, 55), l=(99, 0, 0, 0), osc=A),
+              op((1, 41), 76, vel=5, r=(99, 70, 50, 60), l=(99, 0, 0, 0), osc=A),
+              op((1, 0), 84, vel=5, r=(99, 80, 60, 75), l=(99, 0, 0, 0), osc=A),
+              op((1, 0), 90, vel=4, r=(99, 78, 60, 75), l=(99, 0, 0, 0), osc=A),
+          ], feedback=7, drift=0.25, keySync=True,
+          peg_r1=62, peg_r2=99, peg_r3=99, peg_r4=99, peg_l1=50, peg_l2=50, peg_l3=50, peg_l4=64),
+
+    # 17b. スチールパン: 1 倍・2 倍・3 倍の鳴る側を少しずつずらし、叩いた瞬間だけ変調を強めて明るく
+    voice("Steel Pan", "Percussion", ["明るい", "金属的", "アタック強め"],
+          "A bright digital steel pan. Slightly detuned partials and a quick, ringing decay.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 38, 28, 45), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((1, 0), 84, vel=5, r=(99, 56, 40, 55), l=(99, 30, 0, 0), osc=D, rs=3),
+              op((2, 0), 86, vel=3, r=(99, 42, 30, 48), l=(99, 0, 0, 0), detune=3, osc=D, rs=3),
+              op((1, 0), 72, vel=5, r=(99, 58, 40, 55), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((3, 1), 74, vel=4, r=(99, 50, 35, 50), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((1, 41), 58, vel=6, r=(99, 70, 45, 60), l=(99, 0, 0, 0), osc=D, rs=3),
+          ], feedback=0, drift=0.0, keySync=True),
+
+    # 17c. カウベル: 1 倍と 1.48 倍の 2 音を、それぞれ 2 倍で変調して奇数倍音だけの硬い音にする。
+    #      最初に強く鳴って、少し残ってから消える
+    voice("Cowbell", "Percussion", ["硬い", "金属的", "アタック強め"],
+          "A hard digital cowbell: two square-like tones a little over a fifth apart.",
+          5, [
+              op((1, 0), 97, vel=2, r=(99, 68, 42, 55), l=(99, 80, 0, 0), osc=D),
+              op((2, 0), 78, vel=3, r=(99, 66, 42, 55), l=(99, 84, 0, 0), osc=D),
+              op((1, 48), 92, vel=2, r=(99, 68, 42, 55), l=(99, 80, 0, 0), osc=D),
+              op((2, 96), 74, vel=3, r=(99, 66, 42, 55), l=(99, 84, 0, 0), osc=D),
+              OFF, OFF,
+          ], feedback=0, drift=0.0, keySync=True),
+
+    # 17d. ウッドブロック: 短く乾いた「コッ」。基音に 3.4 倍の短い変調と、すぐ消える 2.7 倍の鳴る側
+    voice("Wood Block", "Percussion", ["硬い", "細い", "アタック強め"],
+          "A short, dry analog wood block click.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 64, 50, 60), l=(99, 0, 0, 0), osc=A, rs=2),
+              op((3, 40), 70, vel=4, r=(99, 85, 60, 70), l=(99, 0, 0, 0), osc=A, rs=2),
+              op((2, 70), 80, vel=3, r=(99, 80, 55, 65), l=(99, 0, 0, 0), osc=A, rs=2),
+              op((1, 0), 50, vel=5, r=(99, 88, 60, 70), l=(99, 0, 0, 0), osc=A, rs=2),
+              OFF, OFF,
+          ], feedback=0, drift=0.2, keySync=True),
+
+    # 17e. ハンドドラム: アナログの胴鳴りと、手で叩いた瞬間のノイズ（デジタルの 6 → 5）。音程はわずかに落ちる
+    voice("Hand Drum", "Percussion", ["温かい", "アタック強め"],
+          "A warm hand drum: analog skin tone with a noisy digital slap.",
+          29, [
+              op((1, 0), 99, vel=2, r=(99, 50, 35, 50), l=(99, 0, 0, 0), osc=A, shape=0.2, rs=2),
+              op((1, 50), 70, vel=4, r=(99, 62, 45, 55), l=(99, 0, 0, 0), osc=A, rs=2),
+              op((1, 0), 82, vel=4, r=(99, 66, 45, 55), l=(99, 0, 0, 0), osc=A, rs=2),
+              op((1, 41), 74, vel=5, r=(99, 72, 50, 60), l=(99, 0, 0, 0), osc=A),
+              op((2, 0), 90, vel=6, r=(99, 80, 60, 75), l=(99, 0, 0, 0), osc=A),
+              op((1, 0), 94, vel=4, r=(99, 78, 60, 75), l=(99, 0, 0, 0), osc=D),
+          ], feedback=7, drift=0.3, keySync=True,
+          peg_r1=78, peg_r2=99, peg_r3=99, peg_r4=99, peg_l1=50, peg_l2=50, peg_l3=50, peg_l4=54),
+
+    # 18. ゆっくりのパッド: アナログの 3 つの組をずらし、遅い三角の LFO で変調の量だけを揺らして明るさを満ち引きさせる
+    voice("Slow Tide", "Pad", ["柔らかい", "ゆっくり立ち上がる", "変化する"],
+          "A slow analog pad whose brightness ebbs and flows like a tide.",
+          5, [
+              op((1, 0), 99, r=(30, 25, 30, 30), l=(99, 94, 92, 0), detune=-2, osc=A, shape=0.4),
+              op((1, 0), 70, r=(25, 20, 30, 32), l=(90, 84, 80, 0), osc=A, ams=3),
+              op((2, 0), 90, r=(32, 25, 30, 30), l=(99, 92, 90, 0), detune=2, osc=A, shape=0.3),
+              op((1, 0), 62, r=(22, 20, 30, 32), l=(85, 80, 76, 0), osc=A, ams=3),
+              op((0, 0), 93, r=(34, 25, 30, 30), l=(99, 94, 92, 0), osc=A, shape=0.5),
+              op((3, 0), 50, r=(20, 18, 30, 32), l=(80, 76, 70, 0), osc=A, ams=2),
+          ], feedback=0, drift=0.5, unison=2, uniDetune=9.0, uniSpread=90.0,
+          lfoWave="Triangle", lfoSpeed=14, lfoAmd=45, lfoPmd=0, pms=0, keySync=False, lfoSync=False),
+
+    # 19. チェンバロ寄り: 強い 1:1 の変調と 5 倍の変調で倍音の多い硬い音。6 はフィードバックで少しざらつかせる。
+    #     高い音ほど短く、離すとすぐ止まる
+    voice("Quill Keys", "Keys", ["明るい", "硬い", "細い"],
+          "A bright, plucked digital harpsichord-like tone. Higher notes decay faster.",
+          5, [
+              op((1, 0), 96, vel=1, r=(99, 38, 28, 72), l=(99, 70, 0, 0), osc=D, rs=4),
+              op((1, 0), 86, vel=2, r=(99, 40, 30, 72), l=(99, 80, 0, 0), osc=D, rs=4),
+              op((2, 0), 82, vel=1, r=(99, 40, 30, 72), l=(99, 66, 0, 0), detune=2, osc=D, rs=4),
+              op((5, 0), 72, vel=3, r=(99, 48, 32, 72), l=(99, 50, 0, 0), osc=D, rs=4),
+              op((1, 0), 80, vel=1, r=(99, 42, 30, 72), l=(99, 62, 0, 0), detune=-2, osc=D, rs=4),
+              op((3, 0), 70, vel=3, r=(99, 50, 32, 72), l=(99, 50, 0, 0), osc=D, rs=4),
+          ], feedback=4, drift=0.0, keySync=True),
+
+    # 20. 塔の鐘: 整数倍から外れた変調（1.4・2.8・4.6 倍）で鐘らしい倍音。低いうなり（0.5 倍）が長く残る
+    voice("Tower Bell", "Bell", ["金属的", "余韻長め"],
+          "A large digital bell: inharmonic partials over a long, low hum.",
+          5, [
+              op((1, 0), 96, vel=2, r=(99, 26, 20, 30), l=(99, 0, 0, 0), osc=D, rs=2),
+              op((1, 40), 80, vel=4, r=(99, 34, 25, 35), l=(99, 0, 0, 0), osc=D, rs=2),
+              op((2, 0), 84, vel=3, r=(99, 30, 22, 30), l=(99, 0, 0, 0), detune=2, osc=D, rs=2),
+              op((2, 40), 72, vel=5, r=(99, 42, 28, 35), l=(99, 0, 0, 0), osc=D, rs=2),
+              op((0, 0), 90, vel=1, r=(99, 22, 18, 28), l=(99, 0, 0, 0), detune=-2, osc=D, rs=2),
+              op((4, 60), 60, vel=5, r=(99, 40, 28, 35), l=(99, 0, 0, 0), osc=D, rs=2),
+          ], feedback=0, drift=0.0, keySync=True),
+
+    # 21. ホルン: Brass Section と同じ形（6 → 3・4・5）で変調を弱く、Sin-Tri を三角寄りにして丸く。ゆっくり立ち上がる
+    voice("Soft Horns", "Brass", ["柔らかい", "温かい", "ゆっくり立ち上がる"],
+          "Mellow analog horns. A rounder, slower swell than Brass Section.",
+          22, [
+              op((0, 0), 90, r=(55, 40, 30, 50), l=(99, 92, 90, 0), osc=A, shape=0.4),
+              op((1, 0), 52, vel=3, r=(48, 40, 30, 50), l=(85, 70, 66, 0), osc=A),
+              op((1, 0), 97, r=(52, 40, 30, 52), l=(99, 94, 92, 0), detune=-2, osc=A, shape=0.3),
+              op((1, 0), 95, r=(52, 40, 30, 52), l=(99, 94, 92, 0), detune=0, osc=A, shape=0.3),
+              op((1, 0), 95, r=(52, 40, 30, 52), l=(99, 94, 92, 0), detune=2, osc=A, shape=0.3),
+              op((1, 0), 74, vel=4, r=(44, 36, 30, 50), l=(88, 76, 70, 0), osc=A),
+          ], feedback=3, drift=0.35, unison=2, uniDetune=7.0, uniSpread=50.0,
+          lfoWave="Sine", lfoSpeed=32, lfoDelay=65, lfoPmd=3, pms=3, keySync=False, lfoSync=False),
+
+    # 22. オーボエ寄り: 1:1 の変調で倍音を作り、3 倍の鳴る側で鼻にかかった帯域を持ち上げる。遅れてビブラート
+    voice("Double Reed", "Woodwind", ["細い", "明るい"],
+          "A thin, nasal digital reed with a lifted mid band and delayed vibrato.",
+          5, [
+              op((1, 0), 99, vel=1, r=(80, 40, 30, 62), l=(99, 92, 90, 0), osc=D),
+              op((1, 0), 80, vel=3, r=(75, 40, 30, 62), l=(95, 86, 84, 0), osc=D),
+              op((3, 0), 88, vel=2, r=(80, 40, 30, 62), l=(99, 90, 88, 0), osc=D),
+              op((1, 0), 70, vel=3, r=(75, 40, 30, 62), l=(95, 84, 82, 0), osc=D),
+              op((2, 0), 78, vel=1, r=(80, 40, 30, 62), l=(99, 90, 88, 0), osc=D),
+              op((1, 0), 60, vel=3, r=(75, 40, 30, 62), l=(95, 84, 82, 0), osc=D),
+          ], feedback=2, drift=0.0,
+          lfoWave="Sine", lfoSpeed=38, lfoDelay=60, lfoPmd=5, pms=4, keySync=True, lfoSync=True),
+
+    # 23. うなるベース: アナログの鳴る側に Drive、デジタルの変調を弾いた瞬間に持ち上げてから引く。6 はフィードバックでざらつき
+    voice("Growl Bass", "Bass", ["太い", "変化する", "モノ"],
+          "Driven analog carriers under digital modulators that swell and pull back. Mono.",
+          5, [
+              op((1, 0), 99, vel=1, r=(99, 50, 35, 72), l=(99, 92, 88, 0), osc=A, shape=0.2, drive=0.55),
+              op((1, 0), 76, vel=3, r=(70, 45, 35, 72), l=(99, 70, 62, 0), osc=D),
+              op((0, 0), 90, vel=1, r=(99, 50, 35, 72), l=(99, 94, 92, 0), osc=A, shape=0.4),
+              op((1, 0), 58, vel=3, r=(65, 45, 35, 72), l=(95, 60, 55, 0), osc=D),
+              op((1, 0), 74, vel=1, r=(99, 50, 35, 72), l=(99, 90, 86, 0), detune=4, osc=A, drive=0.3),
+              op((2, 0), 66, vel=3, r=(68, 42, 35, 72), l=(99, 58, 50, 0), osc=D),
+          ], feedback=5, drift=0.35, playMode="Mono", glideTime=0.0, keySync=True),
+
+    # 24. 中の抜けたリード: 1 倍を 2 倍で変調すると奇数倍音だけが並び、矩形波寄りになる。
+    #     アナログの鳴る側をずらして重ね、Legato でグライド、遅れてビブラート
+    voice("Hollow Lead", "Lead", ["細い", "明るい", "モノ"],
+          "A hollow, square-like lead from odd harmonics. Legato glide and delayed vibrato.",
+          5, [
+              op((1, 0), 96, vel=1, r=(99, 50, 30, 60), l=(99, 94, 92, 0), osc=A),
+              op((2, 0), 78, vel=3, r=(99, 50, 30, 60), l=(99, 90, 88, 0), osc=D),
+              op((1, 0), 90, vel=1, r=(99, 50, 30, 60), l=(99, 94, 92, 0), detune=-4, osc=A),
+              op((2, 0), 76, vel=3, r=(99, 50, 30, 60), l=(99, 90, 88, 0), osc=D),
+              op((1, 0), 84, vel=1, r=(99, 50, 30, 60), l=(99, 94, 92, 0), detune=4, osc=A),
+              op((2, 0), 72, vel=3, r=(99, 50, 30, 60), l=(99, 90, 88, 0), osc=D),
+          ], feedback=0, drift=0.4, playMode="Legato", glideTime=0.06, glideMode="Fingered",
+          lfoWave="Sine", lfoSpeed=36, lfoDelay=60, lfoPmd=6, pms=4, keySync=True, lfoSync=True),
+]
+
+ROUNDS = {1: ROUND1, 2: ROUND2, 3: ROUND3}
+VOICES = ROUND1 + ROUND2 + ROUND3
 
 
 def main():
