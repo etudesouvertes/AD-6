@@ -186,7 +186,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     const std::pair<const char*, const char*> globals[] = {
         { "algorithm", "Algorithm" }, { "feedback", "Feedback" }, { "transpose", "Transpose" }, { "drift", "Drift" },
         { "voices", "Voices" }, { "unison", "Unison" }, { "uniDetune", "Uni Detune" }, { "uniSpread", "Spread" },
-        { "masterGain", "Master" },
+        { "volume", "Volume" }, { "masterGain", "Master" },
     };
     for (const auto& [id, title] : globals)
     {

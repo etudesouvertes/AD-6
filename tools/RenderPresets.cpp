@@ -650,6 +650,46 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
     report (U ("As Digital への切り替えは編集とみなさない"), ! fm.isVoiceModified(), "");
     fm.setSyxOscDigital (false);
 
+    // 6) 音色ごとの Volume: 出力がその dB だけ変わる・保存される・古いファイルは 0 dB・.syx の音色で 0 dB に戻る
+    {
+        // 揺らぎのない Init で比べる。音量は 20 ms かけて変わるので、変えたあと無音を少し流してから測る
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "keySync", 1.0f);
+        setParamValue (fm, "volume", 0.0f);
+        renderNotes (fm, {}, 0.0, 0.1);
+        const auto loud = renderNotes (fm, { 60 }, 0.3, 0.2);
+        setParamValue (fm, "volume", -6.0f);
+        renderNotes (fm, {}, 0.0, 0.1);
+        const auto soft = renderNotes (fm, { 60 }, 0.3, 0.2);
+        const float a = loud.getRMSLevel (0, 0, loud.getNumSamples()), b = soft.getRMSLevel (0, 0, soft.getNumSamples());
+        const float dB = juce::Decibels::gainToDecibels (b / juce::jmax (1.0e-9f, a));
+        report (U ("Volume -6 dB で出力が 6 dB 下がる"), a > 1.0e-4f && std::abs (dB + 6.0f) < 0.1f, juce::String (dB, 2) + " dB");
+
+        const auto vf = outDir.getChildFile ("test_volume.hfm");
+        setParamValue (fm, "volume", 7.5f);
+        VoiceFile::Info vi;
+        vi.name = "Volume";
+        fm.saveVoice (vf, vi, msg);
+        setParamValue (fm, "volume", 0.0f);
+        fm.loadVoice (vf, msg);
+        report (U ("Volume は音色に保存される"), std::abs (raw ("volume") - 7.5f) < 0.01f, juce::String (raw ("volume")));
+
+        auto parsed = juce::JSON::parse (vf.loadFileAsString());
+        if (auto* params = parsed.getProperty ("params", {}).getDynamicObject())
+            params->removeProperty ("volume");
+        const auto old = outDir.getChildFile ("test_volume_old.hfm");
+        old.replaceWithText (juce::JSON::toString (parsed));
+        setParamValue (fm, "volume", 5.0f);
+        fm.loadVoice (old, msg);
+        report (U ("Volume の無い古いファイルは 0 dB、足りない値として知らせない"),
+                std::abs (raw ("volume")) < 0.01f && ! msg.contains (U ("足りない")), msg);
+
+        setParamValue (fm, "volume", 6.0f);
+        fm.applyBankVoice (1);
+        report (U (".syx の音色を選ぶと Volume は 0 dB"), std::abs (raw ("volume")) < 0.01f, juce::String (raw ("volume")));
+    }
+
     std::cout << file.loadFileAsString().substring (0, 400) << "...\n";
     return ok;
 }

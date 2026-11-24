@@ -36,6 +36,12 @@ inline bool isVoiceParameter (const juce::String& paramId)
     return paramId != "masterGain" && paramId != "voices";
 }
 
+// あとから足した音色の値。古いファイルに無いのは当たり前なので、足りない値として数えない（初期値で読む）
+inline bool isAddedLater (const juce::String& paramId)
+{
+    return paramId == "volume";
+}
+
 // 確認用ツールで別のフォルダーを使うとき
 inline juce::File& folderOverride()
 {
@@ -336,7 +342,10 @@ inline bool parse (const juce::String& text, juce::AudioProcessor& proc, Parsed&
         known.add (paramId);
         float v = rp->getDefaultValue();
         if (! obj->hasProperty (paramId))
-            ++out.missing;
+        {
+            if (! isAddedLater (paramId))  // あとから足した値は、無くても知らせない
+                ++out.missing;
+        }
         else if (! varToNormalised (*rp, obj->getProperty (paramId), v))
         {
             ++out.invalid;

@@ -18,6 +18,7 @@ DiapasonProcessor::DiapasonProcessor()
     fbModeRaw        = apvts.getRawParameterValue ("fbMode");
     driftRaw         = apvts.getRawParameterValue ("drift");
     gainRaw          = apvts.getRawParameterValue ("masterGain");
+    volumeRaw        = apvts.getRawParameterValue ("volume");
     lfoSpeedRaw      = apvts.getRawParameterValue ("lfoSpeed");
     lfoDelayRaw      = apvts.getRawParameterValue ("lfoDelay");
     lfoPmdRaw        = apvts.getRawParameterValue ("lfoPmd");
@@ -65,6 +66,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout DiapasonProcessor::createLay
 
     auto global = std::make_unique<AudioProcessorParameterGroup> ("global", "Global", "|");
     global->addChild (makeFloat ("masterGain", "Master Gain", { -48.0f, 6.0f, 0.1f }, 0.0f, "dB"));
+    global->addChild (makeFloat ("volume", "Voice Volume", { -24.0f, 12.0f, 0.1f }, 0.0f, "dB"));  // 音色ごとの音量（音色に保存）
     global->addChild (makeInt ("algorithm", "Algorithm", 1, 32, 1));
     global->addChild (makeInt ("feedback", "Feedback", 0, 7, 0));
     global->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "fmMode", 1 }, "FM Mode",
@@ -468,6 +470,7 @@ std::vector<std::pair<juce::String, float>> DiapasonProcessor::syxVoiceValues (c
     setParam ("transpose", juce::jlimit (-24.0f, 24.0f, at (Off::transpose, 48) - 24.0f));
     setParam ("fmMode", 0.0f);
     setParam ("fbMode", 0.0f);
+    setParam ("volume", 0.0f);  // DX7 には無い。前の音色の音量を残さない
 
     setParam ("lfoSpeed", at (Off::lfoSpeed, 99));
     setParam ("lfoDelay", at (Off::lfoDelay, 99));
@@ -517,7 +520,7 @@ void DiapasonProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     synth.setCurrentPlaybackSampleRate (sampleRate * (1 << kOversamplingOrder));
     synth.prepareModulation (sampleRate * (1 << kOversamplingOrder), maxChunk * (1 << kOversamplingOrder));
     gainSmoothed.reset (sampleRate, 0.02);
-    gainSmoothed.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (gainRaw->load()));
+    gainSmoothed.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (gainRaw->load() + volumeRaw->load()));
 }
 
 bool DiapasonProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -543,7 +546,7 @@ void DiapasonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         renderChunk (chunk, midi, start);
     }
 
-    gainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (gainRaw->load()));
+    gainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (gainRaw->load() + volumeRaw->load()));
     for (int i = 0; i < buffer.getNumSamples(); ++i)
     {
         const auto g = gainSmoothed.getNextValue();
