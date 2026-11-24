@@ -32,6 +32,10 @@ DiapasonProcessor::DiapasonProcessor()
     pmsRaw           = apvts.getRawParameterValue ("pms");
     mwPitchRaw       = apvts.getRawParameterValue ("mwPitch");
     mwAmpRaw         = apvts.getRawParameterValue ("mwAmp");
+    atPitchRaw       = apvts.getRawParameterValue ("atPitch");
+    atAmpRaw         = apvts.getRawParameterValue ("atAmp");
+    bcPitchRaw       = apvts.getRawParameterValue ("bcPitch");
+    bcAmpRaw         = apvts.getRawParameterValue ("bcAmp");
     for (int i = 0; i < 4; ++i)
     {
         pegRateRaw[(size_t) i]  = apvts.getRawParameterValue ("peg_r" + juce::String (i + 1));
@@ -93,6 +97,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout DiapasonProcessor::createLay
     global->addChild (makeInt ("bendRange", "Pitch Bend Range", 0, 12, 2));  // 半音（音色に保存）
     global->addChild (makeInt ("mwPitch", "Mod Wheel Pitch", 0, 99, 50));
     global->addChild (makeInt ("mwAmp", "Mod Wheel Amp", 0, 99, 0));
+    global->addChild (makeInt ("atPitch", "Aftertouch Pitch", 0, 99, 0));
+    global->addChild (makeInt ("atAmp", "Aftertouch Amp", 0, 99, 0));
+    global->addChild (makeInt ("bcPitch", "Breath Pitch", 0, 99, 0));
+    global->addChild (makeInt ("bcAmp", "Breath Amp", 0, 99, 0));
     layout.add (std::move (global));
 
     auto lfo = std::make_unique<AudioProcessorParameterGroup> ("lfo", "LFO", "|");
@@ -203,6 +211,10 @@ void DiapasonProcessor::updateVoiceParams()
     voiceParams.pms           = geti (pmsRaw);
     voiceParams.mwPitch       = geti (mwPitchRaw);
     voiceParams.mwAmp         = geti (mwAmpRaw);
+    voiceParams.atPitch       = geti (atPitchRaw);
+    voiceParams.atAmp         = geti (atAmpRaw);
+    voiceParams.bcPitch       = geti (bcPitchRaw);
+    voiceParams.bcAmp         = geti (bcAmpRaw);
     voiceParams.bendRange     = geti (bendRangeRaw);
     voiceParams.masterTune    = masterTuneRaw->load();
     for (size_t i = 0; i < 4; ++i)
@@ -488,6 +500,8 @@ std::vector<std::pair<juce::String, float>> DiapasonProcessor::syxVoiceValues (c
     setParam ("fbMode", 0.0f);
     setParam ("volume", 0.0f);  // DX7 には無い。前の音色の音量を残さない
     setParam ("bendRange", 2.0f);
+    for (auto* c : { "atPitch", "atAmp", "bcPitch", "bcAmp" })  // DX7 の音色データには無い
+        setParam (c, 0.0f);
 
     setParam ("lfoSpeed", at (Off::lfoSpeed, 99));
     setParam ("lfoDelay", at (Off::lfoDelay, 99));

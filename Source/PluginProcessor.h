@@ -150,6 +150,10 @@ private:
     std::atomic<float>* pmsRaw {};
     std::atomic<float>* mwPitchRaw {};
     std::atomic<float>* mwAmpRaw {};
+    std::atomic<float>* atPitchRaw {};
+    std::atomic<float>* atAmpRaw {};
+    std::atomic<float>* bcPitchRaw {};
+    std::atomic<float>* bcAmpRaw {};
     std::array<std::atomic<float>*, 4> pegRateRaw {}, pegLevelRaw {};
     std::atomic<float>* transposeRaw {};
     std::atomic<float>* keySyncRaw {};

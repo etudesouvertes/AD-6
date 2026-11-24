@@ -208,13 +208,20 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
         outGain /= std::sqrt ((float) st.unisonCount);
     }
 
-    // LFO・モジュレーションホイールの深さ（ブロック中は固定）
+    // LFO・コントローラー（ホイール・アフタータッチ・ブレス）の深さ（ブロック中は固定）
     const auto [delayRate1, delayRate2] = DX7Mod::lfoDelayRates (p.lfoDelay);
     const double delayInc1 = delayRate1 * invSr, delayInc2 = delayRate2 * invSr;
-    const double wheel = feed.modWheel;
     const double pitchSens = DX7Mod::pitchModSens (p.pms) * DX7Mod::kPitchModScale;
-    const double pmd = DX7Mod::modDepth (p.lfoPmd), mwPitch = DX7Mod::modDepth (p.mwPitch) * wheel;
-    const double amd = DX7Mod::modDepth (p.lfoAmd) / 255.0, mwAmp = DX7Mod::modDepth (p.mwAmp) / 255.0 * wheel;
+    // コントローラーの深さは DX7 と同じく足し合わせ、99 相当で頭打ち
+    const auto ctrlDepth = [&] (int mw, int at, int bc)
+    {
+        const double sum = DX7Mod::modDepth (mw) * (double) feed.modWheel
+                         + DX7Mod::modDepth (at) * (double) feed.aftertouch
+                         + DX7Mod::modDepth (bc) * (double) feed.breath;
+        return std::min (sum, (double) DX7Mod::modDepth (99));
+    };
+    const double pmd = DX7Mod::modDepth (p.lfoPmd), mwPitch = ctrlDepth (p.mwPitch, p.atPitch, p.bcPitch);
+    const double amd = DX7Mod::modDepth (p.lfoAmd) / 255.0, mwAmp = ctrlDepth (p.mwAmp, p.atAmp, p.bcAmp) / 255.0;
     std::array<double, 6> ampSens {};
     for (size_t i = 0; i < 6; ++i)
         ampSens[i] = DX7Mod::ampModSens (p.ops[i].ams) / 255.0 * DX7Mod::kAmpModMaxOctaves;

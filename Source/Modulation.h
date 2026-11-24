@@ -215,6 +215,8 @@ struct ModFeed
     DX7Lfo lfo;
     std::vector<float> lfoValues;  // このブロックのLFO値（サンプルごと）
     float modWheel = 0.0f;         // 0〜1
+    float aftertouch = 0.0f;       // 0〜1（チャンネルプレッシャー）
+    float breath = 0.0f;           // 0〜1（CC2）
 
     // グライド: 次に発音する音の出発点（トランスポーズ後のノート番号、NaNならグライドしない）
     double glideFrom = std::numeric_limits<double>::quiet_NaN();

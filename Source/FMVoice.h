@@ -54,6 +54,8 @@ struct VoiceParams
 
     // モジュレーションホイールの深さ（0〜99）
     int mwPitch = 50, mwAmp = 0;
+    // アフタータッチ・ブレスコントローラーの深さ（0〜99）
+    int atPitch = 0, atAmp = 0, bcPitch = 0, bcAmp = 0;
 
     int bendRange = 2;           // ピッチベンドの幅（半音）
     float masterTune = 440.0f;   // A4 の高さ（Hz）
@@ -153,7 +155,15 @@ public:
     {
         if (controller == 1)
             feed.modWheel = (float) value / 127.0f;
+        else if (controller == 2)
+            feed.breath = (float) value / 127.0f;
         juce::Synthesiser::handleController (channel, controller, value);
+    }
+
+    void handleChannelPressure (int channel, int value) override
+    {
+        feed.aftertouch = (float) value / 127.0f;
+        juce::Synthesiser::handleChannelPressure (channel, value);
     }
 
 protected:

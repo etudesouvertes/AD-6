@@ -828,6 +828,131 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         setParamValue (fm, "masterTune", 440.0f);
     }
 
+    // 8b) アフタータッチとブレス: LFO のビブラート・トレモロの深さが増える
+    {
+        // 後半の周期のばらつき（最長 / 最短）と、10 ms ごとの RMS のばらつき（最大 / 最小）
+        auto measureMod = [&] (const juce::MidiMessage& ctrl)
+        {
+            juce::MidiBuffer midi;
+            juce::AudioBuffer<float> buf (2, kBlock);
+            std::vector<float> x;
+            const int blocks = (int) (1.2 * kSr / kBlock);
+            for (int b = 0; b < blocks; ++b)
+            {
+                midi.clear();
+                if (b == 0)
+                {
+                    midi.addEvent (ctrl, 0);
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 69, (juce::uint8) 100), 1);
+                }
+                if (b == blocks - 1)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, 69), 0);
+                buf.clear();
+                fm.processBlock (buf, midi);
+                for (int i = 0; i < kBlock; ++i)
+                    x.push_back (buf.getSample (0, i));
+            }
+            juce::MidiBuffer resetMidi;
+            resetMidi.addEvent (juce::MidiMessage::channelPressureChange (1, 0), 0);
+            resetMidi.addEvent (juce::MidiMessage::controllerEvent (1, 2, 0), 0);
+            buf.clear();
+            fm.processBlock (buf, resetMidi);
+            renderNotes (fm, {}, 0.0, 0.3);
+
+            const size_t from = x.size() / 4, to = x.size() - (size_t) kBlock;
+            double prev = -1.0, minP = 1e9, maxP = 0.0;
+            for (size_t i = from; i + 1 < to; ++i)
+                if (x[i] <= 0.0f && x[i + 1] > 0.0f)
+                {
+                    const double t = (double) i + x[i] / (x[i] - x[i + 1]);
+                    if (prev >= 0.0)
+                    {
+                        minP = std::min (minP, t - prev);
+                        maxP = std::max (maxP, t - prev);
+                    }
+                    prev = t;
+                }
+            const size_t win = (size_t) (0.01 * kSr);
+            double minR = 1e9, maxR = 0.0;
+            for (size_t i = from; i + win < to; i += win)
+            {
+                double e = 0.0;
+                for (size_t k = 0; k < win; ++k)
+                    e += (double) x[i + k] * x[i + k];
+                const double r = std::sqrt (e / (double) win);
+                minR = std::min (minR, r);
+                maxR = std::max (maxR, r);
+            }
+            return std::pair<double, double> { maxP / std::max (1e-9, minP), maxR / std::max (1e-9, minR) };
+        };
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "keySync", 1.0f);
+        setParamValue (fm, "feedback", 0.0f);
+        setParamValue (fm, "op1_osc", 1.0f);
+        for (const char* off : { "op2_on", "op3_on", "op4_on", "op5_on", "op6_on" })
+            setParamValue (fm, off, 0.0f);
+        setParamValue (fm, "lfoWave", 4.0f);  // Sine
+        setParamValue (fm, "lfoSpeed", 60.0f);
+        setParamValue (fm, "lfoDelay", 0.0f);
+        setParamValue (fm, "lfoPmd", 0.0f);
+        setParamValue (fm, "lfoAmd", 0.0f);
+        setParamValue (fm, "pms", 7.0f);
+        setParamValue (fm, "op1_ams", 3.0f);
+
+        const auto atMsg = juce::MidiMessage::channelPressureChange (1, 127);
+        const auto bc = juce::MidiMessage::controllerEvent (1, 2, 127);
+        const auto none = measureMod (juce::MidiMessage::channelPressureChange (1, 0));
+        const auto atOff = measureMod (atMsg), bcOff = measureMod (bc);  // 深さ 0 のまま
+        setParamValue (fm, "atPitch", 99.0f);
+        const auto atP = measureMod (atMsg);
+        setParamValue (fm, "atPitch", 0.0f);
+        setParamValue (fm, "atAmp", 99.0f);
+        const auto atA = measureMod (atMsg);
+        setParamValue (fm, "atAmp", 0.0f);
+        setParamValue (fm, "bcPitch", 99.0f);
+        const auto bcP = measureMod (bc);
+        setParamValue (fm, "bcPitch", 0.0f);
+        setParamValue (fm, "bcAmp", 99.0f);
+        const auto bcA = measureMod (bc);
+        setParamValue (fm, "bcAmp", 0.0f);
+        const auto still = [] (std::pair<double, double> m) { return m.first < 1.01 && m.second < 1.05; };
+        const auto fmt = [] (std::pair<double, double> m) { return juce::String (m.first, 3) + "/" + juce::String (m.second, 2); };
+        report (U ("深さ 0 ならアフタータッチ・ブレスを送っても揺れない"), still (none) && still (atOff) && still (bcOff),
+                fmt (none) + " " + fmt (atOff) + " " + fmt (bcOff));
+        report (U ("AT Pitch / BC Pitch で音程が揺れる（音量は揺れない）"),
+                atP.first > 1.03 && bcP.first > 1.03 && atP.second < 1.2 && bcP.second < 1.2, fmt (atP) + " " + fmt (bcP));
+        report (U ("AT Amp / BC Amp で音量が揺れる（音程は揺れない）"),
+                atA.second > 1.5 && bcA.second > 1.5 && atA.first < 1.01 && bcA.first < 1.01, fmt (atA) + " " + fmt (bcA));
+
+        // 音色に保存。値の無い古いファイルは 0、足りない値として知らせない。Init で 0
+        setParamValue (fm, "atPitch", 11.0f);
+        setParamValue (fm, "atAmp", 22.0f);
+        setParamValue (fm, "bcPitch", 33.0f);
+        setParamValue (fm, "bcAmp", 44.0f);
+        const auto cf = outDir.getChildFile ("test_ctrl.hfm");
+        VoiceFile::Info ci;
+        ci.name = "Ctrl";
+        fm.saveVoice (cf, ci, msg);
+        fm.initVoice();
+        fm.loadVoice (cf, msg);
+        report (U ("アフタータッチ・ブレスの深さを音色に保存"),
+                raw ("atPitch") == 11.0f && raw ("atAmp") == 22.0f && raw ("bcPitch") == 33.0f && raw ("bcAmp") == 44.0f, "");
+        auto parsed = juce::JSON::parse (cf.loadFileAsString());
+        for (auto* id : { "atPitch", "atAmp", "bcPitch", "bcAmp" })
+            parsed.getProperty ("params", {}).getDynamicObject()->removeProperty (id);
+        const auto old = outDir.getChildFile ("test_ctrl_old.hfm");
+        old.replaceWithText (juce::JSON::toString (parsed));
+        fm.loadVoice (old, msg);
+        report (U ("値の無い古いファイルは 0、足りない値として知らせない"),
+                raw ("atPitch") == 0.0f && raw ("atAmp") == 0.0f && raw ("bcPitch") == 0.0f && raw ("bcAmp") == 0.0f
+                    && ! msg.contains (U ("足りない")), msg);
+        fm.loadVoice (cf, msg);
+        fm.initVoice();
+        report (U ("Init でアフタータッチ・ブレスの深さは 0"),
+                raw ("atPitch") == 0.0f && raw ("atAmp") == 0.0f && raw ("bcPitch") == 0.0f && raw ("bcAmp") == 0.0f, "");
+    }
+
     // 9) 元に戻す / やり直し
     {
         fm.initVoice();

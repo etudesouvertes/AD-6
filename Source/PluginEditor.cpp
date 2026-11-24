@@ -28,7 +28,8 @@ const ModSection kModPage[] = {
                { "lfoAmd", "AMD" }, { "lfoSync", "Sync" }, { "pms", "Pitch Sens" } } },
     { "PITCH EG", { { "peg_r1", "R1" }, { "peg_r2", "R2" }, { "peg_r3", "R3" }, { "peg_r4", "R4" },
                     { "peg_l1", "L1" }, { "peg_l2", "L2" }, { "peg_l3", "L3" }, { "peg_l4", "L4" } } },
-    { "BEND / MOD WHEEL", { { "bendRange", "Bend Range" }, { "mwPitch", "MW Pitch" }, { "mwAmp", "MW Amp" } } },
+    { "CONTROLLERS", { { "bendRange", "Bend Range" }, { "mwPitch", "MW Pitch" }, { "mwAmp", "MW Amp" },
+                       { "atPitch", "AT Pitch" }, { "atAmp", "AT Amp" }, { "bcPitch", "BC Pitch" }, { "bcAmp", "BC Amp" } } },
     { "PLAY", { { "playMode", "Mode" }, { "glideTime", "Glide Time" }, { "glideMode", "Glide Mode" }, { "masterTune", "Master Tune" } } },
 };
 } // namespace

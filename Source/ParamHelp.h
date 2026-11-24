@@ -114,13 +114,21 @@ inline juce::String text (const juce::String& paramIdIn)
         { "pms", "Pitch Mod Sensitivity" "\n" "LFO（PMD）とモジュレーションホイール（Pitch）で音程を揺らす度合い（0〜7）",
                  "Pitch Mod Sensitivity" "\n" "How much the LFO (PMD) and mod wheel (Pitch) move the pitch (0–7)" },
 
-        // ピッチベンドとモジュレーションホイール
+        // ピッチベンドとコントローラー
         { "bendRange", "Pitch Bend Range" "\n" "ピッチベンドで動く幅（半音、0〜12）。音色に保存する",
                        "Pitch Bend Range" "\n" "How far the pitch bend moves the pitch (semitones, 0–12), saved with the voice" },
         { "mwPitch", "Mod Wheel Pitch" "\n" "ホイールを上げたときのビブラートの深さ（LFO を使う）",
                      "Mod Wheel Pitch" "\n" "Vibrato depth added by the mod wheel (uses the LFO)" },
         { "mwAmp", "Mod Wheel Amp" "\n" "ホイールを上げたときのトレモロの深さ（LFO と AMS を使う）",
                    "Mod Wheel Amp" "\n" "Tremolo depth added by the mod wheel (uses the LFO and AMS)" },
+        { "atPitch", "Aftertouch Pitch" "\n" "鍵盤を押し込んだとき（アフタータッチ）のビブラートの深さ（LFO を使う）",
+                     "Aftertouch Pitch" "\n" "Vibrato depth added by aftertouch (uses the LFO)" },
+        { "atAmp", "Aftertouch Amp" "\n" "鍵盤を押し込んだとき（アフタータッチ）のトレモロの深さ（LFO と AMS を使う）",
+                   "Aftertouch Amp" "\n" "Tremolo depth added by aftertouch (uses the LFO and AMS)" },
+        { "bcPitch", "Breath Pitch" "\n" "ブレスコントローラー（CC2）を吹いたときのビブラートの深さ（LFO を使う）",
+                     "Breath Pitch" "\n" "Vibrato depth added by the breath controller (CC2, uses the LFO)" },
+        { "bcAmp", "Breath Amp" "\n" "ブレスコントローラー（CC2）を吹いたときのトレモロの深さ（LFO と AMS を使う）",
+                   "Breath Amp" "\n" "Tremolo depth added by the breath controller (CC2, uses the LFO and AMS)" },
 
         // 演奏
         { "playMode", "Play Mode" "\n" "Poly: 和音 / Mono: 単音、弾くたびにアタック / Legato: 単音、つなげて弾くとアタックし直さない",

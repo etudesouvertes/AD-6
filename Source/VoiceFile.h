@@ -81,7 +81,8 @@ inline bool isVoiceParameter (const juce::String& paramId)
 // あとから足した音色の値。古いファイルに無いのは当たり前なので、足りない値として数えない（初期値で読む）
 inline bool isAddedLater (const juce::String& paramId)
 {
-    return paramId == "volume" || paramId == "bendRange";
+    return paramId == "volume" || paramId == "bendRange"
+        || paramId == "atPitch" || paramId == "atAmp" || paramId == "bcPitch" || paramId == "bcAmp";
 }
 
 // 確認用ツールで別のフォルダーを使うとき
