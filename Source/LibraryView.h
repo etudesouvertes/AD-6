@@ -355,7 +355,7 @@ public:
             if (info.sourceBank.isNotEmpty())
                 line.add (Lang::tr ("元: ", "From: ") + info.sourceBank + " #" + juce::String (info.sourceVoice));
             if (! info.tags.isEmpty())
-                line.add (Lang::tr ("タグ: ", "Tags: ") + info.tags.joinIntoString (", "));
+                line.add (Lang::tr ("タグ: ", "Tags: ") + VoiceFile::tagLabels (info.tags));
             if (! line.isEmpty())
                 g.drawText (line.joinIntoString ("    "), r.removeFromTop (15), juce::Justification::centredLeft);
             g.drawText (file == juce::File() ? Lang::tr ("ファイルなし（保存すると一覧に加わります）", "No file (save it to add it to the list)")
@@ -484,7 +484,7 @@ private:
             {
                 case VoiceLibrary::SortColumn::name:     s = (current ? juce::String::fromUTF8 ("▶ ") : juce::String ("   ")) + e.info.name; break;
                 case VoiceLibrary::SortColumn::category: s = e.info.category; break;
-                case VoiceLibrary::SortColumn::tags:     s = e.info.tags.joinIntoString (", "); break;
+                case VoiceLibrary::SortColumn::tags:     s = VoiceFile::tagLabels (e.info.tags); break;
                 case VoiceLibrary::SortColumn::bank:     s = e.bank.isEmpty() ? Lang::tr ("未分類", "Unsorted") : e.bank; break;
                 case VoiceLibrary::SortColumn::modified: s = e.modified.formatted ("%Y-%m-%d"); break;
                 case VoiceLibrary::SortColumn::osc:      s = e.osc.letter(); break;
@@ -600,14 +600,14 @@ private:
         {
             bool same = true;
             for (int i = 0; i < names.size() && same; ++i)
-                same = tagButtons[(size_t) i]->getButtonText() == names[i];
+                same = tagButtons[(size_t) i]->getButtonText() == VoiceFile::tagLabel (names[i]);
             if (same)
                 return;
         }
         tagButtons.clear();
         for (const auto& t : names)
         {
-            auto b = makeToggle (t, [this] { updateFilterFromButtons(); }, &tagHolder);
+            auto b = makeToggle (VoiceFile::tagLabel (t), [this] { updateFilterFromButtons(); }, &tagHolder);
             b->setToggleState (filter.tags.contains (t), juce::dontSendNotification);
             tagButtons.push_back (std::move (b));
         }
@@ -630,7 +630,7 @@ private:
         filter.tags.clear();
         for (const auto& b : tagButtons)
             if (b->getToggleState())
-                filter.tags.add (b->getButtonText());
+                filter.tags.add (VoiceFile::tagKey (b->getButtonText()));
         applyFilter();
     }
 

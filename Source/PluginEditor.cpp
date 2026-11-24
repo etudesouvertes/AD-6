@@ -604,7 +604,7 @@ void DiapasonEditor::updateVoiceLabel()
     if (info.sourceBank.isNotEmpty())
         tip << "\n" << tr ("元: ", "From: ") << info.sourceBank << " #" << info.sourceVoice;
     if (! info.tags.isEmpty())
-        tip << "\n" << tr ("タグ: ", "Tags: ") << info.tags.joinIntoString (", ");
+        tip << "\n" << tr ("タグ: ", "Tags: ") << VoiceFile::tagLabels (info.tags);
     if (shownVoiceModified)
         tip << "\n" << tr ("* = 読み込み・保存のあとに編集", "* = edited since loaded or saved");
     voiceNameLabel.setTooltip (tip);

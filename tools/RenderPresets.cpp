@@ -593,7 +593,8 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
     report (U ("Voices は読み込みで変わらない"), std::abs (fm.apvts.getRawParameterValue ("voices")->load() - 5.0f) < 0.01f, "");
     setParamValue (fm, "voices", 16.0f);
     const auto inf = fm.getVoiceInfo();
-    report (U ("情報が一致"), inf.name == info.name && inf.category == info.category && inf.tags == info.tags && inf.comment == info.comment,
+    report (U ("情報が一致（日本語の標準タグは英語の名前に）"), inf.name == info.name && inf.category == info.category
+                && inf.tags == juce::StringArray { "Bright", "Fat" } && inf.comment == info.comment,
             inf.name + " / " + inf.category + " / " + inf.tags.joinIntoString (",") + " / " + inf.created);
     report (U ("読み込み直後は編集なし"), ! fm.isVoiceModified(), "");
     const auto again = renderNotes (fm, { 60, 64, 67 }, 0.5, 0.5);
@@ -692,6 +693,48 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         report (U (".syx の音色を選ぶと Volume は 0 dB"), std::abs (raw ("volume")) < 0.01f, juce::String (raw ("volume")));
     }
 
+    // 7) タグの日英: 標準のタグは英語の名前で持ち、画面の言語で出す。日本語で書かれた古いファイル・tags.json も読める
+    {
+        const auto langBefore = Lang::current();
+        report (U ("tagKey: 日本語・大文字小文字の違い → 英語の名前、標準以外はそのまま"),
+                VoiceFile::tagKey (U ("明るい")) == "Bright" && VoiceFile::tagKey (" slow attack ") == "Slow Attack"
+                    && VoiceFile::tagKey (U ("自作タグ")) == U ("自作タグ"),
+                VoiceFile::tagKey (U ("明るい")));
+        Lang::set (Lang::Id::ja, false);
+        const auto ja = VoiceFile::tagLabels ({ "Bright", "Long Tail", U ("自作タグ") });
+        const auto jaDefaults = VoiceFile::defaultTags();
+        Lang::set (Lang::Id::en, false);
+        const auto en = VoiceFile::tagLabels ({ "Bright", "Long Tail", U ("自作タグ") });
+        Lang::set (langBefore, false);
+        report (U ("tagLabel: 画面の言語で出す"), ja == U ("明るい, 余韻長め, 自作タグ") && en == U ("Bright, Long Tail, 自作タグ"), ja + " / " + en);
+        report (U ("候補の初期値は言語によらず英語の名前"), jaDefaults.size() == 15 && jaDefaults[0] == "Bright" && jaDefaults.contains ("WIP"),
+                jaDefaults.joinIntoString (","));
+
+        // 日本語のタグが書かれた古いファイル → 英語の名前で読む。書き換えると英語で保存される
+        auto parsed = juce::JSON::parse (file.loadFileAsString());
+        juce::Array<juce::var> oldTags { U ("明るい"), U ("自作タグ"), "bright" };
+        parsed.getDynamicObject()->setProperty ("tags", oldTags);
+        const auto old = outDir.getChildFile ("test_tags_ja.hfm");
+        old.replaceWithText (juce::JSON::toString (parsed));
+        VoiceFile::Info ti;
+        VoiceFile::readInfo (old, ti);
+        report (U ("日本語のタグのファイルを読む（重なりは 1 つに）"), ti.tags == juce::StringArray { "Bright", U ("自作タグ") }, ti.tags.joinIntoString (","));
+        VoiceLibrary::rewriteInfo (old, [] (VoiceFile::Info& i) { i.comment = "rewritten"; });
+        const auto text = old.loadFileAsString();
+        report (U ("書き換えると英語の名前で保存"), text.contains ("\"Bright\"") && ! text.contains (U ("明るい")) && text.contains (U ("自作タグ")), "");
+
+        // 日本語で書かれた tags.json
+        const auto folderBefore = VoiceFile::folderOverride();
+        const auto tagRoot = outDir.getChildFile ("tags_ja");
+        tagRoot.deleteRecursively();
+        tagRoot.createDirectory();
+        VoiceFile::folderOverride() = tagRoot;
+        VoiceFile::tagFile().replaceWithText (U ("{ \"format\": \"Diapason Tags\", \"version\": 1, \"tags\": [ \"暗い\", \"自作タグ\", \"Dark\" ] }"));
+        const auto cands = VoiceFile::tagCandidates();
+        VoiceFile::folderOverride() = folderBefore;
+        report (U ("日本語の tags.json を読む"), cands == juce::StringArray { "Dark", U ("自作タグ") }, cands.joinIntoString (","));
+    }
+
     std::cout << file.loadFileAsString().substring (0, 400) << "...\n";
     return ok;
 }
@@ -713,12 +756,12 @@ bool libraryTest (DiapasonProcessor& fm, const juce::File& outDir)
 
     struct V { const char* path; const char* name; const char* category; std::vector<const char*> tags; const char* comment; };
     const V voices[] = {
-        { "Soft Brass.hfm",              "Soft Brass",  "Brass", { "明るい", "太い" }, "" },
-        { "Brass/Big Brass.hfm",         "Big Brass",   "Brass", { "太い" }, "ユニゾン強め" },
-        { "Brass/old/Old Brass.hfm",     "Old Brass",   "Brass", { "作りかけ" }, "" },
-        { "Pads/Warm Pad.hfm",           "Warm Pad",    "Pad",   { "温かい", "ゆっくり立ち上がる" }, "" },
-        { "Pads/Glass Pad.hfm",          "Glass Pad",   "Pad",   { "明るい", "金属的", "自作タグ" }, "" },
-        { "Keys/E.Piano 1.hfm",          "E.Piano 1",   "E.Piano", { "明るい" }, "DX7 ROM1A から" },
+        { "Soft Brass.hfm",              "Soft Brass",  "Brass", { "Bright", "Fat" }, "" },
+        { "Brass/Big Brass.hfm",         "Big Brass",   "Brass", { "Fat" }, "ユニゾン強め" },
+        { "Brass/old/Old Brass.hfm",     "Old Brass",   "Brass", { "WIP" }, "" },
+        { "Pads/Warm Pad.hfm",           "Warm Pad",    "Pad",   { "Warm", "Slow Attack" }, "" },
+        { "Pads/Glass Pad.hfm",          "Glass Pad",   "Pad",   { "Bright", "Metallic", "自作タグ" }, "" },
+        { "Keys/E.Piano 1.hfm",          "E.Piano 1",   "E.Piano", { "Bright" }, "DX7 ROM1A から" },
         { "Keys/E.Piano 10.hfm",         "E.Piano 10",  "E.Piano", {}, "" },
         { "Keys/E.Piano 2.hfm",          "E.Piano 2",   "E.Piano", {}, "" },
     };
@@ -773,7 +816,7 @@ bool libraryTest (DiapasonProcessor& fm, const juce::File& outDir)
     f.categories = { "Pad", "Brass" };
     report (U ("カテゴリーはどれか"), names (f).size() == 5, names (f).joinIntoString (","));
     f = {};
-    f.tags = { U ("明るい"), U ("金属的") };
+    f.tags = { "Bright", "Metallic" };
     report (U ("タグは全部を含む"), names (f) == juce::StringArray { "Glass Pad" }, names (f).joinIntoString (","));
     f = {};
     f.text = "rom1a";
@@ -884,8 +927,8 @@ bool organizerTest (DiapasonProcessor& fm, const juce::File& outDir)
             info.tags.add (U (t));
         fm.saveVoice (root.getChildFile (U (path)), info, msg);
     };
-    make ("A/One.hfm", "One", { "明るい" });
-    make ("A/Two.hfm", "Two", { "明るい", "太い" });
+    make ("A/One.hfm", "One", { "Bright" });
+    make ("A/Two.hfm", "Two", { "Bright", "Fat" });
     make ("B/One.hfm", "One", {});
     make ("Loose.hfm", "Loose", {});
     fm.initVoice();
@@ -919,21 +962,21 @@ bool organizerTest (DiapasonProcessor& fm, const juce::File& outDir)
     org.transferSelection (L, true);
     prompt.press (1);  // 上書き
     VoiceFile::readInfo (root.getChildFile ("B/One.hfm"), info);
-    report (U ("上書きで移動（今の音色のつながりも移る）"), L.names() == juce::StringArray { "Two" } && info.tags.contains (U ("明るい"))
+    report (U ("上書きで移動（今の音色のつながりも移る）"), L.names() == juce::StringArray { "Two" } && info.tags.contains ("Bright")
                 && fm.getVoiceFile() == root.getChildFile ("B/One.hfm") && fm.isVoiceModified(),
             fm.getVoiceFile().getRelativePathFrom (root));
 
     R.selectByName ({ "One", "Two" });
     org.setCategoryForSelection ("Brass");
-    org.addTagToSelection (U ("硬い"));
-    org.removeTagFromSelection (U ("明るい"));
+    org.addTagToSelection ("Hard");
+    org.removeTagFromSelection ("Bright");
     VoiceFile::Info two;
     VoiceFile::readInfo (root.getChildFile ("B/One.hfm"), info);
     VoiceFile::readInfo (root.getChildFile ("B/Two.hfm"), two);
-    report (U ("まとめてカテゴリー・タグ"), info.category == "Brass" && two.category == "Brass" && info.tags == juce::StringArray { U ("硬い") }
-                && two.tags == juce::StringArray { U ("太い"), U ("硬い") },
+    report (U ("まとめてカテゴリー・タグ"), info.category == "Brass" && two.category == "Brass" && info.tags == juce::StringArray { "Hard" }
+                && two.tags == juce::StringArray { "Fat", "Hard" },
             two.tags.joinIntoString (","));
-    report (U ("今の音色の情報にも反映"), fm.getVoiceInfo().category == "Brass" && fm.getVoiceInfo().tags.contains (U ("硬い")) && fm.isVoiceModified(), "");
+    report (U ("今の音色の情報にも反映"), fm.getVoiceInfo().category == "Brass" && fm.getVoiceInfo().tags.contains ("Hard") && fm.isVoiceModified(), "");
     VoiceFile::Parsed parsed;
     juce::String err;
     report (U ("書き換えてもパラメーターはそのまま読める"), VoiceFile::parse (root.getChildFile ("B/Two.hfm").loadFileAsString(), fm, parsed, err)
@@ -964,26 +1007,26 @@ bool organizerTest (DiapasonProcessor& fm, const juce::File& outDir)
     // タグの候補
     org.addTagCandidate (U ("新タグ"));
     report (U ("候補に追加（tags.json）"), VoiceFile::tagCandidates().contains (U ("新タグ")) && VoiceFile::tagFile().existsAsFile(), "");
-    const int pos = VoiceFile::tagCandidates().indexOf (U ("硬い"));
-    org.askRenameTag (U ("硬い"), U ("固め"));
+    const int pos = VoiceFile::tagCandidates().indexOf ("Hard");
+    org.askRenameTag ("Hard", U ("固め"));
     report (U ("名前変更は確認を出す"), prompt.isVisible(), prompt.getText());
     prompt.press (0);
     VoiceFile::readInfo (root.getChildFile ("Brass Bank/Two.hfm"), two);
-    report (U ("名前変更: 候補の位置はそのまま、ファイルも書き換え"), VoiceFile::tagCandidates().indexOf (U ("固め")) == pos && ! VoiceFile::tagCandidates().contains (U ("硬い"))
-                && two.tags == juce::StringArray { U ("太い"), U ("固め") } && fm.getVoiceInfo().tags.contains (U ("固め")),
+    report (U ("名前変更: 候補の位置はそのまま、ファイルも書き換え"), VoiceFile::tagCandidates().indexOf (U ("固め")) == pos && ! VoiceFile::tagCandidates().contains ("Hard")
+                && two.tags == juce::StringArray { "Fat", U ("固め") } && fm.getVoiceInfo().tags.contains (U ("固め")),
             two.tags.joinIntoString (","));
-    org.askRenameTag (U ("固め"), U ("太い"));
+    org.askRenameTag (U ("固め"), "Fat");
     report (U ("既にある名前なら統合の確認"), prompt.isVisible() && prompt.getText().contains (U ("統合")), prompt.getText());
     prompt.press (0);
     VoiceFile::readInfo (root.getChildFile ("Brass Bank/Two.hfm"), two);
     VoiceFile::readInfo (root.getChildFile ("Brass Bank/One.hfm"), info);
-    report (U ("統合: 重ならない・候補から消える"), two.tags == juce::StringArray { U ("太い") } && info.tags == juce::StringArray { U ("太い") }
+    report (U ("統合: 重ならない・候補から消える"), two.tags == juce::StringArray { "Fat" } && info.tags == juce::StringArray { "Fat" }
                 && ! VoiceFile::tagCandidates().contains (U ("固め")),
             two.tags.joinIntoString (",") + " / " + info.tags.joinIntoString (","));
-    org.askDeleteTag (U ("太い"));
+    org.askDeleteTag ("Fat");
     prompt.press (0);
     VoiceFile::readInfo (root.getChildFile ("Brass Bank/Two.hfm"), two);
-    report (U ("タグを削除（ファイルからも）"), two.tags.isEmpty() && ! VoiceFile::tagCandidates().contains (U ("太い")), "");
+    report (U ("タグを削除（ファイルからも）"), two.tags.isEmpty() && ! VoiceFile::tagCandidates().contains ("Fat"), "");
     const auto before = VoiceFile::tagCandidates();
     org.moveTagCandidate (before[1], -1);
     report (U ("候補の並べ替え"), VoiceFile::tagCandidates()[0] == before[1], VoiceFile::tagCandidates()[0]);
@@ -1010,7 +1053,7 @@ bool organizerTest (DiapasonProcessor& fm, const juce::File& outDir)
     if (auto os = png.createOutputStream())
         juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()), *os);
     std::cout << "PNG: " << png.getFullPathName() << "\n";
-    org.askRenameTag (U ("明るい"), U ("暗い"));
+    org.askRenameTag ("Bright", "Dark");
     png = outDir.getChildFile ("editor_organizer_prompt.png");
     png.deleteFile();
     if (auto os = png.createOutputStream())

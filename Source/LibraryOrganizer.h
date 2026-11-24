@@ -285,7 +285,7 @@ public:
             g.drawText ((current ? juce::String::fromUTF8 ("▶ ") : juce::String ("   ")) + e.info.name, 4, 0, nameW, h, juce::Justification::centredLeft, true);
             g.setFont (juce::FontOptions (11.0f));
             g.setColour (textDim);
-            g.drawText (e.info.category + (e.info.tags.isEmpty() ? juce::String() : "  " + e.info.tags.joinIntoString (", ")),
+            g.drawText (e.info.category + (e.info.tags.isEmpty() ? juce::String() : "  " + VoiceFile::tagLabels (e.info.tags)),
                         nameW + 8, 0, w - nameW - 12, h, juce::Justification::centredLeft, true);
         }
         void listBoxItemClicked (int, const juce::MouseEvent&) override { owner.setActive (*this); }
@@ -328,8 +328,8 @@ public:
             const int id = categoryBox.getSelectedId();
             setCategoryForSelection (id <= 1 ? juce::String() : VoiceFile::categories()[id - 2]);
         };
-        addTagButton.onClick = [this] { if (tagBox.getText().isNotEmpty()) addTagToSelection (tagBox.getText()); };
-        removeTagButton.onClick = [this] { if (tagBox.getText().isNotEmpty()) removeTagFromSelection (tagBox.getText()); };
+        addTagButton.onClick = [this] { if (tagBox.getText().isNotEmpty()) addTagToSelection (VoiceFile::tagKey (tagBox.getText())); };
+        removeTagButton.onClick = [this] { if (tagBox.getText().isNotEmpty()) removeTagFromSelection (VoiceFile::tagKey (tagBox.getText())); };
         deleteVoicesButton.onClick = [this] { askDeleteSelection(); };
 
         tagList.setModel (&tagModel);
@@ -480,12 +480,14 @@ public:
     {
         applyToSelection ([category] (VoiceFile::Info& i) { i.category = category; });
     }
-    void addTagToSelection (const juce::String& tag)
+    void addTagToSelection (const juce::String& tagIn)
     {
+        const auto tag = VoiceFile::tagKey (tagIn);
         applyToSelection ([tag] (VoiceFile::Info& i) { i.tags.addIfNotAlreadyThere (tag); });
     }
-    void removeTagFromSelection (const juce::String& tag)
+    void removeTagFromSelection (const juce::String& tagIn)
     {
+        const auto tag = VoiceFile::tagKey (tagIn);
         applyToSelection ([tag] (VoiceFile::Info& i) { i.tags.removeString (tag); });
     }
 
@@ -606,12 +608,12 @@ public:
     // タグの候補
     void addTagCandidate (const juce::String& nameIn)
     {
-        const auto name = nameIn.trim();
+        const auto name = VoiceFile::tagKey (nameIn);
         if (name.isEmpty())
             return;
         if (candidates.contains (name))
         {
-            showMessage (Lang::tr ("既に候補にあります: ", "Already in the tag list: ") + name);
+            showMessage (Lang::tr ("既に候補にあります: ", "Already in the tag list: ") + VoiceFile::tagLabel (name));
             return;
         }
         candidates.add (name);
@@ -621,9 +623,10 @@ public:
         selectTag (name);
     }
 
-    void askRenameTag (const juce::String& from, const juce::String& toIn)
+    void askRenameTag (const juce::String& fromIn, const juce::String& toIn)
     {
-        const auto to = toIn.trim();
+        const auto from = VoiceFile::tagKey (fromIn);
+        const auto to = VoiceFile::tagKey (toIn);
         if (from.isEmpty() || to.isEmpty() || to == from)
             return;
         const int n = countFilesWithTag (from);
@@ -633,10 +636,11 @@ public:
             renameTag (from, to);
             return;
         }
-        const auto q = [] (const juce::String& s) { return "\"" + s + "\""; };
+        const auto q = [] (const juce::String& s) { return "\"" + VoiceFile::tagLabel (s) + "\""; };
         const auto files = ja() ? juce::String (n) + U (" 個の音色ファイルを書き換えます") : juce::String (n) + " voice file(s) will be rewritten";
-        const auto message = ja() ? (merge ? U ("「") + to + U ("」は既にあります。「") + from + U ("」を「") + to + U ("」に統合します。")
-                                           : U ("タグ「") + from + U ("」を「") + to + U ("」に変えます。"))
+        const auto toL = VoiceFile::tagLabel (to), fromL = VoiceFile::tagLabel (from);
+        const auto message = ja() ? (merge ? U ("「") + toL + U ("」は既にあります。「") + fromL + U ("」を「") + toL + U ("」に統合します。")
+                                           : U ("タグ「") + fromL + U ("」を「") + toL + U ("」に変えます。"))
                                   : (merge ? q (to) + " already exists. Merge " + q (from) + " into " + q (to) + ". "
                                            : "Rename the tag " + q (from) + " to " + q (to) + ". ");
         prompt.open (message + files,
@@ -669,13 +673,14 @@ public:
         selectTag (to);
     }
 
-    void askDeleteTag (const juce::String& tag)
+    void askDeleteTag (const juce::String& tagIn)
     {
+        const auto tag = VoiceFile::tagKey (tagIn);
         if (tag.isEmpty())
             return;
         const int n = countFilesWithTag (tag);
-        prompt.open (ja() ? U ("タグ「") + tag + U ("」を候補から外し、") + juce::String (n) + U (" 個の音色ファイルからも外します")
-                          : "Remove the tag \"" + tag + "\" from the list and from " + juce::String (n) + " voice file(s)",
+        prompt.open (ja() ? U ("タグ「") + VoiceFile::tagLabel (tag) + U ("」を候補から外し、") + juce::String (n) + U (" 個の音色ファイルからも外します")
+                          : "Remove the tag \"" + VoiceFile::tagLabel (tag) + "\" from the list and from " + juce::String (n) + " voice file(s)",
                      deleteCancel(),
                      [this, tag] (int i, const juce::String&) { if (i == 0) deleteTag (tag); });
     }
@@ -688,8 +693,9 @@ public:
         rescan();
     }
 
-    void moveTagCandidate (const juce::String& tag, int delta)
+    void moveTagCandidate (const juce::String& tagIn, int delta)
     {
+        const auto tag = VoiceFile::tagKey (tagIn);
         const int idx = candidates.indexOf (tag);
         if (idx < 0 || ! juce::isPositiveAndBelow (idx + delta, candidates.size()))
             return;
@@ -839,7 +845,7 @@ private:
             const auto& t = owner.tagRows[(size_t) row];
             g.setFont (juce::FontOptions (13.0f));
             g.setColour (t.candidate ? (selected ? text : text.withAlpha (0.85f)) : textDim);
-            g.drawText (t.name + (t.candidate ? juce::String() : Lang::tr ("（候補外）", " (not in list)")), 6, 0, w - 50, h, juce::Justification::centredLeft, true);
+            g.drawText (VoiceFile::tagLabel (t.name) + (t.candidate ? juce::String() : Lang::tr ("（候補外）", " (not in list)")), 6, 0, w - 50, h, juce::Justification::centredLeft, true);
             g.setColour (textDim);
             g.setFont (juce::FontOptions (11.0f));
             g.drawText (juce::String (t.count), w - 44, 0, 38, h, juce::Justification::centredRight);
@@ -847,7 +853,7 @@ private:
         void selectedRowsChanged (int row) override
         {
             if (juce::isPositiveAndBelow (row, (int) owner.tagRows.size()))
-                owner.tagInput.setText (owner.tagRows[(size_t) row].name, juce::dontSendNotification);
+                owner.tagInput.setText (VoiceFile::tagLabel (owner.tagRows[(size_t) row].name), juce::dontSendNotification);
             owner.updateButtons();
         }
         LibraryOrganizer& owner;
@@ -953,10 +959,10 @@ private:
         selectTag (keepTag);
         tagList.repaint();
 
-        const auto keepBoxTag = tagBox.getText();
+        const auto keepBoxTag = VoiceFile::tagKey (tagBox.getText());
         tagBox.clear (juce::dontSendNotification);
         for (size_t i = 0; i < tagRows.size(); ++i)
-            tagBox.addItem (tagRows[i].name, (int) i + 1);
+            tagBox.addItem (VoiceFile::tagLabel (tagRows[i].name), (int) i + 1);
         if (const int row = findTagRow (keepBoxTag); row >= 0)
             tagBox.setSelectedId (row + 1, juce::dontSendNotification);
         else if (! tagRows.empty())

@@ -3,6 +3,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "ParamDefs.h"
 #include "Lang.h"
+#include <utility>
+#include <vector>
 
 // Diapason の音色ファイル（.hfm）。中身は UTF-8 の JSON。
 // パラメーターは ID 名と値（つまみに出る単位）の組で書くので、パラメーターが増えても古いファイルを読める。
@@ -21,17 +23,52 @@ inline const juce::StringArray& categories()
     return c;
 }
 
-// タグの候補の初期値（tags.json がないとき。そのときの画面の言語で作る）
+// 標準のタグ（英語の名前と日本語の対訳）。ファイル・tags.json・内部では英語の名前で持ち、画面には今の言語で出す。
+// 日本語で書かれた古いファイルも、読んだときに英語の名前にそろえる。標準以外のタグは書かれたまま
+inline const std::vector<std::pair<const char*, const char*>>& standardTags()
+{
+    static const std::vector<std::pair<const char*, const char*>> t {
+        { "Bright", "明るい" }, { "Dark", "暗い" }, { "Soft", "柔らかい" }, { "Hard", "硬い" },
+        { "Fat", "太い" }, { "Thin", "細い" }, { "Metallic", "金属的" }, { "Warm", "温かい" },
+        { "Punchy", "アタック強め" }, { "Slow Attack", "ゆっくり立ち上がる" }, { "Long Tail", "余韻長め" },
+        { "Evolving", "変化する" }, { "Mono", "モノ" }, { "Unison", "ユニゾン" }, { "WIP", "作りかけ" },
+    };
+    return t;
+}
+
+// 画面の文字やファイルの文字 → 内部の名前（標準のタグなら英語、大文字小文字の違いも吸収）
+inline juce::String tagKey (const juce::String& s)
+{
+    const auto t = s.trim();
+    for (const auto& [en, ja] : standardTags())
+        if (t.equalsIgnoreCase (en) || t == juce::String::fromUTF8 (ja))
+            return en;
+    return t;
+}
+
+// 内部の名前 → 画面に出す名前
+inline juce::String tagLabel (const juce::String& key)
+{
+    for (const auto& [en, ja] : standardTags())
+        if (key == en)
+            return Lang::isJapanese() ? juce::String::fromUTF8 (ja) : juce::String (en);
+    return key;
+}
+
+inline juce::String tagLabels (const juce::StringArray& keys, const juce::String& separator = ", ")
+{
+    juce::StringArray out;
+    for (const auto& k : keys)
+        out.add (tagLabel (k));
+    return out.joinIntoString (separator);
+}
+
+// タグの候補の初期値（tags.json がないとき）
 inline juce::StringArray defaultTags()
 {
     juce::StringArray t;
-    if (Lang::isJapanese())
-        for (const char* s : { "明るい", "暗い", "柔らかい", "硬い", "太い", "細い", "金属的", "温かい",
-                               "アタック強め", "ゆっくり立ち上がる", "余韻長め", "変化する", "モノ", "ユニゾン", "作りかけ" })
-            t.add (juce::String::fromUTF8 (s));
-    else
-        t = { "Bright", "Dark", "Soft", "Hard", "Fat", "Thin", "Metallic", "Warm",
-              "Punchy", "Slow Attack", "Long Tail", "Evolving", "Mono", "Unison", "WIP" };
+    for (const auto& p : standardTags())
+        t.add (p.first);
     return t;
 }
 
@@ -81,7 +118,7 @@ inline juce::StringArray tagCandidates()
             juce::StringArray t;
             for (const auto& s : *a)
                 if (s.toString().trim().isNotEmpty())
-                    t.addIfNotAlreadyThere (s.toString().trim());
+                    t.addIfNotAlreadyThere (tagKey (s.toString()));
             return t;
         }
     return defaultTags();
@@ -149,7 +186,7 @@ inline Info infoFromVar (const juce::var& v)
     if (const auto* tags = v.getProperty ("tags", {}).getArray())
         for (const auto& t : *tags)
             if (t.toString().trim().isNotEmpty())
-                info.tags.addIfNotAlreadyThere (t.toString().trim());
+                info.tags.addIfNotAlreadyThere (tagKey (t.toString()));
     info.comment = v.getProperty ("comment", "").toString();
     info.created = v.getProperty ("created", "").toString();
     info.modified = v.getProperty ("modified", "").toString();

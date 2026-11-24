@@ -114,7 +114,7 @@ public:
         tagButtons.clear();
         for (const auto& t : names)
         {
-            auto b = std::make_unique<juce::TextButton> (t);
+            auto b = std::make_unique<juce::TextButton> (VoiceFile::tagLabel (t));
             b->setClickingTogglesState (true);
             b->setToggleState (info.tags.contains (t), juce::dontSendNotification);
             b->setColour (juce::TextButton::buttonColourId, UIColours::background);
@@ -273,7 +273,7 @@ private:
         info.tags.clear();
         for (const auto& b : tagButtons)
             if (b->getToggleState())
-                info.tags.add (b->getButtonText());
+                info.tags.add (VoiceFile::tagKey (b->getButtonText()));
         info.comment = commentEditor.getText();
         if (file != currentFile)
             info.created = {};  // 別のファイルとして保存するので作成日を付け直す
