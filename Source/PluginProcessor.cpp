@@ -11,6 +11,8 @@ DiapasonProcessor::DiapasonProcessor()
             opRaw[(size_t) op][(size_t) p] = apvts.getRawParameterValue (OpParam::id (op, (OpParam::Index) p));
 
     miniKeyboardShown = defaultMiniKeyboardShown();
+    for (auto* p : getParameters())
+        p->addListener (this);  // 画面の操作（ジェスチャー）を元に戻す履歴に
 
     algorithmRaw     = apvts.getRawParameterValue ("algorithm");
     feedbackRaw      = apvts.getRawParameterValue ("feedback");
@@ -19,6 +21,8 @@ DiapasonProcessor::DiapasonProcessor()
     driftRaw         = apvts.getRawParameterValue ("drift");
     gainRaw          = apvts.getRawParameterValue ("masterGain");
     volumeRaw        = apvts.getRawParameterValue ("volume");
+    masterTuneRaw    = apvts.getRawParameterValue ("masterTune");
+    bendRangeRaw     = apvts.getRawParameterValue ("bendRange");
     lfoSpeedRaw      = apvts.getRawParameterValue ("lfoSpeed");
     lfoDelayRaw      = apvts.getRawParameterValue ("lfoDelay");
     lfoPmdRaw        = apvts.getRawParameterValue ("lfoPmd");
@@ -67,6 +71,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout DiapasonProcessor::createLay
     auto global = std::make_unique<AudioProcessorParameterGroup> ("global", "Global", "|");
     global->addChild (makeFloat ("masterGain", "Master Gain", { -48.0f, 6.0f, 0.1f }, 0.0f, "dB"));
     global->addChild (makeFloat ("volume", "Voice Volume", { -24.0f, 12.0f, 0.1f }, 0.0f, "dB"));  // 音色ごとの音量（音色に保存）
+    global->addChild (makeFloat ("masterTune", "Master Tune", { 415.3f, 466.2f, 0.1f }, 440.0f, "Hz"));  // A4 の高さ（音色には保存しない）
     global->addChild (makeInt ("algorithm", "Algorithm", 1, 32, 1));
     global->addChild (makeInt ("feedback", "Feedback", 0, 7, 0));
     global->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "fmMode", 1 }, "FM Mode",
@@ -85,6 +90,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout DiapasonProcessor::createLay
     global->addChild (makeFloat ("glideTime", "Glide Time", { 0.0f, 2.0f, 0.001f, 0.4f }, 0.0f, "s"));
     global->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "glideMode", 1 }, "Glide Mode",
                                                               StringArray { "Always", "Fingered" }, 0));
+    global->addChild (makeInt ("bendRange", "Pitch Bend Range", 0, 12, 2));  // 半音（音色に保存）
     global->addChild (makeInt ("mwPitch", "Mod Wheel Pitch", 0, 99, 50));
     global->addChild (makeInt ("mwAmp", "Mod Wheel Amp", 0, 99, 0));
     layout.add (std::move (global));
@@ -197,6 +203,8 @@ void DiapasonProcessor::updateVoiceParams()
     voiceParams.pms           = geti (pmsRaw);
     voiceParams.mwPitch       = geti (mwPitchRaw);
     voiceParams.mwAmp         = geti (mwAmpRaw);
+    voiceParams.bendRange     = geti (bendRangeRaw);
+    voiceParams.masterTune    = masterTuneRaw->load();
     for (size_t i = 0; i < 4; ++i)
     {
         voiceParams.pegRates[i]  = geti (pegRateRaw[i]);
@@ -224,7 +232,7 @@ void DiapasonProcessor::resetToDefaults()
 {
     for (auto* p : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
-            if (! juce::StringArray { "masterGain", "voices", "playMode", "glideTime", "glideMode" }
+            if (! juce::StringArray { "masterGain", "masterTune", "voices", "playMode", "glideTime", "glideMode" }
                       .contains (rp->getParameterID())) // 演奏環境の設定は残す
                 rp->setValueNotifyingHost (rp->getDefaultValue());
 }
@@ -254,9 +262,11 @@ void DiapasonProcessor::setSyxOscDigital (bool digital)
 
 void DiapasonProcessor::initVoice()
 {
+    beginStep (true);
     resetToDefaults();
     bankVoiceIndex = -1;
     setCurrentVoice ({}, {}, false);
+    endStep();
 }
 
 //==============================================================================
@@ -376,12 +386,14 @@ bool DiapasonProcessor::loadVoice (const juce::File& file, juce::String& message
         message = file.getFileName() + ": " + (error.isEmpty() ? Lang::tr ("読み込めませんでした", "Could not read") : error);
         return false;
     }
+    beginStep (true);
     for (const auto& [p, v] : parsed.values)
         p->setValueNotifyingHost (v);
     bankVoiceIndex = -1;  // .syx の音色の選択は外す
     if (parsed.info.name.isEmpty())
         parsed.info.name = file.getFileNameWithoutExtension();
     setCurrentVoice (parsed.info, file, false);
+    endStep();
 
     using Lang::tr;
     const bool ja = Lang::isJapanese();
@@ -475,6 +487,7 @@ std::vector<std::pair<juce::String, float>> DiapasonProcessor::syxVoiceValues (c
     setParam ("fmMode", 0.0f);
     setParam ("fbMode", 0.0f);
     setParam ("volume", 0.0f);  // DX7 には無い。前の音色の音量を残さない
+    setParam ("bendRange", 2.0f);
 
     setParam ("lfoSpeed", at (Off::lfoSpeed, 99));
     setParam ("lfoDelay", at (Off::lfoDelay, 99));
@@ -497,6 +510,7 @@ void DiapasonProcessor::applyBankVoice (int index)
     if (! juce::isPositiveAndBelow (index, (int) bankVoices.size()))
         return;
 
+    beginStep (true);
     bankVoiceIndex = index;
     const auto& v = bankVoices[(size_t) index];
     for (const auto& [paramId, value] : syxVoiceValues (v, syxOscDigital))
@@ -507,6 +521,7 @@ void DiapasonProcessor::applyBankVoice (int index)
     info.sourceBank = bankName;
     info.sourceVoice = index + 1;
     setCurrentVoice (info, {}, false);
+    endStep();
 }
 
 //==============================================================================
@@ -665,9 +680,142 @@ void DiapasonProcessor::setStateInformation (const void* data, int sizeInBytes)
             apvts.replaceState (state);
             setCurrentVoice (info, file, modified);
         }
+    clearHistory();  // 別のプロジェクト・状態の履歴は持ち越さない
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new DiapasonProcessor();
+}
+
+//==============================================================================
+// 元に戻す / やり直し
+DiapasonProcessor::~DiapasonProcessor()
+{
+    for (auto* p : getParameters())
+        p->removeListener (this);
+}
+
+std::vector<float> DiapasonProcessor::allParameterValues() const
+{
+    std::vector<float> v;
+    for (auto* p : getParameters())
+        v.push_back (p->getValue());
+    return v;
+}
+
+DiapasonProcessor::VoiceIdentity DiapasonProcessor::currentIdentity() const
+{
+    const juce::ScopedLock sl (voiceLock);
+    return { voiceInfo, voiceFile, voiceSnapshot, voiceModifiedFlag, bankVoiceIndex, bankVersion };
+}
+
+void DiapasonProcessor::restoreIdentity (const VoiceIdentity& id)
+{
+    {
+        const juce::ScopedLock sl (voiceLock);
+        voiceInfo = id.info;
+        voiceFile = id.file;
+        voiceSnapshot = id.snapshot;
+        voiceModifiedFlag = id.modifiedFlag;
+    }
+    bankVoiceIndex = id.bankVersion == bankVersion ? id.bankVoiceIndex : -1;  // 別の .syx を読んだ後なら選択は外す
+    ++voiceVersion;
+}
+
+void DiapasonProcessor::beginStep (bool voiceChange)
+{
+    if (applyingHistory)
+        return;
+    if (stepDepth++ == 0)
+    {
+        stepStartValues = allParameterValues();
+        stepStartIdentity = currentIdentity();
+        stepVoiceChange = false;
+    }
+    stepVoiceChange = stepVoiceChange || voiceChange;
+}
+
+void DiapasonProcessor::endStep()
+{
+    if (applyingHistory || stepDepth == 0 || --stepDepth > 0)
+        return;
+    HistoryStep step;
+    const auto values = allParameterValues();
+    for (size_t i = 0; i < values.size() && i < stepStartValues.size(); ++i)
+        if (std::abs (values[i] - stepStartValues[i]) > 1.0e-6f)
+            step.changes.push_back ({ (int) i, stepStartValues[i], values[i] });
+    step.voiceChange = stepVoiceChange;
+    if (step.voiceChange)
+    {
+        step.before = std::move (stepStartIdentity);
+        step.after = currentIdentity();
+    }
+    else if (step.changes.empty())
+    {
+        return;  // 触っただけで値が変わらなかった
+    }
+    undoSteps.push_back (std::move (step));
+    if (undoSteps.size() > kMaxHistory)
+        undoSteps.erase (undoSteps.begin());
+    redoSteps.clear();
+    ++historyVersion;
+}
+
+void DiapasonProcessor::parameterGestureChanged (int, bool gestureIsStarting)
+{
+    // 画面の操作だけを記録する（DAW のオートメーションなど、別のスレッドからのものは除く）
+    if (! juce::MessageManager::existsAndIsCurrentThread())
+        return;
+    if (gestureIsStarting)
+        beginStep (false);
+    else
+        endStep();
+}
+
+void DiapasonProcessor::applyStep (const HistoryStep& step, bool backwards)
+{
+    const juce::ScopedValueSetter<bool> guard (applyingHistory, true);
+    const auto& params = getParameters();
+    for (const auto& c : step.changes)
+        if (auto* p = params[c.index])
+        {
+            p->beginChangeGesture();  // DAW のオートメーションの記録にも残す
+            p->setValueNotifyingHost (backwards ? c.before : c.after);
+            p->endChangeGesture();
+        }
+    if (step.voiceChange)
+        restoreIdentity (backwards ? step.before : step.after);
+}
+
+bool DiapasonProcessor::undo()
+{
+    if (undoSteps.empty() || stepDepth > 0)
+        return false;
+    auto step = std::move (undoSteps.back());
+    undoSteps.pop_back();
+    applyStep (step, true);
+    redoSteps.push_back (std::move (step));
+    ++historyVersion;
+    return true;
+}
+
+bool DiapasonProcessor::redo()
+{
+    if (redoSteps.empty() || stepDepth > 0)
+        return false;
+    auto step = std::move (redoSteps.back());
+    redoSteps.pop_back();
+    applyStep (step, false);
+    undoSteps.push_back (std::move (step));
+    ++historyVersion;
+    return true;
+}
+
+void DiapasonProcessor::clearHistory()
+{
+    undoSteps.clear();
+    redoSteps.clear();
+    stepDepth = 0;
+    ++historyVersion;
 }

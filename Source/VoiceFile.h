@@ -75,13 +75,13 @@ inline juce::StringArray defaultTags()
 // 音色に含めない、演奏環境の設定
 inline bool isVoiceParameter (const juce::String& paramId)
 {
-    return paramId != "masterGain" && paramId != "voices";
+    return paramId != "masterGain" && paramId != "masterTune" && paramId != "voices";
 }
 
 // あとから足した音色の値。古いファイルに無いのは当たり前なので、足りない値として数えない（初期値で読む）
 inline bool isAddedLater (const juce::String& paramId)
 {
-    return paramId == "volume";
+    return paramId == "volume" || paramId == "bendRange";
 }
 
 // 確認用ツールで別のフォルダーを使うとき

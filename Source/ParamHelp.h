@@ -114,7 +114,9 @@ inline juce::String text (const juce::String& paramIdIn)
         { "pms", "Pitch Mod Sensitivity" "\n" "LFO（PMD）とモジュレーションホイール（Pitch）で音程を揺らす度合い（0〜7）",
                  "Pitch Mod Sensitivity" "\n" "How much the LFO (PMD) and mod wheel (Pitch) move the pitch (0–7)" },
 
-        // モジュレーションホイール
+        // ピッチベンドとモジュレーションホイール
+        { "bendRange", "Pitch Bend Range" "\n" "ピッチベンドで動く幅（半音、0〜12）。音色に保存する",
+                       "Pitch Bend Range" "\n" "How far the pitch bend moves the pitch (semitones, 0–12), saved with the voice" },
         { "mwPitch", "Mod Wheel Pitch" "\n" "ホイールを上げたときのビブラートの深さ（LFO を使う）",
                      "Mod Wheel Pitch" "\n" "Vibrato depth added by the mod wheel (uses the LFO)" },
         { "mwAmp", "Mod Wheel Amp" "\n" "ホイールを上げたときのトレモロの深さ（LFO と AMS を使う）",
@@ -127,6 +129,8 @@ inline juce::String text (const juce::String& paramIdIn)
                        "Glide Time" "\n" "Time to slide from the previous note to the next (0 = off), the same for any interval" },
         { "glideMode", "Glide Mode" "\n" "Always: いつもグライド / Fingered: つなげて弾いたときだけ",
                        "Glide Mode" "\n" "Always: glide on every note / Fingered: only when notes overlap" },
+        { "masterTune", "Master Tune" "\n" "A4 の高さ（415〜466 Hz、初期値 440 Hz）。全体の音程をずらす。音色には保存しない",
+                        "Master Tune" "\n" "Pitch of A4 (415–466 Hz, default 440 Hz). Shifts the whole instrument, not saved with the voice" },
     };
     for (const auto& e : entries)
         if (id == e.id)

@@ -28,8 +28,8 @@ const ModSection kModPage[] = {
                { "lfoAmd", "AMD" }, { "lfoSync", "Sync" }, { "pms", "Pitch Sens" } } },
     { "PITCH EG", { { "peg_r1", "R1" }, { "peg_r2", "R2" }, { "peg_r3", "R3" }, { "peg_r4", "R4" },
                     { "peg_l1", "L1" }, { "peg_l2", "L2" }, { "peg_l3", "L3" }, { "peg_l4", "L4" } } },
-    { "MOD WHEEL", { { "mwPitch", "Pitch" }, { "mwAmp", "Amp" } } },
-    { "PLAY", { { "playMode", "Mode" }, { "glideTime", "Glide Time" }, { "glideMode", "Glide Mode" } } },
+    { "BEND / MOD WHEEL", { { "bendRange", "Bend Range" }, { "mwPitch", "MW Pitch" }, { "mwAmp", "MW Amp" } } },
+    { "PLAY", { { "playMode", "Mode" }, { "glideTime", "Glide Time" }, { "glideMode", "Glide Mode" }, { "masterTune", "Master Tune" } } },
 };
 } // namespace
 
@@ -44,6 +44,13 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     // 初期化
     initButton.onClick = [this] { initVoiceWithConfirm(); };
     addAndMakeVisible (initButton);
+    undoButton.onClick = [this] { undoOrRedo (false); };
+    redoButton.onClick = [this] { undoOrRedo (true); };
+    for (auto* b : { &undoButton, &redoButton })
+    {
+        b->setWantsKeyboardFocus (false);
+        addAndMakeVisible (*b);
+    }
 
     // 音色ファイル（.hfm）
     voiceNameLabel.setColour (juce::Label::textColourId, UIColours::text);
@@ -306,6 +313,9 @@ void DiapasonEditor::applyLanguage()
     shownLangVersion = Lang::version();
 
     initButton.setTooltip (tr ("音色を初期状態に戻す", "Reset to the initial voice"));
+    undoButton.setTooltip (tr ("元に戻す（Ctrl+Z）。つまみの操作、音色の読み込み・Init・.syx の音色の切り替え",
+                               "Undo (Ctrl+Z): knob changes, loading a voice, Init, choosing a .syx voice"));
+    redoButton.setTooltip (tr ("やり直し（Ctrl+Y / Ctrl+Shift+Z）", "Redo (Ctrl+Y / Ctrl+Shift+Z)"));
     openVoiceButton.setTooltip (tr ("音色ファイル（.hfm）を開く", "Open a voice file (.hfm)"));
     saveVoiceButton.setTooltip (tr ("開いている音色ファイルに上書き保存", "Overwrite the open voice file"));
     saveVoiceAsButton.setTooltip (tr ("名前・カテゴリー・タグを付けて保存", "Save with a name, category and tags"));
@@ -402,7 +412,22 @@ bool DiapasonEditor::keyPressed (const juce::KeyPress& key)
         closeEgZoom();
         return true;
     }
+    // 元に戻す / やり直し（文字の入力欄にいるときは、そちらが先に受け取る）
+    const auto code = juce::CharacterFunctions::toUpperCase ((juce::juce_wchar) key.getKeyCode());
+    if (key.getModifiers().isCommandDown() && ! key.getModifiers().isAltDown() && (code == 'Z' || code == 'Y'))
+    {
+        undoOrRedo (code == 'Y' || key.getModifiers().isShiftDown());
+        return true;
+    }
     return false;
+}
+
+void DiapasonEditor::undoOrRedo (bool redo)
+{
+    if (saveDialog.isVisible() || confirmDialog.isVisible())
+        return;
+    if (redo ? processor.redo() : processor.undo())
+        timerCallback();  // 画面をすぐ合わせる
 }
 
 void DiapasonEditor::setPage (int newPage)
@@ -631,6 +656,13 @@ void DiapasonEditor::timerCallback()
                                 && focused == nullptr && juce::Process::isForegroundProcess();
     if (focusInside || standaloneIdle)
         focusKeyboard();
+
+    if (processor.getHistoryVersion() != shownHistoryVersion)
+    {
+        shownHistoryVersion = processor.getHistoryVersion();
+        undoButton.setEnabled (processor.canUndo());
+        redoButton.setEnabled (processor.canRedo());
+    }
 
     if (Lang::version() != shownLangVersion)  // 言語の切り替え（他のインスタンスで切り替えた場合も）
     {
@@ -887,8 +919,8 @@ void DiapasonEditor::resized()
     g.removeFromTop (4);
     auto voiceRow = g.removeFromTop (26);
     voiceNameLabel.setBounds (voiceRow.removeFromLeft (300));
-    for (auto* b : { (juce::Button*) &initButton, (juce::Button*) &openVoiceButton, (juce::Button*) &saveVoiceButton,
-                     (juce::Button*) &saveVoiceAsButton })
+    for (auto* b : { (juce::Button*) &initButton, (juce::Button*) &undoButton, (juce::Button*) &redoButton,
+                     (juce::Button*) &openVoiceButton, (juce::Button*) &saveVoiceButton, (juce::Button*) &saveVoiceAsButton })
     {
         b->setBounds (voiceRow.removeFromLeft (b == &saveVoiceAsButton ? 72 : 56).reduced (0, 1));
         voiceRow.removeFromLeft (6);

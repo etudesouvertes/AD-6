@@ -9,11 +9,12 @@
 #include "AudioTap.h"
 #include "VoiceFile.h"
 
-class DiapasonProcessor final : public juce::AudioProcessor
+class DiapasonProcessor final : public juce::AudioProcessor,
+                                private juce::AudioProcessorParameter::Listener
 {
 public:
     DiapasonProcessor();
-    ~DiapasonProcessor() override = default;
+    ~DiapasonProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -82,9 +83,51 @@ public:
     // 整理画面でファイルが動いた・消えた（file が空）・情報欄が書き換わった。編集中かどうかはそのまま
     void relinkVoice (const juce::File& file, const VoiceFile::Info* info);
 
+    // 元に戻す / やり直し（メッセージスレッドから使う）。
+    //   画面のつまみなどの操作（ジェスチャー）1 回、音色の読み込み・Init・.syx の音色の切り替えが 1 回分。
+    //   変わった値だけを覚える。音色の読み込みなどは、音色名やファイルとのつながりも戻す
+    bool canUndo() const { return ! undoSteps.empty(); }
+    bool canRedo() const { return ! redoSteps.empty(); }
+    bool undo();
+    bool redo();
+    void clearHistory();
+    int getHistoryVersion() const { return historyVersion.load(); }  // 履歴が変わるたびに増える
+
 private:
     void setParam (const juce::String& id, float value);
     void resetToDefaults();
+
+    // 元に戻す / やり直し
+    struct VoiceIdentity
+    {
+        VoiceFile::Info info;
+        juce::File file;
+        std::vector<float> snapshot;
+        bool modifiedFlag = false;
+        int bankVoiceIndex = -1, bankVersion = 0;
+    };
+    struct HistoryStep
+    {
+        struct Change { int index; float before, after; };  // getParameters() の番号と 0〜1 の値
+        std::vector<Change> changes;
+        bool voiceChange = false;
+        VoiceIdentity before, after;
+    };
+    static constexpr size_t kMaxHistory = 100;
+    std::vector<HistoryStep> undoSteps, redoSteps;
+    std::vector<float> stepStartValues;
+    VoiceIdentity stepStartIdentity;
+    int stepDepth = 0;
+    bool stepVoiceChange = false, applyingHistory = false;
+    std::atomic<int> historyVersion { 0 };
+    void beginStep (bool voiceChange);
+    void endStep();
+    std::vector<float> allParameterValues() const;
+    VoiceIdentity currentIdentity() const;
+    void restoreIdentity (const VoiceIdentity& id);
+    void applyStep (const HistoryStep& step, bool backwards);
+    void parameterValueChanged (int, float) override {}
+    void parameterGestureChanged (int, bool gestureIsStarting) override;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void updateVoiceParams();
 
@@ -96,6 +139,8 @@ private:
     std::atomic<float>* driftRaw {};
     std::atomic<float>* gainRaw {};
     std::atomic<float>* volumeRaw {};
+    std::atomic<float>* masterTuneRaw {};
+    std::atomic<float>* bendRangeRaw {};
     std::atomic<float>* lfoSpeedRaw {};
     std::atomic<float>* lfoDelayRaw {};
     std::atomic<float>* lfoPmdRaw {};

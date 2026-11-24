@@ -97,7 +97,7 @@ void FMVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, int p
     feed.glideFrom = std::numeric_limits<double>::quiet_NaN();
     feed.lastPitch = s.playedNote;
     const int midiVelocity = juce::jlimit (0, 127, juce::roundToInt (vel * 127.0f));
-    s.bendRatio = bendFromWheel (pitchWheel);
+    s.pitchWheel = pitchWheel;
     s.fbHist[0] = s.fbHist[1] = 0.0f;
     s.lfoDelayState = 0.0;
     feed.lfo.keyDown();
@@ -137,7 +137,7 @@ void FMVoice::stopNote (float, bool allowTailOff)
 
 void FMVoice::pitchWheelMoved (int value)
 {
-    state.bendRatio = bendFromWheel (value);
+    state.pitchWheel = value;
 }
 
 void FMVoice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, int numSamples)
@@ -168,7 +168,9 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
     const auto& p = params;
     const auto& alg = AlgorithmTable::get()[(size_t) juce::jlimit (0, 31, p.algorithm)];
     const double invSr = 1.0 / getSampleRate();
-    const double noteHz = juce::MidiMessage::getMidiNoteInHertz (st.playedNote);
+    const double tuneRatio = p.masterTune / 440.0;  // 固定周波数のオペレーターも一緒にずらす
+    const double noteHz = juce::MidiMessage::getMidiNoteInHertz (st.playedNote) * tuneRatio;
+    const double bendRatio = bendFromWheel (st.pitchWheel, juce::jlimit (0, 12, p.bendRange));
 
     // ブロック中は固定の値
     std::array<double, 6> nominalHz {};
@@ -179,12 +181,12 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
         const double detune = std::exp2 (DX7::detuneCents (noteHz, o.detune) / 1200.0);
         if (o.fixed)
         {
-            nominalHz[i] = DX7::fixedHz (o.coarse, o.fine) * detune;
+            nominalHz[i] = DX7::fixedHz (o.coarse, o.fine) * tuneRatio * detune;
         }
         else
         {
             const double ratio = (o.coarse == 0 ? 0.5 : (double) o.coarse) * (1.0 + o.fine / 100.0);
-            nominalHz[i] = noteHz * st.bendRatio * ratio * detune;
+            nominalHz[i] = noteHz * bendRatio * ratio * detune;
         }
         followsPitch[i] = ! o.fixed;
     }

@@ -735,6 +735,148 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         report (U ("日本語の tags.json を読む"), cands == juce::StringArray { "Dark", U ("自作タグ") }, cands.joinIntoString (","));
     }
 
+    // 8) ピッチベンドの幅と Master Tune: Init の A4 をピッチベンド付きで鳴らし、周波数をゼロクロスで測る
+    {
+        auto measureHz = [&] (int wheel)
+        {
+            juce::MidiBuffer midi;
+            juce::AudioBuffer<float> buf (2, kBlock);
+            std::vector<float> x;
+            const int blocks = (int) (0.4 * kSr / kBlock);
+            for (int b = 0; b < blocks; ++b)
+            {
+                midi.clear();
+                if (b == 0)
+                {
+                    midi.addEvent (juce::MidiMessage::pitchWheel (1, wheel), 0);
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 69, (juce::uint8) 100), 1);
+                }
+                if (b == blocks - 1)
+                {
+                    midi.addEvent (juce::MidiMessage::noteOff (1, 69), 0);
+                    midi.addEvent (juce::MidiMessage::pitchWheel (1, 8192), 1);
+                }
+                buf.clear();
+                fm.processBlock (buf, midi);
+                for (int i = 0; i < kBlock; ++i)
+                    x.push_back (buf.getSample (0, i));
+            }
+            renderNotes (fm, {}, 0.0, 0.3);
+            double first = -1.0, last = -1.0;
+            int n = 0;
+            for (size_t i = x.size() / 2; i + 1 < x.size() - (size_t) kBlock; ++i)  // 立ち上がりを避けて後半、離す前まで（離した後のごく小さな揺れを数えない）
+                if (x[i] <= 0.0f && x[i + 1] > 0.0f)
+                {
+                    const double t = (double) i + x[i] / (x[i] - x[i + 1]);
+                    if (first < 0.0)
+                        first = t;
+                    else
+                        ++n;
+                    last = t;
+                }
+            return n > 0 ? kSr * n / (last - first) : 0.0;
+        };
+        // 1 のデジタルのサイン波だけを鳴らす（倍音があるとゼロクロスが増える）
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "keySync", 1.0f);
+        setParamValue (fm, "feedback", 0.0f);
+        setParamValue (fm, "op1_osc", 1.0f);
+        for (const char* off : { "op2_on", "op3_on", "op4_on", "op5_on", "op6_on" })
+            setParamValue (fm, off, 0.0f);
+        const double plain = measureHz (8192);
+        const double up2 = measureHz (16383);
+        setParamValue (fm, "bendRange", 12.0f);
+        const double up12 = measureHz (16383), down12 = measureHz (0);
+        setParamValue (fm, "bendRange", 0.0f);
+        const double up0 = measureHz (16383);
+        setParamValue (fm, "bendRange", 2.0f);
+        setParamValue (fm, "masterTune", 442.0f);
+        const double tuned = measureHz (8192);
+        setParamValue (fm, "masterTune", 440.0f);
+        const auto near = [] (double a, double b) { return std::abs (a - b) < 0.5; };
+        const auto bent = [] (double semis) { return 440.0 * std::exp2 (semis * (8191.0 / 8192.0) / 12.0); };
+        report (U ("ピッチベンド: 幅 2（初期値）で上に 2 半音、12 で 1 オクターブ上下、0 で動かない"),
+                near (plain, 440.0) && near (up2, bent (2.0)) && near (up12, bent (12.0)) && near (down12, 220.0) && near (up0, 440.0),
+                juce::String (plain, 1) + " / " + juce::String (up2, 1) + " / " + juce::String (up12, 1) + " / " + juce::String (down12, 1) + " / " + juce::String (up0, 1));
+        report (U ("Master Tune 442 Hz で A4 が 442 Hz"), near (tuned, 442.0), juce::String (tuned, 2));
+
+        // ベンドの幅は音色に保存、Master Tune は保存しない。古いファイル（幅なし）は 2
+        setParamValue (fm, "bendRange", 7.0f);
+        setParamValue (fm, "masterTune", 445.0f);
+        const auto bf = outDir.getChildFile ("test_bend.hfm");
+        VoiceFile::Info bi;
+        bi.name = "Bend";
+        fm.saveVoice (bf, bi, msg);
+        const auto bendText = bf.loadFileAsString();
+        setParamValue (fm, "bendRange", 2.0f);
+        fm.loadVoice (bf, msg);
+        report (U ("ベンドの幅は音色に保存、Master Tune は保存しない（読み込んでも変わらない）"),
+                std::abs (raw ("bendRange") - 7.0f) < 0.01f && ! bendText.contains ("masterTune") && std::abs (raw ("masterTune") - 445.0f) < 0.01f,
+                juce::String (raw ("bendRange")) + " / " + juce::String (raw ("masterTune")));
+        auto parsed = juce::JSON::parse (bendText);
+        parsed.getProperty ("params", {}).getDynamicObject()->removeProperty ("bendRange");
+        const auto old = outDir.getChildFile ("test_bend_old.hfm");
+        old.replaceWithText (juce::JSON::toString (parsed));
+        fm.loadVoice (old, msg);
+        report (U ("ベンドの幅の無い古いファイルは 2、足りない値として知らせない"),
+                std::abs (raw ("bendRange") - 2.0f) < 0.01f && ! msg.contains (U ("足りない")), msg);
+        setParamValue (fm, "bendRange", 9.0f);
+        fm.initVoice();
+        report (U ("Init でベンドの幅は 2、Master Tune はそのまま"),
+                std::abs (raw ("bendRange") - 2.0f) < 0.01f && std::abs (raw ("masterTune") - 445.0f) < 0.01f, "");
+        setParamValue (fm, "masterTune", 440.0f);
+    }
+
+    // 9) 元に戻す / やり直し
+    {
+        fm.initVoice();
+        fm.clearHistory();
+        auto* level = fm.apvts.getParameter ("op1_level");
+        const float before = level->getValue();
+        auto gesture = [] (juce::RangedAudioParameter* p, float v)
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (v);
+            p->endChangeGesture();
+        };
+        gesture (level, before);  // 触っただけ
+        report (U ("値が変わらない操作は履歴に残さない"), ! fm.canUndo(), "");
+        gesture (level, 0.25f);
+        const float changed = level->getValue();  // 整数のつまみなので目盛りに丸まる
+        gesture (fm.apvts.getParameter ("feedback"), 1.0f);
+        const bool can = fm.canUndo() && ! fm.canRedo();
+        fm.undo();
+        const bool fbBack = std::abs (raw ("feedback")) < 0.01f && std::abs (level->getValue() - changed) < 1.0e-4f;
+        fm.undo();
+        report (U ("つまみの操作を 1 回ずつ戻す"), can && fbBack && std::abs (level->getValue() - before) < 1.0e-4f
+                    && ! fm.canUndo() && fm.canRedo() && ! fm.isVoiceModified(),
+                juce::String (level->getValue(), 3));
+        fm.redo();
+        report (U ("やり直し"), std::abs (level->getValue() - changed) < 1.0e-4f && fm.canUndo() && fm.canRedo() && fm.isVoiceModified(), "");
+
+        fm.initVoice();
+        fm.clearHistory();
+        fm.loadVoice (file, msg);
+        const auto loadedName = fm.getVoiceInfo().name;
+        const auto loadedAlg = raw ("algorithm");
+        fm.undo();
+        report (U ("音色の読み込みを戻すと、値と音色名・ファイルも戻る"),
+                fm.getVoiceInfo().name == "Init" && fm.getVoiceFile() == juce::File() && std::abs (raw ("algorithm") - 1.0f) < 0.01f && ! fm.isVoiceModified(),
+                fm.getVoiceInfo().name + " / " + juce::String (raw ("algorithm")));
+        fm.redo();
+        report (U ("音色の読み込みをやり直す"), fm.getVoiceInfo().name == loadedName && fm.getVoiceFile() == file
+                    && std::abs (raw ("algorithm") - loadedAlg) < 0.01f && ! fm.isVoiceModified(),
+                fm.getVoiceInfo().name);
+        fm.undo();
+        gesture (level, 0.5f);
+        report (U ("戻したあとに操作すると、やり直しは消える"), ! fm.canRedo() && fm.canUndo(), "");
+        snapshot (fm, outDir, "voice_undo");       // Undo / Redo のボタン（戻せる状態）
+        snapshot (fm, outDir, "voice_modpage", 2); // BEND / MOD WHEEL と PLAY の欄
+        fm.initVoice();
+        fm.clearHistory();
+    }
+
     std::cout << file.loadFileAsString().substring (0, 400) << "...\n";
     return ok;
 }

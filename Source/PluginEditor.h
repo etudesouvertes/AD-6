@@ -60,6 +60,9 @@ private:
     juce::ComboBox fmModeBox, fbModeBox, syxOscBox;
     ReselectComboBox bankBox;  // 選択中の音色をもう一度選ぶと読み込み直す
     juce::TextButton initButton { "Init" }, loadButton { "Load .syx" };
+    juce::TextButton undoButton { "Undo" }, redoButton { "Redo" };
+    int shownHistoryVersion = -1;
+    void undoOrRedo (bool redo);
     // 今の音色と .hfm ファイルの操作
     juce::Label voiceNameLabel;
     juce::TextButton openVoiceButton { "Open" }, saveVoiceButton { "Save" }, saveVoiceAsButton { "Save As" };

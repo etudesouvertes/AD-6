@@ -54,6 +54,9 @@ struct VoiceParams
 
     // モジュレーションホイールの深さ（0〜99）
     int mwPitch = 50, mwAmp = 0;
+
+    int bendRange = 2;           // ピッチベンドの幅（半音）
+    float masterTune = 440.0f;   // A4 の高さ（Hz）
 };
 
 constexpr int kMaxVoices = 32;
@@ -76,7 +79,7 @@ struct VoiceState
     std::array<int, 6> levelScaling {}, velOffset {}, rateScaling {};
     float fbHist[2] {};
     int playedNote = 60;   // トランスポーズ後のノート番号
-    double bendRatio = 1.0;
+    int pitchWheel = 8192;  // 0〜16383（中央 8192）。幅は描くときに掛ける
     double lfoDelayState = 0.0;  // LFOディレイの進み（0〜1、発音ごとにリセット）
     double glideOct = 0.0, glideStep = 0.0;  // グライド: 目標の音程からのずれ（オクターブ）と1サンプルの変化量
     int unisonIndex = 0, unisonCount = 1;    // ユニゾン: 何番目か / 何個重ねたか（発音時に決まる）
@@ -109,7 +112,7 @@ public:
 private:
     void startGlide (VoiceState& s, double fromPitch) const;
     void setNoteScaling (VoiceState& s, int playedNote) const;
-    static double bendFromWheel (int wheel) { return std::exp2 ((wheel - 8192) / 8192.0 * 2.0 / 12.0); }
+    static double bendFromWheel (int wheel, int semitones) { return std::exp2 ((wheel - 8192) / 8192.0 * semitones / 12.0); }
     int outLevelFor (const VoiceState& s, size_t op) const;
     void updateEnvelopes (VoiceState& s) const;
     void startFadeOut();
