@@ -476,7 +476,7 @@ private:
         else
         {
             g.setColour (textDim);
-            g.drawText (juce::String::fromUTF8 ("マウスを重ねるとピークの周波数を表示"), head, juce::Justification::centredRight);
+            g.drawText (Lang::tr ("マウスを重ねるとピークの周波数を表示", "Hover to show the peak frequency"), head, juce::Justification::centredRight);
         }
     }
 

@@ -6,6 +6,7 @@
 #include "LibraryOrganizer.h"
 #include "SyxImportDialog.h"
 #include "AppSettings.h"
+#include "Lang.h"
 
 // Library ページ: バンク（左）・音色の一覧（中央）・絞り込み（右）。
 // 音色をクリック（または上下キー）で読み込む。編集中の音色があれば、上に確認を出す
@@ -23,8 +24,6 @@ public:
 
     LibraryView() : bankModel (*this), tableModel (*this)
     {
-        auto U = [] (const char* s) { return juce::String::fromUTF8 (s); };
-
         bankList.setModel (&bankModel);
         bankList.setRowHeight (24);
         bankList.setColour (juce::ListBox::backgroundColourId, UIColours::panel);
@@ -32,12 +31,12 @@ public:
         addAndMakeVisible (bankList);
 
         auto& header = table.getHeader();
-        header.addColumn (U ("名前"), (int) VoiceLibrary::SortColumn::name, 200, 80, -1, juce::TableHeaderComponent::defaultFlags);
+        header.addColumn ("Name", (int) VoiceLibrary::SortColumn::name, 200, 80, -1, juce::TableHeaderComponent::defaultFlags);
         header.addColumn ("Osc", (int) VoiceLibrary::SortColumn::osc, 48, 44, 52, juce::TableHeaderComponent::defaultFlags);
-        header.addColumn (U ("カテゴリー"), (int) VoiceLibrary::SortColumn::category, 90, 60, -1, juce::TableHeaderComponent::defaultFlags);
-        header.addColumn (U ("タグ"), (int) VoiceLibrary::SortColumn::tags, 200, 60, -1, juce::TableHeaderComponent::defaultFlags);
-        header.addColumn (U ("バンク"), (int) VoiceLibrary::SortColumn::bank, 100, 60, -1, juce::TableHeaderComponent::defaultFlags);
-        header.addColumn (U ("更新日"), (int) VoiceLibrary::SortColumn::modified, 90, 60, -1, juce::TableHeaderComponent::defaultFlags);
+        header.addColumn ("Category", (int) VoiceLibrary::SortColumn::category, 90, 60, -1, juce::TableHeaderComponent::defaultFlags);
+        header.addColumn ("Tags", (int) VoiceLibrary::SortColumn::tags, 200, 60, -1, juce::TableHeaderComponent::defaultFlags);
+        header.addColumn ("Bank", (int) VoiceLibrary::SortColumn::bank, 100, 60, -1, juce::TableHeaderComponent::defaultFlags);
+        header.addColumn ("Modified", (int) VoiceLibrary::SortColumn::modified, 90, 60, -1, juce::TableHeaderComponent::defaultFlags);
         header.setSortColumnId ((int) VoiceLibrary::SortColumn::name, true);
         header.setStretchToFitActive (true);  // 列を一覧の幅に合わせる（横スクロールなし）
         header.setColour (juce::TableHeaderComponent::backgroundColourId, UIColours::background);
@@ -55,7 +54,6 @@ public:
         searchBox.setColour (juce::TextEditor::textColourId, UIColours::text);
         searchBox.setColour (juce::TextEditor::outlineColourId, UIColours::panelEdge);
         searchBox.setFont (juce::FontOptions (13.0f));
-        searchBox.setTextToShowWhenEmpty (U ("検索（名前・メモ）"), UIColours::textDim);
         searchBox.onTextChange = [this] { filter.text = searchBox.getText(); applyFilter(); };
         searchBox.onEscapeKey = [this] { searchBox.setText ({}); unfocusAllComponents(); };
         searchBox.onReturnKey = [this] { unfocusAllComponents(); };
@@ -64,12 +62,7 @@ public:
         for (const auto& c : VoiceFile::categories())
             categoryButtons.push_back (makeToggle (c, [this] { updateFilterFromButtons(); }));
         for (const char* t : { "Analog", "Digital", "Hybrid" })  // 頭文字が Osc 列の文字
-        {
             oscButtons.push_back (makeToggle (t, [this] { updateFilterFromButtons(); }));
-            const juce::String name (t);
-            oscButtons.back()->setTooltip (U (name == "Hybrid" ? "Analog と Digital が混在（OFF のオペレーターは数えない）"
-                                                               : (name == "Analog" ? "ON のオペレーターが全部 Analog" : "ON のオペレーターが全部 Digital")));
-        }
         tagViewport.setViewedComponent (&tagHolder, false);
         tagViewport.setScrollBarsShown (true, false);
         tagViewport.setScrollBarThickness (8);
@@ -86,21 +79,23 @@ public:
         importButton.setColour (juce::TextButton::buttonColourId, UIColours::background);
         importButton.setColour (juce::TextButton::textColourOffId, UIColours::text);
         importButton.setWantsKeyboardFocus (false);
-        importButton.setTooltip (U ("DX7 の .syx から音色を取り込む（1 音色 1 ファイル）"));
         importButton.onClick = [this] { chooseSyxToImport(); };
         importer.onDone = [this] (const juce::String& bank, int count, int failed)
         {
             setOrganizing (false);
             selectBank (bank);
             if (onStatus)
-                onStatus (importer.getSourceName() + ": " + juce::String (count) + juce::String::fromUTF8 (" 音色を取り込みました")
-                          + (failed > 0 ? juce::String::fromUTF8 ("（") + juce::String (failed) + juce::String::fromUTF8 (" 音色は書き込めませんでした）") : juce::String()));
+                onStatus (importer.getSourceName() + ": "
+                          + (Lang::isJapanese() ? juce::String (count) + juce::String::fromUTF8 (" 音色を取り込みました")
+                                                : "Imported " + juce::String (count) + " voices")
+                          + (failed <= 0 ? juce::String()
+                                         : Lang::isJapanese() ? juce::String::fromUTF8 ("（") + juce::String (failed) + juce::String::fromUTF8 (" 音色は書き込めませんでした）")
+                                                              : " (" + juce::String (failed) + " could not be written)"));
         };
         addChildComponent (importer);
         organizeButton.setColour (juce::TextButton::buttonColourId, UIColours::background);
         organizeButton.setColour (juce::TextButton::textColourOffId, UIColours::text);
         organizeButton.setWantsKeyboardFocus (false);
-        organizeButton.setTooltip (U ("2 列の整理画面へ（バンク間の移動・コピー、タグの一括設定、タグ候補の管理）"));
         organizeButton.onClick = [this] { setOrganizing (true); };
         organizer.onClose = [this] { setOrganizing (false); };
         addChildComponent (organizer);
@@ -112,7 +107,6 @@ public:
             root.startAsProcess();
         };
         rescanButton.onClick = [this] { rescan(); };
-        rescanButton.setTooltip (U ("フォルダーを読み直す（エクスプローラーで動かした分を反映）"));
 
         for (auto* b : { &confirmSave, &confirmDiscard, &confirmCancel })
             confirmBar.addAndMakeVisible (*b);
@@ -120,6 +114,49 @@ public:
         confirmSave.onClick = [this] { if (onConfirmSave) onConfirmSave(); };
         confirmDiscard.onClick = [this] { if (onConfirmDiscard) onConfirmDiscard(); };
         confirmCancel.onClick = [this] { if (onConfirmCancel) onConfirmCancel(); };
+        applyLanguage();
+    }
+
+    // 言語に合わせて文言を入れ直す
+    void applyLanguage()
+    {
+        using Lang::tr;
+        auto& header = table.getHeader();
+        header.setColumnName ((int) VoiceLibrary::SortColumn::name, tr ("名前", "Name"));
+        header.setColumnName ((int) VoiceLibrary::SortColumn::category, tr ("カテゴリー", "Category"));
+        header.setColumnName ((int) VoiceLibrary::SortColumn::tags, tr ("タグ", "Tags"));
+        header.setColumnName ((int) VoiceLibrary::SortColumn::bank, tr ("バンク", "Bank"));
+        header.setColumnName ((int) VoiceLibrary::SortColumn::modified, tr ("更新日", "Modified"));
+        header.setColumnName ((int) VoiceLibrary::SortColumn::osc, "Osc");
+        searchBox.setTextToShowWhenEmpty (tr ("検索（名前・メモ）", "Search (name, comment)"), UIColours::textDim);
+        for (auto& b : oscButtons)
+        {
+            const auto name = b->getButtonText();
+            b->setTooltip (name == "Hybrid" ? tr ("Analog と Digital が混在（OFF のオペレーターは数えない）", "Mix of Analog and Digital (OFF operators not counted)")
+                         : name == "Analog" ? tr ("ON のオペレーターが全部 Analog", "All ON operators are Analog")
+                                            : tr ("ON のオペレーターが全部 Digital", "All ON operators are Digital"));
+        }
+        clearButton.setButtonText (tr ("条件をクリア", "Clear Filter"));
+        openFolderButton.setButtonText (tr ("フォルダーを開く", "Open Folder"));
+        rescanButton.setButtonText (tr ("再読込", "Rescan"));
+        rescanButton.setTooltip (tr ("フォルダーを読み直す（エクスプローラーで動かした分を反映）", "Read the folder again (picks up changes made in Explorer)"));
+        organizeButton.setButtonText (tr ("整理", "Organize"));
+        organizeButton.setTooltip (tr ("2 列の整理画面へ（バンク間の移動・コピー、タグの一括設定、タグ候補の管理）",
+                                       "Two-column organizer: move or copy between banks, set tags in bulk, manage tag list"));
+        importButton.setButtonText (tr ("取り込み", "Import"));
+        importButton.setTooltip (tr ("DX7 の .syx から音色を取り込む（1 音色 1 ファイル）", "Import voices from a DX7 .syx (one file per voice)"));
+        confirmSave.setButtonText (tr ("保存してから読み込む", "Save, then Load"));
+        confirmDiscard.setButtonText (tr ("破棄して読み込む", "Discard and Load"));
+        confirmCancel.setButtonText (tr ("キャンセル", "Cancel"));
+        if (confirmBar.isVisible())
+            showConfirm (confirmVoiceName);
+        organizer.applyLanguage();
+        importer.applyLanguage();
+        rebuildTagButtons();  // tags.json が無ければタグの候補も言語で変わる
+        resized();
+        repaint();
+        bankList.repaint();
+        table.repaint();
     }
 
     ~LibraryView() override
@@ -173,7 +210,9 @@ public:
 
     void showConfirm (const juce::String& voiceName)
     {
-        confirmBar.text = juce::String::fromUTF8 ("編集中の音色「") + voiceName + juce::String::fromUTF8 ("」は保存されていません");
+        confirmVoiceName = voiceName;
+        confirmBar.text = Lang::isJapanese() ? juce::String::fromUTF8 ("編集中の音色「") + voiceName + juce::String::fromUTF8 ("」は保存されていません")
+                                             : "The voice \"" + voiceName + "\" has unsaved changes";
         confirmBar.setVisible (true);
         confirmBar.toFront (false);
         confirmBar.repaint();
@@ -204,7 +243,7 @@ public:
     // 取り込み: .syx を選んで、取り込みの画面を開く
     void chooseSyxToImport()
     {
-        syxChooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("取り込む .syx を選ぶ"), AppSettings::syxFolder(), "*.syx;*.SYX");
+        syxChooser = std::make_unique<juce::FileChooser> (Lang::tr ("取り込む .syx を選ぶ", "Choose a .syx to import"), AppSettings::syxFolder(), "*.syx;*.SYX");
         syxChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                                  [this] (const juce::FileChooser& fc)
         {
@@ -284,7 +323,9 @@ public:
         g.setFont (juce::FontOptions (11.0f));
         g.setColour (textDim);
         g.drawText (juce::String ((int) shown.size()) + " / " + juce::String ((int) contents.entries.size())
-                        + (contents.unreadable > 0 ? juce::String::fromUTF8 ("（読めないファイル ") + juce::String (contents.unreadable) + juce::String::fromUTF8 (" 個）") : juce::String()),
+                        + (contents.unreadable <= 0 ? juce::String()
+                           : Lang::isJapanese() ? juce::String::fromUTF8 ("（読めないファイル ") + juce::String (contents.unreadable) + juce::String::fromUTF8 (" 個）")
+                                                : "  (" + juce::String (contents.unreadable) + " unreadable)"),
                     listPanel.reduced (12, 0).removeFromTop (26), juce::Justification::centredRight);
         g.setFont (juce::FontOptions (12.0f));
         for (const auto& [r, s] : sectionLabels)
@@ -301,7 +342,7 @@ public:
             auto r = detailBounds;
             g.setColour (text);
             g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
-            g.drawText ((e == nullptr ? juce::String::fromUTF8 ("今の音色: ") : juce::String()) + info.name + (modified ? " *" : "")
+            g.drawText ((e == nullptr ? Lang::tr ("今の音色: ", "Current voice: ") : juce::String()) + info.name + (modified ? " *" : "")
                             + (info.category.isNotEmpty() ? "   [" + info.category + "]" : juce::String()),
                         r.removeFromTop (18), juce::Justification::centredLeft);
             g.setFont (juce::FontOptions (11.0f));
@@ -312,19 +353,19 @@ public:
             if (e != nullptr || getCurrentOsc)
                 line.add ((e != nullptr ? e->osc : getCurrentOsc()).describe());
             if (info.sourceBank.isNotEmpty())
-                line.add (juce::String::fromUTF8 ("元: ") + info.sourceBank + " #" + juce::String (info.sourceVoice));
+                line.add (Lang::tr ("元: ", "From: ") + info.sourceBank + " #" + juce::String (info.sourceVoice));
             if (! info.tags.isEmpty())
-                line.add (juce::String::fromUTF8 ("タグ: ") + info.tags.joinIntoString (", "));
+                line.add (Lang::tr ("タグ: ", "Tags: ") + info.tags.joinIntoString (", "));
             if (! line.isEmpty())
                 g.drawText (line.joinIntoString ("    "), r.removeFromTop (15), juce::Justification::centredLeft);
-            g.drawText (file == juce::File() ? juce::String::fromUTF8 ("ファイルなし（保存すると一覧に加わります）")
+            g.drawText (file == juce::File() ? Lang::tr ("ファイルなし（保存すると一覧に加わります）", "No file (save it to add it to the list)")
                                              : (file.isAChildOf (VoiceFile::defaultFolder()) ? file.getRelativePathFrom (VoiceFile::defaultFolder())
                                                                                             : file.getFullPathName()),
                         r.removeFromTop (15), juce::Justification::centredLeft);
             if (e == nullptr)
             {
                 g.setColour (textDim.withAlpha (0.7f));
-                g.drawText (juce::String::fromUTF8 ("一覧をクリックすると読み込みます"), detailBounds, juce::Justification::bottomRight);
+                g.drawText (Lang::tr ("一覧をクリックすると読み込みます", "Click a voice in the list to load it"), detailBounds, juce::Justification::bottomRight);
             }
         }
 
@@ -342,9 +383,9 @@ public:
 
         auto b = bankPanel.reduced (6);
         auto titleRow = b.removeFromTop (22).withTrimmedBottom (2);
-        organizeButton.setBounds (titleRow.removeFromRight (48));
+        organizeButton.setBounds (titleRow.removeFromRight (Lang::isJapanese() ? 48 : 62));
         titleRow.removeFromRight (4);
-        importButton.setBounds (titleRow.removeFromRight (64));
+        importButton.setBounds (titleRow.removeFromRight (Lang::isJapanese() ? 64 : 52));
         auto buttons = b.removeFromBottom (26);
         openFolderButton.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2 + 10).reduced (1, 0));
         rescanButton.setBounds (buttons.reduced (1, 0));
@@ -370,16 +411,17 @@ public:
         f.removeFromTop (22);
         searchBox.setBounds (f.removeFromTop (26));
         f.removeFromTop (6);
-        auto label = [&] (const char* s) { sectionLabels.push_back ({ f.removeFromTop (18), juce::String::fromUTF8 (s) }); };
-        label ("カテゴリー（どれか）");
+        auto label = [&] (const juce::String& s) { sectionLabels.push_back ({ f.removeFromTop (18), s }); };
+        using Lang::tr;
+        label (tr ("カテゴリー（どれか）", "Category (any of)"));
         layoutGrid (categoryButtons, f.removeFromTop (gridHeight (categoryButtons.size())), f.getWidth());
         f.removeFromTop (6);
-        label ("Osc（どれか）");
+        label (tr ("Osc（どれか）", "Osc (any of)"));
         layoutGrid (oscButtons, f.removeFromTop (gridHeight (oscButtons.size())), f.getWidth());
         f.removeFromTop (6);
         clearButton.setBounds (f.removeFromBottom (24).removeFromRight (120));
         f.removeFromBottom (6);
-        label ("タグ（全部を含む）");
+        label (tr ("タグ（全部を含む）", "Tags (all of)"));
         tagViewport.setBounds (f);
         const int w = f.getWidth() - tagViewport.getScrollBarThickness();
         tagHolder.setSize (w, gridHeight (tagButtons.size()));
@@ -403,7 +445,7 @@ private:
             for (const auto& e : view.contents.entries)
                 if (all || e.bank == bank)
                     ++count;
-            const auto name = all ? juce::String::fromUTF8 ("すべて") : (bank.isEmpty() ? juce::String::fromUTF8 ("未分類") : bank);
+            const auto name = all ? Lang::tr ("すべて", "All") : (bank.isEmpty() ? Lang::tr ("未分類", "Unsorted") : bank);
             g.drawText (name, 8, 0, w - 48, h, juce::Justification::centredLeft);
             g.drawText (juce::String (count), w - 44, 0, 38, h, juce::Justification::centredRight);
         }
@@ -443,7 +485,7 @@ private:
                 case VoiceLibrary::SortColumn::name:     s = (current ? juce::String::fromUTF8 ("▶ ") : juce::String ("   ")) + e.info.name; break;
                 case VoiceLibrary::SortColumn::category: s = e.info.category; break;
                 case VoiceLibrary::SortColumn::tags:     s = e.info.tags.joinIntoString (", "); break;
-                case VoiceLibrary::SortColumn::bank:     s = e.bank.isEmpty() ? juce::String::fromUTF8 ("未分類") : e.bank; break;
+                case VoiceLibrary::SortColumn::bank:     s = e.bank.isEmpty() ? Lang::tr ("未分類", "Unsorted") : e.bank; break;
                 case VoiceLibrary::SortColumn::modified: s = e.modified.formatted ("%Y-%m-%d"); break;
                 case VoiceLibrary::SortColumn::osc:      s = e.osc.letter(); break;
             }
@@ -477,14 +519,12 @@ private:
     std::vector<std::unique_ptr<juce::TextButton>> categoryButtons, oscButtons, tagButtons;
     juce::Component tagHolder;
     juce::Viewport tagViewport;
-    juce::TextButton clearButton { juce::String::fromUTF8 ("条件をクリア") },
-        openFolderButton { juce::String::fromUTF8 ("フォルダーを開く") }, rescanButton { juce::String::fromUTF8 ("再読込") },
-        organizeButton { juce::String::fromUTF8 ("整理") }, importButton { juce::String::fromUTF8 ("取り込み") };
+    juce::TextButton clearButton, openFolderButton, rescanButton, organizeButton, importButton;  // 文言は applyLanguage
     LibraryOrganizer organizer;
     SyxImportDialog importer;
     std::unique_ptr<juce::FileChooser> syxChooser;
-    juce::TextButton confirmSave { juce::String::fromUTF8 ("保存してから読み込む") },
-        confirmDiscard { juce::String::fromUTF8 ("破棄して読み込む") }, confirmCancel { juce::String::fromUTF8 ("キャンセル") };
+    juce::TextButton confirmSave, confirmDiscard, confirmCancel;
+    juce::String confirmVoiceName;
     // 編集中の音色を捨てるかの確認（一覧の上に重ねる）
     struct ConfirmBar final : public juce::Component
     {

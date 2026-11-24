@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "UIComponents.h"
 #include "VoiceLibrary.h"
+#include "Lang.h"
 
 // 「名前を付けて保存」の画面（エディター全体に重ねて表示）。名前・カテゴリー・タグ・メモを入力する
 class VoiceSaveDialog final : public juce::Component
@@ -14,9 +15,7 @@ public:
 
     VoiceSaveDialog()
     {
-        auto U = [] (const char* s) { return juce::String::fromUTF8 (s); };
         styleEditor (nameEditor);
-        nameEditor.setTextToShowWhenEmpty (U ("音色名"), UIColours::textDim);
         nameEditor.onTextChange = [this] { confirmOverwrite = false; updateSaveButton(); };
         nameEditor.onReturnKey = [this] { save(); };
         nameEditor.onEscapeKey = [this] { cancel(); };
@@ -25,14 +24,13 @@ public:
         bankBox.onChange = [this] { updateFolder(); };
         addAndMakeVisible (bankBox);
 
-        categoryBox.addItem (U ("（なし）"), 1);
+        categoryBox.addItem (Lang::tr ("（なし）", "(none)"), 1);
         categoryBox.addItemList (VoiceFile::categories(), 2);
         addAndMakeVisible (categoryBox);
 
         styleEditor (commentEditor);
         commentEditor.setMultiLine (true, true);
         commentEditor.setReturnKeyStartsNewLine (true);
-        commentEditor.setTextToShowWhenEmpty (U ("メモ（任意）"), UIColours::textDim);
         commentEditor.onEscapeKey = [this] { cancel(); };
         addAndMakeVisible (commentEditor);
 
@@ -51,6 +49,25 @@ public:
         folderLabel.setColour (juce::Label::textColourId, UIColours::textDim);
         folderLabel.setFont (juce::FontOptions (11.0f));
         addAndMakeVisible (folderLabel);
+        applyLanguage();
+    }
+
+    void applyLanguage()
+    {
+        using Lang::tr;
+        nameEditor.setTextToShowWhenEmpty (tr ("音色名", "Voice name"), UIColours::textDim);
+        commentEditor.setTextToShowWhenEmpty (tr ("メモ（任意）", "Comment (optional)"), UIColours::textDim);
+        changeComboItemText (categoryBox, 1, tr ("（なし）", "(none)"));
+        cancelButton.setButtonText (tr ("キャンセル", "Cancel"));
+        if (bankBox.getNumItems() > 0)
+        {
+            changeComboItemText (bankBox, 1, looseBankText());
+            if (bankBox.indexOfItemId (kOutsideId) >= 0)
+                changeComboItemText (bankBox, kOutsideId, outsideText());
+        }
+        updateFolder();
+        resized();
+        repaint();
     }
 
     void cancel()
@@ -74,12 +91,12 @@ public:
                     bankNames.add (dir.getFileName());
         bankNames.sortNatural();
         bankBox.clear (juce::dontSendNotification);
-        bankBox.addItem (juce::String::fromUTF8 ("未分類（保存先フォルダーの直下）"), 1);
+        bankBox.addItem (looseBankText(), 1);
         for (int i = 0; i < bankNames.size(); ++i)
             bankBox.addItem (bankNames[i], i + 2);
         const bool outside = file.existsAsFile() && ! file.isAChildOf (root);
         if (outside)
-            bankBox.addItem (juce::String::fromUTF8 ("開いたファイルと同じ場所"), kOutsideId);
+            bankBox.addItem (outsideText(), kOutsideId);
         const int bankIndex = bankNames.indexOf (VoiceLibrary::bankOf (file, root));
         bankBox.setSelectedId (outside ? kOutsideId : (file.isAChildOf (root) && bankIndex >= 0 ? bankIndex + 2 : 1),
                                juce::dontSendNotification);
@@ -129,7 +146,7 @@ public:
 
         g.setColour (text);
         g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-        g.drawText (juce::String::fromUTF8 ("名前を付けて保存"), box.reduced (16.0f, 0.0f).removeFromTop (40.0f), juce::Justification::centredLeft);
+        g.drawText (Lang::tr ("名前を付けて保存", "Save As"), box.reduced (16.0f, 0.0f).removeFromTop (40.0f), juce::Justification::centredLeft);
         g.setFont (juce::FontOptions (13.0f));
         g.setColour (textDim);
         for (const auto& [r, s] : labels)
@@ -141,25 +158,26 @@ public:
         auto r = boxBounds().reduced (16, 0);
         r.removeFromTop (40);
         labels.clear();
-        auto field = [&] (const char* title, int h)
+        auto field = [&] (const juce::String& title, int h)
         {
             auto row = r.removeFromTop (h);
-            labels.push_back ({ row.removeFromLeft (80), juce::String::fromUTF8 (title) });
+            labels.push_back ({ row.removeFromLeft (80), title });
             r.removeFromTop (8);
             return row;
         };
-        nameEditor.setBounds (field ("名前", 26));
-        bankBox.setBounds (field ("バンク", 26).removeFromLeft (300));
-        categoryBox.setBounds (field ("カテゴリー", 26).removeFromLeft (180));
+        using Lang::tr;
+        nameEditor.setBounds (field (tr ("名前", "Name"), 26));
+        bankBox.setBounds (field (tr ("バンク", "Bank"), 26).removeFromLeft (300));
+        categoryBox.setBounds (field (tr ("カテゴリー", "Category"), 26).removeFromLeft (180));
 
         // タグ: 折り返して並べる
         const int tagRows = juce::jmax (1, (int) std::ceil ((double) tagButtons.size() / 5.0));
-        auto tags = field ("タグ", tagRows * 28 - 4);
+        auto tags = field (tr ("タグ", "Tags"), tagRows * 28 - 4);
         const int tw = (tags.getWidth() - 4 * 4) / 5;
         for (size_t i = 0; i < tagButtons.size(); ++i)
             tagButtons[i]->setBounds (tags.getX() + (int) (i % 5) * (tw + 4), tags.getY() + (int) (i / 5) * 28, tw, 24);
 
-        commentEditor.setBounds (field ("メモ", 64));
+        commentEditor.setBounds (field (tr ("メモ", "Comment"), 64));
         folderLabel.setBounds (r.removeFromTop (18));
         warningLabel.setBounds (r.removeFromTop (18));
         r.removeFromTop (6);
@@ -173,7 +191,7 @@ private:
     juce::TextEditor nameEditor, commentEditor;
     juce::ComboBox categoryBox;
     std::vector<std::unique_ptr<juce::TextButton>> tagButtons;
-    juce::TextButton saveButton { juce::String::fromUTF8 ("保存") }, cancelButton { juce::String::fromUTF8 ("キャンセル") };
+    juce::TextButton saveButton, cancelButton;
     juce::Label warningLabel, folderLabel;
     std::vector<std::pair<juce::Rectangle<int>, juce::String>> labels;
     VoiceFile::Info current;
@@ -181,6 +199,9 @@ private:
     juce::ComboBox bankBox;
     juce::StringArray bankNames;
     static constexpr int kOutsideId = 1000;
+
+    static juce::String looseBankText() { return Lang::tr ("未分類（保存先フォルダーの直下）", "Unsorted (top of the voice folder)"); }
+    static juce::String outsideText() { return Lang::tr ("開いたファイルと同じ場所", "Same place as the opened file"); }
 
     // 選んだバンクから保存先のフォルダーを決める。
     // 今のファイルと同じバンクなら、そのファイルのあるフォルダー（下の階層でも）に保存する
@@ -197,7 +218,7 @@ private:
         }
         else
             folder = root;
-        folderLabel.setText (juce::String::fromUTF8 ("保存先: ") + folder.getFullPathName(), juce::dontSendNotification);
+        folderLabel.setText (Lang::tr ("保存先: ", "Save to: ") + folder.getFullPathName(), juce::dontSendNotification);
         confirmOverwrite = false;
         updateSaveButton();
     }
@@ -225,9 +246,11 @@ private:
         const auto file = targetFile();
         const bool clash = hasName && file.existsAsFile();  // 開いているファイル自身でも確認する
         saveButton.setEnabled (hasName);
-        saveButton.setButtonText (juce::String::fromUTF8 (clash && confirmOverwrite ? "上書きする" : "保存"));
+        using Lang::tr;
+        saveButton.setButtonText (clash && confirmOverwrite ? tr ("上書きする", "Overwrite") : tr ("保存", "Save"));
         warningLabel.setText (! clash ? juce::String()
-                                      : juce::String::fromUTF8 (confirmOverwrite ? "もう一度押すと上書きします: " : "同じ名前のファイルがあります: ")
+                                      : (confirmOverwrite ? tr ("もう一度押すと上書きします: ", "Press again to overwrite: ")
+                                                          : tr ("同じ名前のファイルがあります: ", "A file with this name exists: "))
                                             + file.getFileName(),
                               juce::dontSendNotification);
     }

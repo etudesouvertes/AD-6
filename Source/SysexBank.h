@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+#include "Lang.h"
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -127,7 +128,7 @@ inline ParseResult parse (const juce::MemoryBlock& data)
         return r;
     }
 
-    r.error = juce::String::fromUTF8 ("DX7の音色データ（32音色バンクまたは1音色）が見つかりません");
+    r.error = Lang::tr ("DX7の音色データ（32音色バンクまたは1音色）が見つかりません", "No DX7 voice data found (32-voice bank or single voice)");
     return r;
 }
 } // namespace DX7Sysex

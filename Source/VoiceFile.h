@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "ParamDefs.h"
+#include "Lang.h"
 
 // Diapason の音色ファイル（.hfm）。中身は UTF-8 の JSON。
 // パラメーターは ID 名と値（つまみに出る単位）の組で書くので、パラメーターが増えても古いファイルを読める。
@@ -20,13 +21,17 @@ inline const juce::StringArray& categories()
     return c;
 }
 
-// タグの候補の初期値（tags.json がないとき）
+// タグの候補の初期値（tags.json がないとき。そのときの画面の言語で作る）
 inline juce::StringArray defaultTags()
 {
     juce::StringArray t;
-    for (const char* s : { "明るい", "暗い", "柔らかい", "硬い", "太い", "細い", "金属的", "温かい",
-                           "アタック強め", "ゆっくり立ち上がる", "余韻長め", "変化する", "モノ", "ユニゾン", "作りかけ" })
-        t.add (juce::String::fromUTF8 (s));
+    if (Lang::isJapanese())
+        for (const char* s : { "明るい", "暗い", "柔らかい", "硬い", "太い", "細い", "金属的", "温かい",
+                               "アタック強め", "ゆっくり立ち上がる", "余韻長め", "変化する", "モノ", "ユニゾン", "作りかけ" })
+            t.add (juce::String::fromUTF8 (s));
+    else
+        t = { "Bright", "Dark", "Soft", "Hard", "Fat", "Thin", "Metallic", "Warm",
+              "Punchy", "Slow Attack", "Long Tail", "Evolving", "Mono", "Unison", "WIP" };
     return t;
 }
 
@@ -174,9 +179,9 @@ struct OscSummary
             parts.add ("Analog " + juce::String (analog));
         if (digital > 0)
             parts.add ("Digital " + juce::String (digital));
-        auto s = "Osc: " + (parts.isEmpty() ? juce::String::fromUTF8 ("全部 OFF") : parts.joinIntoString (" / "));
+        auto s = "Osc: " + (parts.isEmpty() ? Lang::tr ("全部 OFF", "all OFF") : parts.joinIntoString (" / "));
         if (off > 0 && ! parts.isEmpty())
-            s << juce::String::fromUTF8 ("（OFF ") << off << juce::String::fromUTF8 ("）");
+            s << Lang::tr ("（OFF ", " (OFF ") << off << Lang::tr ("）", ")");
         return s;
     }
 
@@ -313,12 +318,12 @@ inline bool parse (const juce::String& text, juce::AudioProcessor& proc, Parsed&
     juce::var root;
     if (const auto r = juce::JSON::parse (text, root); r.failed() || ! root.isObject())
     {
-        error = juce::String::fromUTF8 ("JSON として読めません");
+        error = Lang::tr ("JSON として読めません", "Not readable as JSON");
         return false;
     }
     if (root.getProperty ("format", "").toString() != kFormat)
     {
-        error = juce::String::fromUTF8 ("Diapason の音色ファイルではありません");
+        error = Lang::tr ("Diapason の音色ファイルではありません", "Not a Diapason voice file");
         return false;
     }
     out.newerVersion = (int) root.getProperty ("version", 0) > kVersion;
@@ -328,7 +333,7 @@ inline bool parse (const juce::String& text, juce::AudioProcessor& proc, Parsed&
     auto* obj = params.getDynamicObject();
     if (obj == nullptr)
     {
-        error = juce::String::fromUTF8 ("パラメーターがありません");
+        error = Lang::tr ("パラメーターがありません", "No parameters");
         return false;
     }
 

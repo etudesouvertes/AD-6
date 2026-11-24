@@ -327,11 +327,11 @@ bool DiapasonProcessor::saveVoice (const juce::File& file, const VoiceFile::Info
     if (! file.getParentDirectory().createDirectory()
         || ! file.replaceWithText (VoiceFile::toJson (*this, info, JucePlugin_VersionString), false, false, "\n"))
     {
-        message = juce::String::fromUTF8 ("保存できませんでした: ") + file.getFullPathName();
+        message = Lang::tr ("保存できませんでした: ", "Could not save: ") + file.getFullPathName();
         return false;
     }
     setCurrentVoice (info, file, false);
-    message = juce::String::fromUTF8 ("保存しました: ") + file.getFileName();
+    message = Lang::tr ("保存しました: ", "Saved: ") + file.getFileName();
     return true;
 }
 
@@ -373,7 +373,7 @@ bool DiapasonProcessor::loadVoice (const juce::File& file, juce::String& message
     juce::String error;
     if (! file.existsAsFile() || ! VoiceFile::parse (file.loadFileAsString(), *this, parsed, error))
     {
-        message = file.getFileName() + ": " + (error.isEmpty() ? juce::String::fromUTF8 ("読み込めませんでした") : error);
+        message = file.getFileName() + ": " + (error.isEmpty() ? Lang::tr ("読み込めませんでした", "Could not read") : error);
         return false;
     }
     for (const auto& [p, v] : parsed.values)
@@ -383,18 +383,21 @@ bool DiapasonProcessor::loadVoice (const juce::File& file, juce::String& message
         parsed.info.name = file.getFileNameWithoutExtension();
     setCurrentVoice (parsed.info, file, false);
 
-    message = juce::String::fromUTF8 ("読み込みました: ") + file.getFileName();
+    using Lang::tr;
+    const bool ja = Lang::isJapanese();
+    auto U = [] (const char* s) { return juce::String::fromUTF8 (s); };
+    message = tr ("読み込みました: ", "Loaded: ") + file.getFileName();
     juce::StringArray notes;
     if (parsed.newerVersion)
-        notes.add (juce::String::fromUTF8 ("新しい版の形式"));
+        notes.add (tr ("新しい版の形式", "newer file format"));
     if (parsed.missing > 0)
-        notes.add (juce::String::fromUTF8 ("足りない値 ") + juce::String (parsed.missing) + juce::String::fromUTF8 (" 個は初期値"));
+        notes.add (ja ? U ("足りない値 ") + juce::String (parsed.missing) + U (" 個は初期値") : juce::String (parsed.missing) + " missing value(s) set to default");
     if (parsed.invalid > 0)
-        notes.add (juce::String::fromUTF8 ("読めない値 ") + juce::String (parsed.invalid) + juce::String::fromUTF8 (" 個は初期値"));
+        notes.add (ja ? U ("読めない値 ") + juce::String (parsed.invalid) + U (" 個は初期値") : juce::String (parsed.invalid) + " unreadable value(s) set to default");
     if (parsed.unknown > 0)
-        notes.add (juce::String::fromUTF8 ("知らない値 ") + juce::String (parsed.unknown) + juce::String::fromUTF8 (" 個は無視"));
+        notes.add (ja ? U ("知らない値 ") + juce::String (parsed.unknown) + U (" 個は無視") : juce::String (parsed.unknown) + " unknown value(s) ignored");
     if (! notes.isEmpty())
-        message << juce::String::fromUTF8 ("（") << notes.joinIntoString (juce::String::fromUTF8 ("、")) << juce::String::fromUTF8 ("）");
+        message << tr ("（", " (") << notes.joinIntoString (tr ("、", ", ")) << tr ("）", ")");
     return true;
 }
 
@@ -415,9 +418,10 @@ bool DiapasonProcessor::loadSyx (const juce::MemoryBlock& data, const juce::Stri
     bankVoiceIndex = -1;
     ++bankVersion;
 
-    message = juce::String ((int) bankVoices.size()) + juce::String::fromUTF8 (" 音色を読み込みました");
+    message = Lang::isJapanese() ? juce::String ((int) bankVoices.size()) + juce::String::fromUTF8 (" 音色を読み込みました")
+                                 : "Loaded " + juce::String ((int) bankVoices.size()) + " voices";
     if (! result.checksumOk)
-        message << juce::String::fromUTF8 ("（チェックサム不一致: データが壊れている可能性があります）");
+        message << Lang::tr ("（チェックサム不一致: データが壊れている可能性があります）", " (checksum mismatch: the data may be damaged)");
     return true;
 }
 

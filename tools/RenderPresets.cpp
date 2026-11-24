@@ -14,6 +14,8 @@
 //   DiapasonRender.exe --library <出力フォルダ>                 … ライブラリー（一覧・絞り込み・Library ページ）の検査
 //   --set id=値 （複数可）: 音色を選んだ後にパラメーターを上書きする（例: --set drift=0）
 //   --fb-freq を付けると、Analog のフィードバックを周波数方式（FB Freq）にする
+//   --lang-en を付けると、画面を英語にする（既定は日本語。設定ファイルには書かない）
+//   DiapasonRender.exe --lang-switch <出力フォルダ>             … 日本語 ↔ 英語の切り替えの検査
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cmath>
@@ -1772,6 +1774,10 @@ int main (int argc, char** argv)
     const auto fbFreqArg = std::remove_if (args.begin(), args.end(), [] (char* a) { return juce::String (a) == "--fb-freq"; });
     const bool fbFreq = fbFreqArg != args.end();
     args.erase (fbFreqArg, args.end());
+    // 画面の言語: 検査は日本語の文言で確かめるので既定は日本語（設定には書かない）。--lang en で英語の画面
+    const auto langEnArg = std::remove_if (args.begin(), args.end(), [] (char* a) { return juce::String (a) == "--lang-en"; });
+    Lang::set (langEnArg != args.end() ? Lang::Id::en : Lang::Id::ja, false);
+    args.erase (langEnArg, args.end());
     std::vector<std::pair<juce::String, float>> overrides;
     for (size_t a = 1; a + 1 < args.size();)
     {
@@ -1838,6 +1844,76 @@ int main (int argc, char** argv)
         const juce::File outDir { juce::String (argv[3]) };
         outDir.createDirectory();
         const bool ok = auditionVoices (fm, juce::File (juce::String (argv[2])), outDir);
+        std::cout << (ok ? "OK" : "NG") << "\n";
+        return ok ? 0 : 1;
+    }
+
+    // --lang-switch <出力フォルダ>: 日本語で開いた画面を英語に切り替え、文言が入れ替わるかと画面（PNG）
+    if (argc >= 3 && juce::String (argv[1]) == "--lang-switch")
+    {
+        const juce::File outDir { juce::String (argv[2]) };
+        outDir.createDirectory();
+        Lang::set (Lang::Id::ja, false);
+        std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
+        auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
+        ed.setPage (4);
+        auto& lib = ed.getLibrary();
+        bool ok = true;
+        auto check = [&] (const juce::String& name, bool good, const juce::String& detail)
+        {
+            std::cout << (good ? "OK  " : "NG  ") << name << "  " << detail << "\n";
+            ok &= good;
+        };
+        auto shot = [&] (const juce::String& tag)
+        {
+            auto png = outDir.getChildFile ("lang_" + tag + ".png");
+            png.deleteFile();
+            if (auto os = png.createOutputStream())
+                juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()), *os);
+        };
+        auto findButton = [&] (juce::Component& root, const juce::String& text)
+        {
+            std::function<bool (juce::Component&)> find = [&] (juce::Component& c)
+            {
+                if (auto* b = dynamic_cast<juce::Button*> (&c); b != nullptr && b->getButtonText() == text)
+                    return true;
+                for (auto* child : c.getChildren())
+                    if (find (*child))
+                        return true;
+                return false;
+            };
+            return find (root);
+        };
+        check ("JA: Library のボタン", findButton (lib, juce::String::fromUTF8 ("再読込")), "");
+        shot ("ja");
+        Lang::set (Lang::Id::en, false);
+        ed.applyLanguage();
+        check ("EN: Library のボタン", findButton (lib, "Rescan") && ! findButton (lib, juce::String::fromUTF8 ("再読込")), "");
+        check ("EN: 整理画面のボタン（矢印が化けない）", findButton (lib.getOrganizer(), juce::String::fromUTF8 ("Copy \xe2\x86\x92")), "");
+        check ("EN: ノブの説明", ParamHelp::text ("op1_coarse").startsWith ("Coarse\nFrequency ratio"), ParamHelp::text ("op1_coarse"));
+        shot ("en");
+        lib.setOrganizing (true);
+        {
+            // 選択中の項目（カテゴリーの「なし」）の表示も替わる
+            bool none = false;
+            std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+            {
+                if (auto* box = dynamic_cast<juce::ComboBox*> (&c); box != nullptr && box->getText() == "(none)")
+                    none = true;
+                for (auto* child : c.getChildren())
+                    find (*child);
+            };
+            find (lib.getOrganizer());
+            check ("EN: 選択中のコンボボックスの表示", none, "");
+        }
+        shot ("en_organizer");
+        lib.setOrganizing (false);
+        Lang::set (Lang::Id::ja, false);
+        ed.applyLanguage();
+        check ("JA に戻す", findButton (lib, juce::String::fromUTF8 ("再読込")) && ParamHelp::text ("op1_coarse").contains (juce::String::fromUTF8 ("倍率")), "");
+        shot ("ja_back");
+        fm.editorBeingDeleted (editor.get());
+        editor.reset();
         std::cout << (ok ? "OK" : "NG") << "\n";
         return ok ? 0 : 1;
     }

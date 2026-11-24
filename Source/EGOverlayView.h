@@ -180,7 +180,7 @@ public:
             for (auto v : c.rates) s << " " << v;
             s << "   L";
             for (auto v : c.levels) s << " " << v;
-            s << juce::String::fromUTF8 ("   クリックで編集");
+            s << Lang::tr ("   クリックで編集", "   Click to edit");
             g.drawText (s, plot.reduced (8.0f, 4.0f), juce::Justification::topRight);
         }
     }

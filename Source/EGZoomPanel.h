@@ -57,7 +57,6 @@ public:
             b.setButtonText ("ALL");
             styleButton (b);
             b.onClick = [this] { setTarget (kAll); };
-            b.setTooltip (juce::String::fromUTF8 ("OP1〜6 の EG を同じ時間軸に重ねて表示"));
             addAndMakeVisible (b);
         }
         overlay.onSelect = [this] (int op) { setTarget (op); };
@@ -71,11 +70,23 @@ public:
         copyButton.onClick = [this] { copyEnvelope(); };
         pasteButton.onClick = [this] { pasteEnvelope(); };
         closeButton.onClick = [this] { if (onClose) onClose(); };
-        copyButton.setTooltip (juce::String::fromUTF8 ("表示中の EG（R1〜R4, L1〜L4）をコピー"));
-        pasteButton.setTooltip (juce::String::fromUTF8 ("コピーした EG を表示中の対象に貼り付け（OP どうし、ピッチEG どうしのみ）"));
-        closeButton.setTooltip (juce::String::fromUTF8 ("閉じる（Esc）"));
 
+        applyLanguage();
         setTarget (0);
+    }
+
+    void applyLanguage()
+    {
+        using Lang::tr;
+        selectButtons[(size_t) kAll].setTooltip (tr ("OP1〜6 の EG を同じ時間軸に重ねて表示", "Overlay the EGs of OP1–6 on one time axis"));
+        copyButton.setTooltip (tr ("表示中の EG（R1〜R4, L1〜L4）をコピー", "Copy the shown EG (R1–R4, L1–L4)"));
+        pasteButton.setTooltip (tr ("コピーした EG を表示中の対象に貼り付け（OP どうし、ピッチEG どうしのみ）",
+                                    "Paste the copied EG here (operator to operator, pitch EG to pitch EG only)"));
+        closeButton.setTooltip (tr ("閉じる（Esc）", "Close (Esc)"));
+        for (auto& tg : targets)
+            for (auto& k : tg.knobs)
+                k->updateHelp();
+        repaint();
     }
 
     int getTarget() const { return target; }
@@ -152,16 +163,17 @@ public:
         // 操作の説明
         if (target != kAll && ! helpBounds.isEmpty())
         {
-            std::vector<const char*> lines { "グラフの点をドラッグして編集",
-                                      "　左右 = Rate（右ほど遅い）、上下 = Level",
-                                      "　Shift + ドラッグで細かく",
-                                      "横軸は時間の平方根、点線より右が離鍵後" };
+            using Lang::tr;
+            juce::StringArray lines { tr ("グラフの点をドラッグして編集", "Drag the points on the graph to edit"),
+                                      tr ("　左右 = Rate（右ほど遅い）、上下 = Level", "  Left/right = Rate (right is slower), up/down = Level"),
+                                      tr ("　Shift + ドラッグで細かく", "  Shift + drag for fine control"),
+                                      tr ("横軸は時間の平方根、点線より右が離鍵後", "Time axis is square-root; right of the dotted line = after release") };
             if (target == kPitch)
-                lines.push_back ("Level 50 が元の音程");
+                lines.add (tr ("Level 50 が元の音程", "Level 50 = original pitch"));
             g.setFont (juce::FontOptions (11.0f));
             auto hb = helpBounds;
-            for (const auto* line : lines)
-                g.drawText (juce::String::fromUTF8 (line), hb.removeFromTop (15), juce::Justification::centredLeft);
+            for (const auto& line : lines)
+                g.drawText (line, hb.removeFromTop (15), juce::Justification::centredLeft);
         }
     }
 

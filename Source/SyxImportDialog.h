@@ -18,7 +18,6 @@ public:
 
     SyxImportDialog()
     {
-        auto U = [] (const char* s) { return juce::String::fromUTF8 (s); };
         setOpaque (true);
         bankBox.onChange = [this] { nameEditor.setVisible (bankBox.getSelectedId() == kNewBankId); };
         addAndMakeVisible (bankBox);
@@ -26,7 +25,6 @@ public:
         nameEditor.setColour (juce::TextEditor::textColourId, UIColours::text);
         nameEditor.setColour (juce::TextEditor::outlineColourId, UIColours::panelEdge);
         nameEditor.setFont (juce::FontOptions (13.0f));
-        nameEditor.setTextToShowWhenEmpty (U ("新しいバンクの名前"), UIColours::textDim);
         nameEditor.onReturnKey = [this] { unfocusAllComponents(); };
         addChildComponent (nameEditor);
         oscBox.addItem ("As Analog", 1);
@@ -44,6 +42,24 @@ public:
         importButton.onClick = [this] { startImport(); };
         cancelButton.onClick = [this] { cancel(); };
         addChildComponent (prompt);
+        applyLanguage();
+    }
+
+    void applyLanguage()
+    {
+        using Lang::tr;
+        nameEditor.setTextToShowWhenEmpty (tr ("新しいバンクの名前", "Name of the new bank"), UIColours::textDim);
+        allButton.setButtonText (tr ("全部選ぶ", "Select All"));
+        noneButton.setButtonText (tr ("全部外す", "Select None"));
+        importButton.setButtonText (tr ("取り込む", "Import"));
+        cancelButton.setButtonText (tr ("キャンセル", "Cancel"));
+        if (bankBox.getNumItems() > 0)
+        {
+            changeComboItemText (bankBox, kNewBankId, tr ("新しいバンク", "New bank"));
+            changeComboItemText (bankBox, kLooseId, tr ("未分類", "Unsorted"));
+        }
+        resized();
+        repaint();
     }
 
     // .syx を読んで開く。読めなければ false
@@ -52,13 +68,13 @@ public:
         juce::MemoryBlock mb;
         if (! syx.loadFileAsData (mb))
         {
-            error = juce::String::fromUTF8 ("読み込めませんでした: ") + syx.getFullPathName();
+            error = Lang::tr ("読み込めませんでした: ", "Could not read: ") + syx.getFullPathName();
             return false;
         }
         auto result = DX7Sysex::parse (mb);
         if (result.error.isNotEmpty() || result.voices.empty())
         {
-            error = syx.getFileName() + ": " + (result.error.isNotEmpty() ? result.error : juce::String::fromUTF8 ("音色がありません"));
+            error = syx.getFileName() + ": " + (result.error.isNotEmpty() ? result.error : Lang::tr ("音色がありません", "No voices found"));
             return false;
         }
         voices = std::move (result.voices);
@@ -85,8 +101,8 @@ public:
         const auto banks = VoiceLibrary::scan (VoiceFile::defaultFolder()).banks;
         bankNames = banks;
         bankBox.clear (juce::dontSendNotification);
-        bankBox.addItem (juce::String::fromUTF8 ("新しいバンク"), kNewBankId);
-        bankBox.addItem (juce::String::fromUTF8 ("未分類"), kLooseId);
+        bankBox.addItem (Lang::tr ("新しいバンク", "New bank"), kNewBankId);
+        bankBox.addItem (Lang::tr ("未分類", "Unsorted"), kLooseId);
         for (int i = 0; i < banks.size(); ++i)
             bankBox.addItem (banks[i], kFirstBankId + i);
         nameEditor.setText (juce::File::createLegalFileName (sourceName), juce::dontSendNotification);
@@ -164,8 +180,9 @@ public:
             runImport (bank, true);
             return;
         }
-        prompt.open (juce::String::fromUTF8 ("取り込み先のバンクに同じ名前の音色が ") + juce::String (collisions) + juce::String::fromUTF8 (" 個あります"),
-                     { juce::String::fromUTF8 ("番号を付ける"), juce::String::fromUTF8 ("上書きする"), juce::String::fromUTF8 ("やめる") },
+        prompt.open (Lang::isJapanese() ? juce::String::fromUTF8 ("取り込み先のバンクに同じ名前の音色が ") + juce::String (collisions) + juce::String::fromUTF8 (" 個あります")
+                                        : juce::String (collisions) + " voice(s) with the same name already in the destination bank",
+                     { Lang::tr ("番号を付ける", "Add Number"), Lang::tr ("上書きする", "Overwrite"), Lang::tr ("やめる", "Cancel") },
                      [this, bank] (int i, const juce::String&)
                      {
                          if (i == 0)
@@ -183,18 +200,20 @@ public:
         g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.0f);
         g.setColour (text);
         g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-        g.drawText (juce::String::fromUTF8 ("取り込み: ") + sourceName + ".syx", titleBounds, juce::Justification::centredLeft);
+        g.drawText (Lang::tr ("取り込み: ", "Import: ") + sourceName + ".syx", titleBounds, juce::Justification::centredLeft);
         g.setFont (juce::FontOptions (11.0f));
         g.setColour (textDim);
-        g.drawText (juce::String (checkedIndices().size()) + " / " + juce::String ((int) voices.size()) + juce::String::fromUTF8 (" 音色")
-                        + (checksumOk ? juce::String() : juce::String::fromUTF8 ("（チェックサム不一致: データが壊れている可能性があります）")),
+        g.drawText (juce::String (checkedIndices().size()) + " / " + juce::String ((int) voices.size()) + Lang::tr (" 音色", " voices")
+                        + (checksumOk ? juce::String() : Lang::tr ("（チェックサム不一致: データが壊れている可能性があります）",
+                                                                   "  (checksum mismatch: the data may be damaged)")),
                     titleBounds, juce::Justification::centredRight);
         g.setFont (juce::FontOptions (12.0f));
         for (const auto& [r, s] : labels)
             g.drawText (s, r, juce::Justification::centredLeft);
         g.setColour (textDim);
         g.setFont (juce::FontOptions (11.0f));
-        g.drawFittedText (juce::String::fromUTF8 ("タグに「") + sourceName + juce::String::fromUTF8 ("」を付けます。カテゴリーは空のままです（整理画面でまとめて設定できます）"),
+        g.drawFittedText (Lang::isJapanese() ? juce::String::fromUTF8 ("タグに「") + sourceName + juce::String::fromUTF8 ("」を付けます。カテゴリーは空のままです（整理画面でまとめて設定できます）")
+                                             : "Voices get the tag \"" + sourceName + "\". Category is left empty (you can set it in bulk in the organizer)",
                           noteBounds, juce::Justification::topLeft, 3, 1.0f);
     }
 
@@ -212,18 +231,19 @@ public:
             voiceButtons[i]->setBounds (r.getX() + (int) (i / (size_t) rows) * (w + 4), r.getY() + (int) (i % (size_t) rows) * h, w, h - 3);
 
         labels.clear();
-        auto row = [&] (const char* label, int height = 26)
+        auto row = [&] (const juce::String& label, int height = 26)
         {
             auto rr = side.removeFromTop (height);
-            labels.push_back ({ rr.removeFromLeft (80), juce::String::fromUTF8 (label) });
+            labels.push_back ({ rr.removeFromLeft (80), label });
             side.removeFromTop (6);
             return rr;
         };
         side.removeFromTop (4);
-        bankBox.setBounds (row ("取り込み先"));
-        nameEditor.setBounds (row (""));
-        oscBox.setBounds (row ("オシレーター"));
-        auto sel = row ("選択");
+        using Lang::tr;
+        bankBox.setBounds (row (tr ("取り込み先", "Destination")));
+        nameEditor.setBounds (row ({}));
+        oscBox.setBounds (row (tr ("オシレーター", "Oscillator")));
+        auto sel = row (tr ("選択", "Select"));
         allButton.setBounds (sel.removeFromLeft (sel.getWidth() / 2 - 2));
         sel.removeFromLeft (4);
         noneButton.setBounds (sel);
@@ -248,8 +268,7 @@ private:
     std::vector<std::unique_ptr<juce::TextButton>> voiceButtons;
     juce::ComboBox bankBox, oscBox;
     juce::TextEditor nameEditor;
-    juce::TextButton allButton { juce::String::fromUTF8 ("全部選ぶ") }, noneButton { juce::String::fromUTF8 ("全部外す") },
-        importButton { juce::String::fromUTF8 ("取り込む") }, cancelButton { juce::String::fromUTF8 ("キャンセル") };
+    juce::TextButton allButton, noneButton, importButton, cancelButton;  // 文言は applyLanguage
     LibraryOrganizer::Prompt prompt;
     juce::Rectangle<int> titleBounds, noteBounds;
     std::vector<std::pair<juce::Rectangle<int>, juce::String>> labels;
@@ -287,7 +306,7 @@ private:
             bank = nameEditor.getText().trim();
             if (! VoiceLibrary::isLegalBankName (bank))
             {
-                prompt.open (juce::String::fromUTF8 ("バンクの名前に使えない文字があります: ") + bank, { "OK", {}, {} }, nullptr);
+                prompt.open (Lang::tr ("バンクの名前に使えない文字があります: ", "The bank name contains characters that cannot be used: ") + bank, { "OK", {}, {} }, nullptr);
                 return false;
             }
         }

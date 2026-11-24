@@ -2,6 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "UIComponents.h"
+#include "Lang.h"
 
 // 編集中の音色を手放す前の確認（エディター全体に重ねて表示）。保存してから進む / 破棄して進む / キャンセル
 class VoiceConfirmDialog final : public juce::Component
@@ -21,13 +22,23 @@ public:
         saveButton.onClick = [this] { finish (onSave); };
         discardButton.onClick = [this] { finish (onDiscard); };
         cancelButton.onClick = [this] { cancel(); };
+        applyLanguage();
     }
 
-    void open (const juce::String& voiceName, const juce::String& actionName)
+    void applyLanguage()
     {
-        text = juce::String::fromUTF8 ("編集中の音色「") + voiceName + juce::String::fromUTF8 ("」は保存されていません");
-        saveButton.setButtonText (juce::String::fromUTF8 ("保存してから") + actionName);
-        discardButton.setButtonText (juce::String::fromUTF8 ("破棄して") + actionName);
+        cancelButton.setButtonText (Lang::tr ("キャンセル", "Cancel"));
+        text = message();
+        repaint();
+    }
+
+    // saveText / discardText = ボタンの文言（「保存してから開く」など）
+    void open (const juce::String& name, const juce::String& saveText, const juce::String& discardText)
+    {
+        voiceName = name;
+        text = message();
+        saveButton.setButtonText (saveText);
+        discardButton.setButtonText (discardText);
         setVisible (true);
         toFront (false);
         repaint();
@@ -68,8 +79,14 @@ public:
     void mouseDown (const juce::MouseEvent&) override {}  // 後ろの操作を止める
 
 private:
-    juce::String text;
-    juce::TextButton saveButton, discardButton, cancelButton { juce::String::fromUTF8 ("キャンセル") };
+    juce::String text, voiceName;
+    juce::TextButton saveButton, discardButton, cancelButton;
+
+    juce::String message() const
+    {
+        return Lang::isJapanese() ? juce::String::fromUTF8 ("編集中の音色「") + voiceName + juce::String::fromUTF8 ("」は保存されていません")
+                                  : "The voice \"" + voiceName + "\" has unsaved changes";
+    }
 
     juce::Rectangle<int> boxBounds() const
     {

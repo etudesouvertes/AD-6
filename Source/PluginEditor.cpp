@@ -53,9 +53,6 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     openVoiceButton.onClick = [this] { openVoiceFile(); };
     saveVoiceButton.onClick = [this] { saveVoice(); };
     saveVoiceAsButton.onClick = [this] { saveVoiceAs(); };
-    openVoiceButton.setTooltip (juce::String::fromUTF8 ("音色ファイル（.hfm）を開く"));
-    saveVoiceButton.setTooltip (juce::String::fromUTF8 ("開いている音色ファイルに上書き保存"));
-    saveVoiceAsButton.setTooltip (juce::String::fromUTF8 ("名前・カテゴリー・タグを付けて保存"));
     for (auto* b : { &openVoiceButton, &saveVoiceButton, &saveVoiceAsButton })
         addAndMakeVisible (*b);
     saveDialog.onSave = [this] (const VoiceFile::Info& info, const juce::File& file)
@@ -144,8 +141,6 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     // DX7 .syx
     loadButton.onClick = [this] { chooseSyxFile(); };
     addAndMakeVisible (loadButton);
-    bankBox.setTextWhenNothingSelected (juce::String::fromUTF8 ("(.syx の音色)"));
-    bankBox.setTextWhenNoChoicesAvailable (juce::String::fromUTF8 ("(.syx 未読込)"));
     bankBox.onChange = [this]
     {
         if (const auto id = bankBox.getSelectedId(); id > 0)
@@ -158,7 +153,6 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     syxOscBox.addItem ("As Digital", 2);
     syxOscBox.setSelectedId (processor.getSyxOscDigital() ? 2 : 1, juce::dontSendNotification);
     syxOscBox.onChange = [this] { processor.setSyxOscDigital (syxOscBox.getSelectedId() == 2); };
-    syxOscBox.setTooltip (juce::String::fromUTF8 (".syx の音色を選んだときのオシレーター"));
     addAndMakeVisible (syxOscBox);
     statusLabel.setColour (juce::Label::textColourId, UIColours::textDim);
     statusLabel.setFont (juce::FontOptions (11.0f));
@@ -172,7 +166,6 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter ("fbMode")))
         fbModeBox.addItemList (choice->choices, 1);
     fbModeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, "fbMode", fbModeBox);
-    fbModeBox.setTooltip (juce::String::fromUTF8 ("Analog オペレーターのフィードバック\nPhase: DX7と同じ（音程が安定）\nFreq: 周波数を揺らす（音程が下がり荒れた音になる）"));
     addAndMakeVisible (fbModeBox);
     keySyncButton.setColour (juce::ToggleButton::textColourId, UIColours::text);
     keySyncButton.setColour (juce::ToggleButton::tickColourId, UIColours::carrier);
@@ -210,7 +203,6 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     for (int op = 0; op < 6; ++op)
     {
         envViews[(size_t) op].onClick = [this, op] { openEgZoom (op); };
-        envViews[(size_t) op].setTooltip (juce::String::fromUTF8 ("クリックで EG を拡大して編集"));
         addChildComponent (envViews[(size_t) op]);
     }
     egZoom.onClose = [this] { closeEgZoom(); };
@@ -275,7 +267,6 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     miniScopeButton.setColour (juce::TextButton::buttonOnColourId, UIColours::widgetOn);
     miniScopeButton.setColour (juce::TextButton::textColourOffId, UIColours::textDim);
     miniScopeButton.setColour (juce::TextButton::textColourOnId, UIColours::text);
-    miniScopeButton.setTooltip (juce::String::fromUTF8 ("画面下に波形とスペクトルを常に表示"));
     miniScopeButton.onClick = [this] { setMiniScopeShown (! processor.miniScopeShown.load()); };
     addAndMakeVisible (miniScopeButton);
 
@@ -286,12 +277,15 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     miniKeyboardButton.setColour (juce::TextButton::buttonOnColourId, UIColours::widgetOn);
     miniKeyboardButton.setColour (juce::TextButton::textColourOffId, UIColours::textDim);
     miniKeyboardButton.setColour (juce::TextButton::textColourOnId, UIColours::text);
-    miniKeyboardButton.setTooltip (juce::String::fromUTF8 ("画面下の鍵盤を表示（隠しても PC キーボードで弾けます）"));
     miniKeyboardButton.onClick = [this] { setMiniKeyboardShown (! processor.miniKeyboardShown.load()); };
     addAndMakeVisible (miniKeyboardButton);
 
+    // 表示の言語（結線図の右上）
+    addAndMakeVisible (languageSwitch);
+
     addMouseListener (&clickFocus, true);
 
+    applyLanguage();
     setMiniKeyboardShown (processor.miniKeyboardShown.load());
     setMiniScopeShown (processor.miniScopeShown.load());
     setPage (0);
@@ -303,6 +297,48 @@ DiapasonEditor::~DiapasonEditor()
 {
     removeMouseListener (&clickFocus);
     setLookAndFeel (nullptr);
+}
+
+// 言語に合わせて文言を入れ直す（最初と、切り替えたとき）
+void DiapasonEditor::applyLanguage()
+{
+    using Lang::tr;
+    shownLangVersion = Lang::version();
+
+    initButton.setTooltip (tr ("音色を初期状態に戻す", "Reset to the initial voice"));
+    openVoiceButton.setTooltip (tr ("音色ファイル（.hfm）を開く", "Open a voice file (.hfm)"));
+    saveVoiceButton.setTooltip (tr ("開いている音色ファイルに上書き保存", "Overwrite the open voice file"));
+    saveVoiceAsButton.setTooltip (tr ("名前・カテゴリー・タグを付けて保存", "Save with a name, category and tags"));
+    loadButton.setTooltip (tr ("DX7 の .syx を開き、右の欄から音色を選ぶ", "Open a DX7 .syx and pick a voice from the list on the right"));
+    bankBox.setTextWhenNothingSelected (tr ("(.syx の音色)", "(.syx voices)"));
+    bankBox.setTextWhenNoChoicesAvailable (tr ("(.syx 未読込)", "(no .syx loaded)"));
+    syxOscBox.setTooltip (tr (".syx の音色を選んだときのオシレーター", "Oscillator type used when a .syx voice is chosen"));
+    fmModeBox.setTooltip (ParamHelp::text ("fmMode"));
+    fbModeBox.setTooltip (ParamHelp::text ("fbMode"));
+    keySyncButton.setTooltip (ParamHelp::text ("keySync"));
+    for (auto& v : envViews)
+        v.setTooltip (tr ("クリックで EG を拡大して編集", "Click to enlarge and edit the EG"));
+    miniScopeButton.setTooltip (tr ("画面下に波形とスペクトルを常に表示", "Always show the waveform and spectrum at the bottom"));
+    miniKeyboardButton.setTooltip (tr ("画面下の鍵盤を表示（隠しても PC キーボードで弾けます）",
+                                       "Show the keyboard at the bottom (the PC keyboard plays even when hidden)"));
+    pcKeyBox.setTooltip (tr ("PC キーボードの Z の鍵で鳴る音", "Note played by the Z key on the PC keyboard"));
+
+    for (auto& k : globalKnobs)
+        k->updateHelp();
+    for (auto& pg : opKnobs)
+        for (auto& row : pg)
+            for (auto& k : row)
+                k->updateHelp();
+    for (auto& sec : modKnobs)
+        for (auto& k : sec)
+            k->updateHelp();
+
+    library.applyLanguage();
+    saveDialog.applyLanguage();
+    confirmDialog.applyLanguage();
+    egZoom.applyLanguage();
+    updateVoiceLabel();
+    repaint();
 }
 
 void DiapasonEditor::openEgZoom (int target)
@@ -408,7 +444,7 @@ void DiapasonEditor::setPcKeyOctave (int octave)
 
 void DiapasonEditor::chooseSyxFile()
 {
-    fileChooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("DX7 SysEx (.syx) を開く"), AppSettings::syxFolder(), "*.syx;*.SYX");
+    fileChooser = std::make_unique<juce::FileChooser> (Lang::tr ("DX7 SysEx (.syx) を開く", "Open DX7 SysEx (.syx)"), AppSettings::syxFolder(), "*.syx;*.SYX");
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc)
     {
@@ -455,7 +491,7 @@ void DiapasonEditor::openVoiceFile()
         dir = VoiceFile::defaultFolder();
     if (! dir.isDirectory())
         dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
-    fileChooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("音色ファイル（.hfm）を開く"), dir, "*.hfm");
+    fileChooser = std::make_unique<juce::FileChooser> (Lang::tr ("音色ファイル（.hfm）を開く", "Open a voice file (.hfm)"), dir, "*.hfm");
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc)
     {
@@ -468,7 +504,7 @@ void DiapasonEditor::openVoiceFile()
 
 void DiapasonEditor::initVoiceWithConfirm()
 {
-    confirmDiscard (juce::String::fromUTF8 ("初期化"), [this]
+    confirmDiscard (Lang::tr ("保存してから初期化", "Save, then Init"), Lang::tr ("破棄して初期化", "Discard and Init"), [this]
     {
         processor.initVoice();
         bankBox.setSelectedId (0, juce::dontSendNotification);
@@ -477,7 +513,7 @@ void DiapasonEditor::initVoiceWithConfirm()
 
 void DiapasonEditor::openVoiceWithConfirm (const juce::File& file)
 {
-    confirmDiscard (juce::String::fromUTF8 ("開く"), [this, file]
+    confirmDiscard (Lang::tr ("保存してから開く", "Save, then Open"), Lang::tr ("破棄して開く", "Discard and Open"), [this, file]
     {
         juce::String message;
         processor.loadVoice (file, message);
@@ -487,12 +523,13 @@ void DiapasonEditor::openVoiceWithConfirm (const juce::File& file)
 
 void DiapasonEditor::chooseBankVoice (int index)
 {
-    confirmDiscard (juce::String::fromUTF8 ("切り替える"),
+    confirmDiscard (Lang::tr ("保存してから切り替える", "Save, then Switch"), Lang::tr ("破棄して切り替える", "Discard and Switch"),
                     [this, index] { processor.applyBankVoice (index); },
                     [this] { bankBox.setSelectedId (processor.getBankVoiceIndex() + 1, juce::dontSendNotification); });  // 表示を元に戻す
 }
 
-void DiapasonEditor::confirmDiscard (const juce::String& actionName, std::function<void()> action, std::function<void()> cancelled)
+void DiapasonEditor::confirmDiscard (const juce::String& saveText, const juce::String& discardText,
+                                     std::function<void()> action, std::function<void()> cancelled)
 {
     if (! processor.isVoiceModified())
     {
@@ -503,7 +540,7 @@ void DiapasonEditor::confirmDiscard (const juce::String& actionName, std::functi
     pendingAction = std::move (action);
     pendingCancel = std::move (cancelled);
     confirmDialog.setBounds (getLocalBounds());
-    confirmDialog.open (processor.getVoiceInfo().name, actionName);
+    confirmDialog.open (processor.getVoiceInfo().name, saveText, discardText);
 }
 
 void DiapasonEditor::saveThen (std::function<void()> action, std::function<void()> cancelled)
@@ -562,13 +599,14 @@ void DiapasonEditor::updateVoiceLabel()
     voiceNameLabel.setText (text, juce::dontSendNotification);
 
     const auto file = processor.getVoiceFile();
-    juce::String tip = file != juce::File() ? file.getFullPathName() : juce::String::fromUTF8 ("ファイルに保存していない音色");
+    using Lang::tr;
+    juce::String tip = file != juce::File() ? file.getFullPathName() : tr ("ファイルに保存していない音色", "Voice not saved to a file");
     if (info.sourceBank.isNotEmpty())
-        tip << "\n" << juce::String::fromUTF8 ("元: ") << info.sourceBank << " #" << info.sourceVoice;
+        tip << "\n" << tr ("元: ", "From: ") << info.sourceBank << " #" << info.sourceVoice;
     if (! info.tags.isEmpty())
-        tip << "\n" << juce::String::fromUTF8 ("タグ: ") << info.tags.joinIntoString (", ");
+        tip << "\n" << tr ("タグ: ", "Tags: ") << info.tags.joinIntoString (", ");
     if (shownVoiceModified)
-        tip << "\n" << juce::String::fromUTF8 ("* = 読み込み・保存のあとに編集");
+        tip << "\n" << tr ("* = 読み込み・保存のあとに編集", "* = edited since loaded or saved");
     voiceNameLabel.setTooltip (tip);
 }
 
@@ -593,6 +631,12 @@ void DiapasonEditor::timerCallback()
                                 && focused == nullptr && juce::Process::isForegroundProcess();
     if (focusInside || standaloneIdle)
         focusKeyboard();
+
+    if (Lang::version() != shownLangVersion)  // 言語の切り替え（他のインスタンスで切り替えた場合も）
+    {
+        applyLanguage();
+        languageSwitch.repaint();
+    }
 
     const int alg = (int) processor.apvts.getRawParameterValue ("algorithm")->load() - 1;
     algorithmView.setAlgorithm (alg);
@@ -822,6 +866,7 @@ void DiapasonEditor::resized()
     top.removeFromRight (kMargin);
     globalPanel = top;
     algorithmView.setBounds (algPanel.reduced (6));
+    languageSwitch.setBounds (algPanel.getRight() - 8 - 56, algPanel.getY() + 7, 56, 18);
 
     auto g = globalPanel.reduced (12, 8);
     auto header = g.removeFromTop (30);

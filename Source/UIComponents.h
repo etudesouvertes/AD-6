@@ -4,6 +4,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Algorithms.h"
 #include "DX7Envelope.h"
+#include "ParamHelp.h"
 
 namespace UIColours
 {
@@ -243,7 +244,8 @@ public:
 class Knob final : public juce::Component
 {
 public:
-    Knob (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, const juce::String& title)
+    Knob (juce::AudioProcessorValueTreeState& state, const juce::String& paramIdIn, const juce::String& title)
+        : paramId (paramIdIn)
     {
         juce::StringArray names;
         auto* param = state.getParameter (paramId);
@@ -272,6 +274,17 @@ public:
         label.setColour (juce::Label::textColourId, UIColours::textDim);
         label.setFont (juce::FontOptions (11.0f));
         addAndMakeVisible (label);
+        updateHelp();
+    }
+
+    // マウスを重ねたときの説明（言語を切り替えたら呼び直す）
+    void updateHelp()
+    {
+        const auto help = ParamHelp::text (paramId);
+        label.setTooltip (help);
+        slider.setTooltip (help);
+        if (toggle != nullptr)
+            toggle->setTooltip (help);
     }
 
     void setAccent (juce::Colour c)
@@ -294,10 +307,61 @@ public:
     juce::Slider slider;
 
 private:
+    juce::String paramId;
     juce::Label label;
     std::unique_ptr<SlideSwitch> toggle;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> buttonAttachment;
+};
+
+// コンボボックスの項目の文言を変える（選択中の項目なら表示も変える。changeItemText だけでは表示が残る）
+inline void changeComboItemText (juce::ComboBox& box, int itemId, const juce::String& text)
+{
+    if (box.indexOfItemId (itemId) < 0)
+        return;
+    const bool selected = box.getSelectedId() == itemId;  // getSelectedId は表示の文字と比べるので、変える前に読む
+    box.changeItemText (itemId, text);
+    if (selected)
+    {
+        box.setSelectedId (0, juce::dontSendNotification);
+        box.setSelectedId (itemId, juce::dontSendNotification);
+    }
+}
+
+//==============================================================================
+// 画面の言語の切り替え（JA / EN）。押した側の言語にする
+class LanguageSwitch final : public juce::Component,
+                             public juce::SettableTooltipClient
+{
+public:
+    LanguageSwitch()
+    {
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        setWantsKeyboardFocus (false);
+        setTooltip ("Language / " + juce::String::fromUTF8 ("表示の言語"));
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const bool ja = Lang::isJapanese();
+        auto b = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (UIColours::panelEdge);
+        g.drawRoundedRectangle (b, 4.0f, 1.0f);
+        const auto left = b.withWidth (b.getWidth() * 0.5f), right = b.withTrimmedLeft (b.getWidth() * 0.5f);
+        g.setColour (UIColours::widgetOn);
+        g.fillRoundedRectangle ((ja ? left : right).reduced (1.5f), 3.0f);
+        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        g.setColour (ja ? UIColours::text : UIColours::textDim);
+        g.drawText ("JA", left, juce::Justification::centred);
+        g.setColour (ja ? UIColours::textDim : UIColours::text);
+        g.drawText ("EN", right, juce::Justification::centred);
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        Lang::set (e.position.x < (float) getWidth() * 0.5f ? Lang::Id::ja : Lang::Id::en);
+        repaint();
+    }
 };
 
 //==============================================================================

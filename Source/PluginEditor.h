@@ -35,6 +35,7 @@ public:
     void openVoiceWithConfirm (const juce::File& file);
     void chooseBankVoice (int index);
     VoiceConfirmDialog& getConfirmDialog() { return confirmDialog; }
+    void applyLanguage();  // 言語に合わせて文言を入れ直す（切り替えはタイマーで気付いて呼ぶ。テストからも呼ぶ）
     void saveVoiceAs();  // 「名前を付けて保存」の画面を開く  // 画面下のミニスコープ（ウィンドウの高さも変わる）
 
 private:
@@ -48,7 +49,9 @@ private:
     void updateVoiceLabel();
     void chooseLibraryVoice (const juce::File& file);  // 編集中なら確認を出してから読み込む
     void loadLibraryVoice (const juce::File& file);
-    void confirmDiscard (const juce::String& actionName, std::function<void()> action, std::function<void()> cancelled = {});
+    // saveText / discardText = 確認のボタンの文言（「保存してから開く」など）
+    void confirmDiscard (const juce::String& saveText, const juce::String& discardText,
+                         std::function<void()> action, std::function<void()> cancelled = {});
     void saveThen (std::function<void()> action, std::function<void()> cancelled);  // 保存が済んだら action
 
     DiapasonProcessor& processor;
@@ -111,6 +114,8 @@ private:
     juce::MidiKeyboardComponent keyboard;
     juce::Label pcKeyLabel;
     juce::TooltipWindow tooltipWindow { this, 600 };
+    LanguageSwitch languageSwitch;
+    int shownLangVersion = -1;
     juce::ComboBox pcKeyBox;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DiapasonEditor)
