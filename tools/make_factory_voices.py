@@ -579,8 +579,597 @@ ROUND5 = [
             op6_level=80, op6_l2=78, op6_l3=76, op6_r2=45),
 ]
 
-ROUNDS = {1: ROUND1, 2: ROUND2, 3: ROUND3, 4: ROUND4, 5: ROUND5}
-VOICES = VOICES + ROUND5
+# 6 回目: Japan・B-2 Unit の頃の音の「ああ、あの音っぽい」と、アナログとデジタルを混ぜたパッド。
+# アナログ寄りの音は FM 方式を Exponential に（Prophet-5 の Poly-Mod と同じ種類の FM）
+ROUND6 = [
+    # 33. 漆のベル: アナログの鳴る側を整数倍から外れたアナログの変調（2.82 倍）で冷たい金属に。
+    #     デジタルの組（2 倍を 3 倍で）は澄んだ芯、6（7 倍）は LFO でかすかにきらめく。ゆっくり立ち上がる
+    voice("Lacquer Bells", "Pad", ["金属的", "ゆっくり立ち上がる", "変化する"],
+          "Cold analog metal over a clear digital core. A slow, glassy bell pad.",
+          5, [
+              op((1, 0), 94, r=(50, 30, 28, 34), l=(99, 90, 86, 0), detune=-2, osc=A, shape=0.2),
+              op((2, 41), 70, vel=2, r=(55, 26, 25, 36), l=(90, 72, 66, 0), osc=A),
+              op((2, 0), 84, r=(52, 30, 28, 34), l=(99, 90, 86, 0), detune=2, osc=D),
+              op((3, 0), 56, vel=2, r=(48, 28, 28, 36), l=(85, 76, 72, 0), osc=D),
+              op((0, 0), 82, r=(48, 30, 28, 34), l=(99, 92, 88, 0), osc=A, shape=0.4),
+              op((7, 0), 46, r=(40, 20, 28, 36), l=(70, 80, 70, 0), osc=D, ams=2),
+          ], feedback=0, fmMode="Exponential", drift=0.5, unison=2, uniDetune=8.0, uniSpread=90.0,
+          lfoWave="Triangle", lfoSpeed=18, lfoAmd=25, lfoPmd=2, pms=2, keySync=False, lfoSync=False),
+
+    # 34. 5 度のパッド: 1・1.5・0.5 倍の鳴る側をそれぞれ 1:1 の変調でノコギリ寄りにして、5 度を重ねる。
+    #     アナログの揺れとユニゾンで、少し陰のある厚い音
+    voice("Velvet Fifths", "Pad", ["温かい", "暗い", "ゆっくり立ち上がる"],
+          "A dusky analog pad built from stacked fifths.",
+          5, [
+              op((1, 0), 94, r=(42, 30, 30, 36), l=(99, 94, 92, 0), detune=-3, osc=A, shape=0.3),
+              op((1, 0), 66, vel=2, r=(36, 28, 30, 38), l=(88, 80, 76, 0), osc=A),
+              op((1, 50), 86, r=(44, 30, 30, 36), l=(99, 94, 92, 0), detune=3, osc=A, shape=0.3),
+              op((1, 0), 60, vel=2, r=(36, 28, 30, 38), l=(85, 78, 74, 0), osc=A),
+              op((0, 0), 86, r=(40, 30, 30, 36), l=(99, 94, 92, 0), osc=A, shape=0.5),
+              op((1, 0), 54, vel=2, r=(36, 28, 30, 38), l=(85, 76, 72, 0), osc=A),
+          ], feedback=0, fmMode="Exponential", drift=0.55, unison=2, uniDetune=10.0, uniSpread=80.0,
+          lfoWave="Sine", lfoSpeed=20, lfoPmd=2, pms=2, keySync=False, lfoSync=False),
+
+    # 35. 滑るベース: 変調が弾いたあとに少しふくらんでから落ち着く（「ムワッ」と歌う）。
+    #     いつもグライドし、遅れてかすかなビブラート
+    voice("Fretless Glide", "Bass", ["柔らかい", "温かい", "モノ"],
+          "A round, singing analog bass that always slides between notes.",
+          5, [
+              op((1, 0), 99, vel=1, r=(90, 40, 30, 60), l=(99, 92, 90, 0), osc=A, shape=0.45, drive=0.2),
+              op((1, 0), 70, vel=3, r=(70, 45, 30, 60), l=(70, 86, 76, 0), osc=A),
+              op((1, 0), 80, vel=1, r=(90, 40, 30, 60), l=(99, 90, 88, 0), detune=3, osc=A, shape=0.3),
+              op((2, 0), 52, vel=3, r=(66, 45, 30, 60), l=(60, 80, 70, 0), osc=A),
+              op((0, 0), 74, r=(90, 40, 30, 60), l=(99, 94, 92, 0), osc=A, shape=0.6),
+              OFF,
+          ], feedback=0, drift=0.4, playMode="Legato", glideTime=0.12, glideMode="Always",
+          lfoWave="Sine", lfoSpeed=32, lfoDelay=75, lfoPmd=3, pms=3, keySync=True, lfoSync=True),
+
+    # 36. ブリキのマリンバ: アナログの短い胴に、デジタルの整数倍から外れた変調（3.41 倍）で少し不協和な金属。
+    #     4 倍の鳴る側（1.41 倍で変調）がすぐ消える。リフ向きの短い音
+    voice("Tin Marimba", "Mallet", ["金属的", "硬い", "アタック強め"],
+          "A short, slightly dissonant metallic marimba for riffs.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 52, 40, 60), l=(99, 0, 0, 0), osc=A, rs=3),
+              op((3, 41), 70, vel=4, r=(99, 64, 45, 60), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((4, 0), 80, vel=3, r=(99, 62, 45, 60), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((1, 41), 62, vel=5, r=(99, 70, 50, 60), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((2, 0), 70, vel=3, r=(99, 58, 42, 60), l=(99, 0, 0, 0), detune=3, osc=A, rs=3),
+              op((5, 17), 50, vel=5, r=(99, 72, 50, 60), l=(99, 0, 0, 0), osc=D, rs=3),
+          ], feedback=0, drift=0.25, keySync=True),
+
+    # 37. ダブの打撃音: 整数倍から外れた 4 つの鳴る側（1・2.73・3.5・5.85 倍）で金属のかたまり、
+    #     5 は 6（強いフィードバックでノイズ）で雑音。短いので、ディレイと合わせて使う
+    voice("Dub Clank", "Percussion", ["金属的", "硬い", "アタック強め"],
+          "A clanky hit of metal and noise. Made to be fed into a delay.",
+          31, [
+              op((1, 0), 99, vel=2, r=(99, 62, 50, 60), l=(99, 0, 0, 0), osc=A, drive=0.4),
+              op((2, 73), 78, vel=3, r=(99, 58, 45, 58), l=(99, 0, 0, 0), osc=D),
+              op((3, 50), 74, vel=4, r=(99, 60, 45, 58), l=(99, 0, 0, 0), osc=D),
+              op((5, 17), 66, vel=5, r=(99, 66, 48, 58), l=(99, 0, 0, 0), osc=D),
+              op((1, 0), 86, vel=4, r=(99, 74, 55, 65), l=(99, 0, 0, 0), osc=A),
+              op((1, 0), 90, vel=4, r=(99, 72, 55, 65), l=(99, 0, 0, 0), osc=D),
+          ], feedback=7, drift=0.25, keySync=True,
+          peg_r1=80, peg_r2=99, peg_r3=99, peg_r4=99, peg_l1=50, peg_l2=50, peg_l3=50, peg_l4=54),
+
+    # 38. 刻むベース: アナログの組を Exponential の FM と Drive でざらつかせ、変調はすぐ閉じる。
+    #     0.5 倍の組で下を支え、6 はフィードバックで少し荒く。短く刻む
+    voice("Wire Sequence", "Bass", ["硬い", "太い", "モノ"],
+          "A gritty, short analog sequencer bass. Tight and wiry.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 52, 35, 72), l=(99, 76, 70, 0), osc=A, drive=0.5),
+              op((1, 0), 80, vel=4, r=(99, 62, 40, 72), l=(99, 46, 40, 0), osc=A),
+              op((0, 0), 84, vel=1, r=(99, 50, 35, 72), l=(99, 86, 80, 0), osc=A, shape=0.3),
+              op((1, 0), 60, vel=4, r=(99, 64, 40, 72), l=(99, 40, 34, 0), osc=A),
+              op((1, 0), 74, vel=2, r=(99, 52, 35, 72), l=(99, 76, 70, 0), detune=5, osc=A),
+              op((3, 0), 66, vel=4, r=(99, 70, 45, 72), l=(99, 30, 24, 0), osc=A),
+          ], feedback=4, fmMode="Exponential", drift=0.35, playMode="Mono", glideTime=0.0, keySync=True),
+
+    # 39. 冷たいブラスの短い和音: 6 の変調が一瞬で開いて閉じ、3 つのアナログの鳴る側をずらして厚く
+    voice("Cold Stab", "Brass", ["明るい", "硬い", "アタック強め"],
+          "A cold analog brass stab. The tone snaps open and shut.",
+          22, [
+              op((0, 0), 80, r=(99, 50, 35, 60), l=(99, 86, 82, 0), osc=A),
+              op((1, 0), 74, vel=3, r=(99, 58, 40, 60), l=(99, 56, 50, 0), osc=A),
+              op((1, 0), 97, r=(99, 50, 35, 62), l=(99, 88, 84, 0), detune=-4, osc=A, shape=0.1),
+              op((1, 0), 95, r=(99, 50, 35, 62), l=(99, 88, 84, 0), detune=0, osc=A, shape=0.1),
+              op((1, 0), 95, r=(99, 50, 35, 62), l=(99, 88, 84, 0), detune=4, osc=A, shape=0.1),
+              op((1, 0), 99, vel=3, r=(99, 58, 40, 60), l=(99, 66, 60, 0), osc=A),
+          ], feedback=5, fmMode="Exponential", drift=0.4, unison=2, uniDetune=9.0, uniSpread=70.0, keySync=True,
+          volume=-3.0),
+
+    # 40. ガラスの地平: ゆっくり揺れるアナログの鳴る側に、デジタルの高い変調（5・9・14 倍）を薄く乗せてきらめかせる。
+    #     ユニゾン 3 で広く、長く残る
+    voice("Glass Horizon", "Pad", ["明るい", "ゆっくり立ち上がる", "余韻長め"],
+          "Slowly drifting analog carriers with a thin layer of digital sparkle. Very wide.",
+          5, [
+              op((1, 0), 94, r=(36, 25, 28, 28), l=(99, 94, 92, 0), detune=-2, osc=A, shape=0.3),
+              op((5, 0), 48, r=(30, 20, 28, 30), l=(80, 86, 80, 0), osc=D, ams=2),
+              op((1, 0), 88, r=(38, 25, 28, 28), l=(99, 94, 92, 0), detune=2, osc=A, shape=0.3),
+              op((9, 0), 40, r=(28, 20, 28, 30), l=(75, 84, 78, 0), osc=D, ams=2),
+              op((2, 0), 80, r=(40, 25, 28, 28), l=(99, 92, 90, 0), osc=A, shape=0.2),
+              op((14, 0), 36, r=(26, 20, 28, 30), l=(70, 82, 76, 0), osc=D, ams=3),
+          ], feedback=0, drift=0.55, unison=3, uniDetune=10.0, uniSpread=100.0,
+          lfoWave="Triangle", lfoSpeed=16, lfoAmd=30, lfoPmd=0, pms=0, keySync=False, lfoSync=False),
+]
+
+VOICES = VOICES + ROUND5 + ROUND6
+
+# 6 回目の改良
+ROUND7 = [
+    # ユニゾン 4
+    variant("Fretless Glide", "Fretless Glide 2", tags=["柔らかい", "温かい", "モノ", "ユニゾン"],
+            unison=4, uniDetune=8.0, uniSpread=40.0),
+]
+
+# 8 回目: 64 音色に向けた 34 個の候補（少ないカテゴリーとデジタルを多めに、ざらついた音・lo-fi も）
+X = "Exponential"
+ROUND8 = [
+    # --- Pad ---
+    voice("Monsoon Pad", "Pad", ["暗い", "ゆっくり立ち上がる", "変化する"],
+          "A heavy, humid pad that slowly heaves. Analog body, digital undertow.",
+          5, [
+              op((1, 0), 94, r=(32, 25, 28, 30), l=(99, 94, 92, 0), detune=-3, osc=A, shape=0.3),
+              op((1, 0), 64, r=(26, 22, 28, 32), l=(70, 84, 78, 0), osc=D, ams=2),
+              op((1, 0), 88, r=(34, 25, 28, 30), l=(99, 94, 92, 0), detune=3, osc=A, shape=0.3),
+              op((2, 0), 56, r=(24, 22, 28, 32), l=(65, 80, 74, 0), osc=D, ams=3),
+              op((0, 0), 86, r=(30, 25, 28, 30), l=(99, 94, 92, 0), osc=A, shape=0.5),
+              op((1, 0), 50, r=(24, 22, 28, 32), l=(70, 80, 74, 0), osc=A, ams=2),
+          ], feedback=0, fmMode=X, drift=0.6, unison=2, uniDetune=10.0, uniSpread=90.0,
+          lfoWave="Triangle", lfoSpeed=12, lfoAmd=40, lfoPmd=0, pms=0, keySync=False, lfoSync=False),
+    voice("Ice Sheet", "Pad", ["明るい", "細い", "ゆっくり立ち上がる"],
+          "A cold, clear digital pad that sits high and wide.",
+          5, [
+              op((2, 0), 92, r=(44, 28, 28, 32), l=(99, 94, 92, 0), detune=-2, osc=D),
+              op((7, 0), 46, r=(40, 25, 28, 34), l=(80, 86, 80, 0), osc=D),
+              op((1, 0), 90, r=(42, 28, 28, 32), l=(99, 94, 92, 0), detune=2, osc=D),
+              op((5, 0), 44, r=(38, 25, 28, 34), l=(80, 84, 80, 0), osc=D),
+              op((4, 0), 70, r=(46, 28, 28, 32), l=(99, 92, 90, 0), osc=D),
+              op((3, 0), 40, r=(38, 25, 28, 34), l=(75, 80, 76, 0), osc=D),
+          ], feedback=0, drift=0.0, unison=2, uniDetune=7.0, uniSpread=100.0,
+          lfoWave="Sine", lfoSpeed=24, lfoPmd=2, pms=2, keySync=False, lfoSync=False),
+    voice("Ember Pad", "Pad", ["温かい", "暗い", "太い"],
+          "A low, glowing analog pad with a little drive.",
+          5, [
+              op((1, 0), 96, r=(40, 28, 30, 34), l=(99, 94, 92, 0), detune=-2, osc=A, shape=0.4, drive=0.4),
+              op((1, 0), 62, vel=2, r=(34, 26, 30, 36), l=(85, 78, 74, 0), osc=A),
+              op((0, 0), 90, r=(40, 28, 30, 34), l=(99, 94, 92, 0), osc=A, shape=0.5),
+              op((1, 0), 50, vel=2, r=(34, 26, 30, 36), l=(80, 74, 70, 0), osc=A),
+              op((1, 0), 84, r=(42, 28, 30, 34), l=(99, 94, 92, 0), detune=3, osc=A, shape=0.3),
+              op((2, 0), 44, vel=2, r=(34, 26, 30, 36), l=(80, 72, 68, 0), osc=A),
+          ], feedback=0, drift=0.5, unison=2, uniDetune=8.0, uniSpread=70.0, keySync=False),
+    voice("Distant Voices", "Pad", ["柔らかい", "ゆっくり立ち上がる", "余韻長め"],
+          "Voices far away: analog vowel bands under soft digital breath.",
+          5, [
+              op((1, 0), 94, r=(34, 28, 28, 26), l=(99, 92, 90, 0), osc=A, shape=0.2),
+              op((1, 0), 56, r=(30, 26, 28, 28), l=(85, 80, 76, 0), osc=D),
+              op((3, 0), 78, r=(36, 28, 28, 26), l=(99, 90, 86, 0), detune=3, osc=A),
+              op((1, 0), 50, r=(30, 26, 28, 28), l=(85, 78, 74, 0), osc=D),
+              op((5, 0), 62, r=(38, 28, 28, 26), l=(99, 88, 84, 0), detune=-3, osc=A),
+              op((1, 0), 46, r=(30, 26, 28, 28), l=(85, 78, 74, 0), osc=D),
+          ], feedback=6, fmMode=X, drift=0.5, unison=2, uniDetune=9.0, uniSpread=90.0,
+          lfoWave="Sine", lfoSpeed=26, lfoDelay=60, lfoPmd=4, pms=3, keySync=False, lfoSync=False),
+    voice("Night Swell", "Pad", ["温かい", "ゆっくり立ち上がる", "変化する"],
+          "A slow analog swell that opens and closes like an 80s film score.",
+          5, [
+              op((1, 0), 95, r=(30, 25, 28, 34), l=(99, 94, 92, 0), detune=-3, osc=A),
+              op((1, 0), 82, r=(22, 22, 28, 34), l=(99, 70, 60, 0), osc=A),
+              op((1, 0), 90, r=(31, 25, 28, 34), l=(99, 94, 92, 0), detune=3, osc=A),
+              op((1, 0), 80, r=(22, 22, 28, 34), l=(99, 70, 60, 0), osc=A),
+              op((2, 0), 80, r=(32, 25, 28, 34), l=(99, 92, 90, 0), osc=A),
+              op((1, 0), 72, r=(22, 22, 28, 34), l=(99, 66, 56, 0), osc=A),
+          ], feedback=0, drift=0.45, unison=2, uniDetune=10.0, uniSpread=90.0,
+          lfoWave="Sine", lfoSpeed=30, lfoDelay=70, lfoPmd=3, pms=3, keySync=False, lfoSync=False),
+
+    # --- Keys / E.Piano ---
+    voice("Toy Box", "Keys", ["明るい", "金属的", "細い"],
+          "A small digital toy piano with a tinny, out-of-tune ring.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 46, 34, 55), l=(99, 0, 0, 0), osc=D, rs=4),
+              op((3, 50), 62, vel=4, r=(99, 66, 45, 60), l=(99, 0, 0, 0), osc=D, rs=4),
+              op((4, 20), 74, vel=3, r=(99, 58, 40, 58), l=(99, 0, 0, 0), osc=D, rs=4),
+              op((1, 0), 40, vel=4, r=(99, 70, 45, 60), l=(99, 0, 0, 0), osc=D, rs=4),
+              op((2, 2), 66, vel=2, r=(99, 50, 36, 55), l=(99, 0, 0, 0), osc=D, rs=4),
+              OFF,
+          ], feedback=0, drift=0.0, transpose=12, keySync=True),
+    voice("Snap Clav", "Keys", ["硬い", "明るい", "アタック強め"],
+          "A snappy analog clavinet-like key for funky parts.",
+          5, [
+              op((1, 0), 97, vel=2, r=(99, 50, 35, 85), l=(99, 70, 0, 0), osc=A, drive=0.3, rs=3),
+              op((1, 0), 88, vel=4, r=(99, 60, 40, 85), l=(99, 50, 0, 0), osc=A, rs=3),
+              op((2, 0), 84, vel=2, r=(99, 52, 36, 85), l=(99, 66, 0, 0), detune=2, osc=A, rs=3),
+              op((3, 0), 78, vel=4, r=(99, 64, 40, 85), l=(99, 40, 0, 0), osc=A, rs=3),
+              OFF, OFF,
+          ], feedback=0, drift=0.25, keySync=True),
+    voice("Satin Tine", "E.Piano", ["柔らかい", "明るい", "ユニゾン"],
+          "A smooth 80s ballad electric piano, widened with unison.",
+          5, [
+              op((1, 0), 94, vel=2, r=(96, 32, 24, 55), l=(99, 80, 0, 0), osc=D, rs=3),
+              op((1, 0), 66, vel=4, r=(95, 42, 30, 60), l=(99, 56, 0, 0), osc=D, rs=3),
+              op((1, 0), 84, vel=3, r=(98, 44, 30, 55), l=(99, 60, 0, 0), detune=2, osc=D, rs=3,
+                 bp=60, rd=30, rc="-EXP"),
+              op((14, 0), 70, vel=6, r=(99, 60, 42, 60), l=(99, 0, 0, 0), osc=D, rs=4),
+              op((1, 0), 76, vel=3, r=(98, 38, 26, 55), l=(99, 66, 0, 0), detune=-2, osc=D, rs=3),
+              op((1, 0), 52, vel=5, r=(95, 46, 30, 60), l=(99, 44, 0, 0), osc=D, rs=3),
+          ], feedback=0, drift=0.0, unison=2, uniDetune=7.0, uniSpread=70.0, keySync=False),
+
+    # --- Bass ---
+    voice("Sub Pulse", "Bass", ["太い", "柔らかい", "モノ"],
+          "A deep digital sine sub with a soft click on the attack.",
+          5, [
+              op((1, 0), 99, vel=1, r=(99, 40, 30, 70), l=(99, 94, 92, 0), osc=D),
+              op((1, 0), 40, vel=4, r=(99, 72, 40, 70), l=(99, 20, 10, 0), osc=D),
+              op((2, 0), 52, vel=2, r=(99, 50, 35, 70), l=(99, 70, 60, 0), osc=D),
+              OFF, OFF, OFF,
+          ], feedback=0, drift=0.0, playMode="Mono", glideTime=0.0, keySync=True),
+    voice("Rubber Bass", "Bass", ["太い", "アタック強め", "モノ"],
+          "A bouncy synth bass: analog body, digital snap, a tiny pitch dip.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 50, 35, 72), l=(99, 86, 82, 0), osc=A, shape=0.3, drive=0.3),
+              op((1, 0), 86, vel=4, r=(99, 58, 40, 72), l=(99, 44, 38, 0), osc=D),
+              op((0, 0), 86, vel=1, r=(99, 50, 35, 72), l=(99, 90, 88, 0), osc=A, shape=0.4),
+              op((1, 0), 62, vel=4, r=(99, 62, 40, 72), l=(99, 36, 30, 0), osc=D),
+              OFF, OFF,
+          ], feedback=0, drift=0.3, playMode="Mono", glideTime=0.0, keySync=True,
+          peg_r1=82, peg_r2=99, peg_r3=99, peg_r4=99, peg_l1=50, peg_l2=50, peg_l3=50, peg_l4=52),
+    voice("Stepper Bass", "Bass", ["温かい", "変化する", "モノ"],
+          "A round, squelchy analog bass for step sequences.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 48, 35, 74), l=(99, 80, 74, 0), osc=A, shape=0.2, drive=0.25),
+              op((1, 0), 84, vel=4, r=(99, 56, 40, 74), l=(99, 52, 46, 0), osc=A),
+              op((1, 0), 82, vel=2, r=(99, 48, 35, 74), l=(99, 80, 74, 0), detune=4, osc=A),
+              op((2, 0), 70, vel=4, r=(99, 60, 40, 74), l=(99, 40, 34, 0), osc=A),
+              op((0, 0), 78, r=(99, 48, 35, 74), l=(99, 88, 86, 0), osc=A, shape=0.5),
+              op((1, 0), 50, vel=4, r=(99, 60, 40, 74), l=(99, 40, 34, 0), osc=A),
+          ], feedback=3, fmMode=X, drift=0.35, playMode="Mono", glideTime=0.0, keySync=True),
+
+    # --- Lead ---
+    voice("Razor Lead", "Lead", ["明るい", "硬い", "モノ"],
+          "A sharp lead whose upper harmonics sweep down after each note.",
+          5, [
+              op((1, 0), 97, vel=1, r=(99, 50, 30, 62), l=(99, 94, 92, 0), osc=A, drive=0.3),
+              op((3, 0), 88, vel=3, r=(99, 52, 32, 62), l=(99, 74, 70, 0), osc=D),
+              op((1, 0), 88, vel=1, r=(99, 50, 30, 62), l=(99, 94, 92, 0), detune=-4, osc=A),
+              op((1, 0), 84, vel=3, r=(99, 50, 30, 62), l=(99, 86, 84, 0), osc=D),
+              op((2, 0), 76, vel=1, r=(99, 50, 30, 62), l=(99, 92, 90, 0), detune=4, osc=A),
+              op((5, 0), 74, vel=3, r=(99, 56, 34, 62), l=(99, 60, 56, 0), osc=D),
+          ], feedback=4, fmMode=X, drift=0.35, playMode="Legato", glideTime=0.05, glideMode="Fingered",
+          lfoWave="Sine", lfoSpeed=38, lfoDelay=60, lfoPmd=5, pms=4, keySync=True, lfoSync=True),
+    voice("Whistle Lead", "Lead", ["細い", "柔らかい", "モノ"],
+          "A pure digital whistle with a breath of air and quick vibrato.",
+          5, [
+              op((1, 0), 99, vel=1, r=(80, 40, 30, 62), l=(99, 94, 92, 0), osc=D),
+              op((1, 0), 24, vel=2, r=(80, 40, 30, 62), l=(99, 90, 86, 0), osc=D),
+              OFF, OFF,
+              op((2, 0), 50, vel=2, r=(85, 50, 30, 62), l=(99, 60, 50, 0), osc=D),
+              op((1, 0), 66, vel=2, r=(85, 50, 30, 62), l=(99, 80, 76, 0), osc=D),
+          ], feedback=7, drift=0.0, transpose=12, playMode="Legato", glideTime=0.05, glideMode="Fingered",
+          lfoWave="Sine", lfoSpeed=44, lfoDelay=45, lfoPmd=6, pms=4, keySync=True, lfoSync=True),
+    voice("Mono Saw", "Lead", ["太い", "明るい", "モノ"],
+          "A fat analog saw lead with portamento, in the classic polysynth style.",
+          5, [
+              op((1, 0), 96, vel=1, r=(99, 50, 30, 60), l=(99, 94, 92, 0), osc=A, drive=0.3),
+              op((1, 0), 88, vel=2, r=(99, 50, 30, 60), l=(99, 90, 88, 0), osc=A),
+              op((1, 0), 92, vel=1, r=(99, 50, 30, 60), l=(99, 94, 92, 0), detune=-5, osc=A),
+              op((1, 0), 86, vel=2, r=(99, 50, 30, 60), l=(99, 90, 88, 0), osc=A),
+              op((1, 0), 90, vel=1, r=(99, 50, 30, 60), l=(99, 94, 92, 0), detune=5, osc=A),
+              op((1, 0), 84, vel=2, r=(99, 50, 30, 60), l=(99, 90, 88, 0), osc=A),
+          ], feedback=0, drift=0.45, unison=2, uniDetune=9.0, uniSpread=40.0,
+          playMode="Legato", glideTime=0.12, glideMode="Always",
+          lfoWave="Sine", lfoSpeed=36, lfoDelay=70, lfoPmd=4, pms=3, keySync=True, lfoSync=True),
+
+    # --- Brass ---
+    voice("Fanfare", "Brass", ["明るい", "硬い", "アタック強め"],
+          "A bright 80s digital brass that blares open on every note.",
+          22, [
+              op((2, 0), 76, r=(90, 45, 30, 58), l=(99, 92, 90, 0), osc=D),
+              op((1, 0), 66, vel=3, r=(88, 45, 30, 58), l=(99, 80, 76, 0), osc=D),
+              op((1, 0), 99, r=(88, 45, 30, 60), l=(99, 94, 92, 0), detune=-2, osc=D),
+              op((1, 0), 96, r=(88, 45, 30, 60), l=(99, 94, 92, 0), detune=0, osc=D),
+              op((1, 0), 96, r=(88, 45, 30, 60), l=(99, 94, 92, 0), detune=2, osc=D),
+              op((1, 0), 94, vel=4, r=(84, 48, 30, 58), l=(99, 84, 80, 0), osc=D),
+          ], feedback=5, drift=0.0,
+          peg_r1=86, peg_r2=99, peg_r3=99, peg_r4=70, peg_l1=50, peg_l2=50, peg_l3=50, peg_l4=48,
+          lfoWave="Sine", lfoSpeed=34, lfoDelay=60, lfoPmd=3, pms=3, keySync=True, lfoSync=False),
+    voice("Rough Brass", "Brass", ["太い", "硬い", "ユニゾン"],
+          "Gritty driven analog carriers with a hard digital modulator.",
+          22, [
+              op((0, 0), 84, r=(72, 40, 30, 55), l=(99, 92, 90, 0), osc=A, drive=0.5),
+              op((1, 0), 70, vel=3, r=(62, 40, 30, 55), l=(90, 78, 74, 0), osc=D),
+              op((1, 0), 97, r=(72, 40, 30, 58), l=(99, 94, 92, 0), detune=-4, osc=A, drive=0.5),
+              op((1, 0), 95, r=(72, 40, 30, 58), l=(99, 94, 92, 0), detune=0, osc=A, drive=0.5),
+              op((1, 0), 95, r=(72, 40, 30, 58), l=(99, 94, 92, 0), detune=4, osc=A, drive=0.5),
+              op((1, 0), 92, vel=4, r=(60, 38, 30, 55), l=(97, 86, 82, 0), osc=D),
+          ], feedback=7, fmMode=X, drift=0.4, unison=2, uniDetune=10.0, uniSpread=60.0, keySync=False),
+    voice("Worn Brass", "Brass", ["温かい", "柔らかい", "変化する"],
+          "A lo-fi, tired analog brass: muffled, wobbling like an old tape.",
+          22, [
+              op((0, 0), 82, r=(62, 40, 30, 52), l=(99, 92, 90, 0), osc=A, shape=0.3),
+              op((1, 0), 48, vel=2, r=(55, 40, 30, 52), l=(85, 72, 68, 0), osc=A),
+              op((1, 0), 97, r=(62, 40, 30, 54), l=(99, 94, 92, 0), detune=-3, osc=A, shape=0.3, drive=0.3),
+              op((1, 0), 95, r=(62, 40, 30, 54), l=(99, 94, 92, 0), detune=0, osc=A, shape=0.3),
+              op((1, 0), 95, r=(62, 40, 30, 54), l=(99, 94, 92, 0), detune=3, osc=A, shape=0.3),
+              op((1, 0), 72, vel=3, r=(52, 38, 30, 52), l=(88, 74, 70, 0), osc=A),
+          ], feedback=3, drift=0.85, unison=2, uniDetune=12.0, uniSpread=50.0,
+          lfoWave="Triangle", lfoSpeed=10, lfoPmd=7, pms=3, keySync=False, lfoSync=False),
+
+    # --- Strings ---
+    voice("Pizzicato", "Strings", ["細い", "アタック強め"],
+          "Short digital plucked strings.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 52, 38, 62), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((1, 0), 76, vel=4, r=(99, 62, 42, 62), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((2, 0), 80, vel=2, r=(99, 56, 40, 62), l=(99, 0, 0, 0), detune=2, osc=D, rs=3),
+              op((1, 0), 64, vel=4, r=(99, 66, 44, 62), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((1, 0), 84, vel=2, r=(99, 54, 38, 62), l=(99, 0, 0, 0), detune=-2, osc=D, rs=3),
+              op((3, 0), 52, vel=5, r=(99, 72, 48, 62), l=(99, 0, 0, 0), osc=D, rs=3),
+          ], feedback=0, drift=0.0, keySync=True),
+    voice("Velour Strings", "Strings", ["温かい", "柔らかい", "ユニゾン"],
+          "A string-machine style analog ensemble with a lush chorus wobble.",
+          5, [
+              op((1, 0), 94, r=(62, 30, 30, 44), l=(99, 94, 92, 0), detune=-3, osc=A),
+              op((1, 0), 74, r=(62, 30, 30, 44), l=(92, 90, 88, 0), osc=A),
+              op((1, 0), 92, r=(62, 30, 30, 44), l=(99, 94, 92, 0), detune=3, osc=A),
+              op((1, 0), 72, r=(62, 30, 30, 44), l=(92, 90, 88, 0), osc=A),
+              op((2, 0), 84, r=(62, 30, 30, 44), l=(99, 94, 92, 0), osc=A),
+              op((1, 0), 66, r=(62, 30, 30, 44), l=(92, 90, 88, 0), osc=A),
+          ], feedback=0, drift=0.5, unison=3, uniDetune=14.0, uniSpread=100.0,
+          lfoWave="Triangle", lfoSpeed=55, lfoPmd=4, pms=3, keySync=False, lfoSync=False),
+    voice("Grit Strings", "Strings", ["太い", "硬い", "ユニゾン"],
+          "Driven, gritty analog strings with a rough edge.",
+          5, [
+              op((1, 0), 94, r=(50, 30, 30, 42), l=(99, 94, 92, 0), detune=-3, osc=A, drive=0.55),
+              op((1, 0), 86, vel=2, r=(55, 30, 30, 45), l=(99, 94, 90, 0), osc=A),
+              op((1, 0), 92, r=(50, 30, 30, 42), l=(99, 94, 92, 0), detune=3, osc=A, drive=0.55),
+              op((1, 0), 84, vel=2, r=(55, 30, 30, 45), l=(99, 94, 90, 0), osc=A),
+              op((2, 0), 82, r=(50, 30, 30, 42), l=(99, 94, 92, 0), osc=A, drive=0.4),
+              op((1, 0), 80, vel=2, r=(55, 30, 30, 45), l=(99, 94, 90, 0), osc=A),
+          ], feedback=6, fmMode=X, drift=0.45, unison=2, uniDetune=12.0, uniSpread=90.0,
+          lfoWave="Sine", lfoSpeed=32, lfoDelay=70, lfoPmd=4, pms=3, keySync=False, lfoSync=False),
+    voice("Tape Strings", "Strings", ["温かい", "柔らかい", "変化する"],
+          "Lo-fi strings off an old tape: muffled, wobbling, with a little hiss.",
+          5, [
+              op((1, 0), 96, r=(46, 30, 30, 42), l=(99, 94, 92, 0), detune=-3, osc=A, shape=0.3),
+              op((1, 0), 66, vel=2, r=(50, 30, 30, 45), l=(92, 88, 84, 0), osc=A),
+              op((1, 0), 92, r=(46, 30, 30, 42), l=(99, 94, 92, 0), detune=3, osc=A, shape=0.3),
+              op((1, 0), 64, vel=2, r=(50, 30, 30, 45), l=(92, 88, 84, 0), osc=A),
+              op((1, 0), 54, r=(46, 30, 30, 42), l=(99, 94, 92, 0), osc=A),
+              op((1, 0), 84, r=(46, 30, 30, 42), l=(99, 94, 92, 0), osc=A),
+          ], feedback=7, drift=0.9, unison=2, uniDetune=10.0, uniSpread=70.0,
+          lfoWave="Triangle", lfoSpeed=9, lfoPmd=7, pms=3, keySync=False, lfoSync=False),
+
+    # --- Woodwind ---
+    voice("Ebony Reed", "Woodwind", ["温かい", "柔らかい"],
+          "A woody digital clarinet-like reed: hollow low notes, delayed vibrato.",
+          5, [
+              op((1, 0), 99, vel=1, r=(78, 40, 30, 62), l=(99, 92, 90, 0), osc=D),
+              op((2, 0), 80, vel=3, r=(74, 40, 30, 62), l=(95, 86, 84, 0), osc=D),
+              op((3, 0), 66, vel=2, r=(78, 40, 30, 62), l=(99, 88, 86, 0), osc=D),
+              op((2, 0), 60, vel=3, r=(74, 40, 30, 62), l=(95, 84, 82, 0), osc=D),
+              OFF, OFF,
+          ], feedback=0, drift=0.0,
+          lfoWave="Sine", lfoSpeed=36, lfoDelay=65, lfoPmd=4, pms=3, keySync=True, lfoSync=True),
+    voice("Bamboo Flute", "Woodwind", ["柔らかい", "細い", "変化する"],
+          "A breathy bamboo flute: analog tone, digital air, a small scoop up.",
+          5, [
+              op((1, 0), 99, vel=1, r=(72, 40, 30, 60), l=(99, 94, 92, 0), osc=A),
+              op((1, 0), 38, vel=3, r=(68, 40, 30, 60), l=(85, 70, 66, 0), osc=A),
+              op((2, 0), 52, vel=1, r=(72, 40, 30, 60), l=(99, 88, 84, 0), osc=A),
+              OFF,
+              op((2, 0), 62, vel=3, r=(99, 50, 35, 60), l=(99, 64, 58, 0), osc=D),
+              op((1, 0), 84, vel=2, r=(99, 50, 35, 60), l=(99, 86, 82, 0), osc=D),
+          ], feedback=7, drift=0.35,
+          peg_r1=70, peg_r2=99, peg_r3=99, peg_r4=99, peg_l1=50, peg_l2=50, peg_l3=50, peg_l4=48,
+          lfoWave="Sine", lfoSpeed=34, lfoDelay=55, lfoPmd=5, pms=3, keySync=False, lfoSync=True),
+
+    # --- Organ / Bell / Mallet ---
+    voice("Chapel Organ", "Organ", ["明るい", "余韻長め"],
+          "A digital pipe-organ style stack with slow pipe speech and a long room tail.",
+          32, [
+              op((0, 0), 86, r=(78, 99, 99, 50), l=(99, 99, 99, 0), osc=D),
+              op((1, 0), 96, r=(80, 99, 99, 50), l=(99, 99, 99, 0), osc=D),
+              op((2, 0), 86, r=(82, 99, 99, 50), l=(99, 99, 99, 0), osc=D),
+              op((3, 0), 70, r=(84, 99, 99, 50), l=(99, 99, 99, 0), osc=D),
+              op((4, 0), 76, r=(84, 99, 99, 50), l=(99, 99, 99, 0), osc=D),
+              op((8, 0), 64, r=(86, 99, 99, 50), l=(99, 99, 99, 0), osc=D),
+          ], feedback=0, drift=0.0, keySync=False),
+    voice("Music Box", "Bell", ["明るい", "細い", "金属的"],
+          "A tiny digital music box comb: clear tines with a quick metallic edge.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 42, 30, 45), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((5, 0), 56, vel=4, r=(99, 66, 45, 55), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((2, 76), 70, vel=3, r=(99, 56, 40, 50), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((1, 0), 40, vel=4, r=(99, 70, 45, 55), l=(99, 0, 0, 0), osc=D, rs=3),
+              OFF, OFF,
+          ], feedback=0, drift=0.0, transpose=12, keySync=True),
+    voice("Gamelan", "Mallet", ["金属的", "余韻長め", "変化する"],
+          "Gamelan-like metal keys: inharmonic partials that beat against each other.",
+          5, [
+              op((1, 0), 97, vel=2, r=(99, 40, 30, 45), l=(99, 0, 0, 0), osc=A, rs=2),
+              op((2, 41), 56, vel=4, r=(99, 58, 40, 50), l=(99, 0, 0, 0), osc=D, rs=2),
+              op((2, 40), 80, vel=3, r=(99, 44, 32, 45), l=(99, 0, 0, 0), detune=3, osc=D, rs=2),
+              op((1, 0), 40, vel=4, r=(99, 62, 42, 50), l=(99, 0, 0, 0), osc=D, rs=2),
+              op((3, 92), 66, vel=3, r=(99, 50, 36, 45), l=(99, 0, 0, 0), detune=-3, osc=D, rs=2),
+              OFF,
+          ], feedback=0, drift=0.3, keySync=True),
+
+    # --- Pluck ---
+    voice("Koto Pluck", "Pluck", ["明るい", "硬い", "アタック強め"],
+          "A koto-like digital pluck: a bright snap that turns nasal.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 44, 32, 58), l=(99, 50, 0, 0), osc=D, rs=3),
+              op((1, 0), 86, vel=4, r=(99, 56, 38, 60), l=(99, 56, 0, 0), osc=D, rs=3),
+              op((3, 0), 76, vel=2, r=(99, 50, 36, 58), l=(99, 40, 0, 0), osc=D, rs=3),
+              op((1, 0), 72, vel=4, r=(99, 62, 40, 60), l=(99, 30, 0, 0), osc=D, rs=3),
+              op((2, 0), 66, vel=3, r=(99, 70, 45, 60), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((5, 0), 60, vel=5, r=(99, 76, 50, 60), l=(99, 0, 0, 0), osc=D, rs=3),
+          ], feedback=0, drift=0.0, keySync=True,
+          peg_r1=90, peg_r2=99, peg_r3=99, peg_r4=99, peg_l1=50, peg_l2=50, peg_l3=50, peg_l4=52),
+    voice("Glass Harp", "Pluck", ["明るい", "柔らかい", "余韻長め"],
+          "A clear digital harp that rings softly.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 36, 28, 45), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((2, 0), 52, vel=4, r=(99, 56, 38, 50), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((1, 0), 80, vel=2, r=(99, 38, 28, 45), l=(99, 0, 0, 0), detune=2, osc=D, rs=3),
+              op((1, 0), 56, vel=4, r=(99, 58, 40, 50), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((2, 0), 72, vel=2, r=(99, 42, 30, 45), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((3, 0), 44, vel=5, r=(99, 64, 42, 50), l=(99, 0, 0, 0), osc=D, rs=3),
+          ], feedback=0, drift=0.0, keySync=True),
+    voice("Pluck Sequence", "Pluck", ["硬い", "明るい", "アタック強め"],
+          "A short analog pluck made for sequenced patterns.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 60, 40, 72), l=(99, 0, 0, 0), osc=A, drive=0.3, rs=2),
+              op((1, 0), 88, vel=4, r=(99, 66, 44, 72), l=(99, 0, 0, 0), osc=A, rs=2),
+              op((1, 0), 88, vel=2, r=(99, 60, 40, 72), l=(99, 0, 0, 0), detune=4, osc=A, rs=2),
+              op((2, 0), 80, vel=4, r=(99, 68, 44, 72), l=(99, 0, 0, 0), osc=A, rs=2),
+              OFF, OFF,
+          ], feedback=0, fmMode=X, drift=0.3, keySync=True),
+    voice("Steel String", "Pluck", ["明るい", "金属的", "余韻長め"],
+          "Acoustic-guitar-like steel strings: analog body, digital pick and shimmer.",
+          5, [
+              op((1, 0), 99, vel=2, r=(99, 36, 28, 55), l=(99, 0, 0, 0), osc=A, rs=3),
+              op((1, 0), 78, vel=4, r=(99, 52, 36, 58), l=(99, 30, 0, 0), osc=D, rs=3),
+              op((2, 0), 84, vel=2, r=(99, 40, 30, 55), l=(99, 0, 0, 0), detune=3, osc=A, rs=3),
+              op((3, 0), 66, vel=4, r=(99, 56, 38, 58), l=(99, 20, 0, 0), osc=D, rs=3),
+              op((1, 0), 66, vel=4, r=(99, 82, 55, 65), l=(99, 0, 0, 0), osc=D),
+              op((1, 0), 80, vel=4, r=(99, 82, 55, 65), l=(99, 0, 0, 0), osc=D),
+          ], feedback=7, drift=0.25, keySync=True),
+
+    # --- FX / Other ---
+    voice("Night Wind", "FX", ["柔らかい", "変化する", "ゆっくり立ち上がる"],
+          "Analog noise that rises and falls in gusts.",
+          5, [
+              OFF, OFF, OFF, OFF,
+              op((2, 0), 97, r=(30, 30, 30, 30), l=(99, 94, 92, 0), osc=A, ams=3),
+              op((1, 0), 99, r=(30, 30, 30, 30), l=(99, 94, 92, 0), osc=A),
+          ], feedback=7, drift=0.7,
+          lfoWave="Triangle", lfoSpeed=10, lfoAmd=60, lfoPmd=0, pms=0, keySync=False, lfoSync=False),
+    voice("Radio Tuning", "FX", ["変化する", "金属的"],
+          "A shortwave radio being tuned: random pitch jumps and bursts of static.",
+          5, [
+              op((1, 0), 92, r=(99, 40, 30, 50), l=(99, 94, 92, 0), osc=D),
+              op((1, 41), 72, r=(99, 40, 30, 50), l=(99, 90, 88, 0), osc=D),
+              OFF, OFF,
+              op((1, 0), 84, r=(99, 40, 30, 50), l=(99, 94, 92, 0), osc=A, ams=3),
+              op((1, 0), 96, r=(99, 40, 30, 50), l=(99, 94, 92, 0), osc=D),
+          ], feedback=7, drift=0.5,
+          lfoWave="S&H", lfoSpeed=55, lfoAmd=50, lfoPmd=40, pms=6, keySync=False, lfoSync=False),
+    voice("Falling Star", "FX", ["明るい", "金属的", "余韻長め"],
+          "A bright digital bell tone that falls in pitch as it fades.",
+          5, [
+              op((1, 0), 97, vel=2, r=(99, 30, 24, 36), l=(99, 0, 0, 0), osc=D),
+              op((3, 50), 64, vel=4, r=(99, 44, 30, 40), l=(99, 0, 0, 0), osc=D),
+              op((2, 0), 80, vel=2, r=(99, 32, 26, 36), l=(99, 0, 0, 0), detune=3, osc=D),
+              op((5, 0), 50, vel=4, r=(99, 46, 30, 40), l=(99, 0, 0, 0), osc=D),
+              OFF, OFF,
+          ], feedback=0, drift=0.0, keySync=True,
+          peg_r1=36, peg_r2=99, peg_r3=99, peg_r4=99, peg_l1=34, peg_l2=34, peg_l3=34, peg_l4=62),
+    voice("Robot Voice", "Other", ["金属的", "硬い", "細い"],
+          "A vocoder-style robot voice: a buzzy analog source through digital vowel bands.",
+          5, [
+              op((1, 0), 92, vel=1, r=(90, 40, 30, 60), l=(99, 94, 92, 0), osc=A, drive=0.3),
+              op((1, 0), 90, vel=2, r=(90, 40, 30, 60), l=(99, 94, 92, 0), osc=A),
+              op((3, 0), 82, vel=1, r=(90, 40, 30, 60), l=(99, 92, 90, 0), osc=D),
+              op((1, 0), 70, vel=2, r=(90, 40, 30, 60), l=(99, 90, 88, 0), osc=D),
+              op((6, 0), 70, vel=1, r=(90, 40, 30, 60), l=(99, 90, 88, 0), osc=D),
+              op((1, 0), 64, vel=2, r=(90, 40, 30, 60), l=(99, 88, 86, 0), osc=D),
+          ], feedback=0, drift=0.2,
+          lfoWave="Square", lfoSpeed=60, lfoAmd=0, lfoPmd=1, pms=2, keySync=True, lfoSync=True),
+]
+
+# 試し弾きのあとの調整（params のキー → 値）。volume は音色ごとの音量（dB）
+ROUND8_TWEAKS = {
+    "Fanfare": dict(op6_level=84, op2_level=56, feedback=4, volume=-2.0),  # 出だしが荒すぎた
+    "Night Wind": dict(op5_level=99, volume=6.0),                          # ノイズが小さすぎた
+    "Night Swell": dict(volume=4.0),
+    "Radio Tuning": dict(volume=4.0),
+    "Robot Voice": dict(volume=3.0),
+    "Chapel Organ": dict(volume=3.0),
+    "Glass Harp": dict(op2_level=64, op4_level=64),                        # 暗すぎた
+    "Pluck Sequence": dict(op1_r2=54, op3_r2=54),                          # 短すぎた
+}
+for v in ROUND8:
+    v["params"].update(ROUND8_TWEAKS.get(v["name"], {}))
+
+VOICES = VOICES + ROUND7 + ROUND8
+
+
+def six(base, **changes):
+    """オフにしていたオペレーターを全部使う版。名前は空いている一番小さい番号"""
+    stem = base.rsplit(" ", 1)[0] if base[-1].isdigit() else base
+    n = 2
+    while any(v["name"] == "%s %d" % (stem, n) for v in VOICES):
+        n += 1
+    return variant(base, "%s %d" % (stem, n), **changes)
+
+
+# 6 つのオペレーターを全部使う版（2026-11-24）。アルゴリズム 5 = 2>1・4>3・6>5、6 は自己フィードバック
+ROUND9 = [
+    # 3 は 2 倍の鳴る側だけだった → 4（1 倍）で軽く変調し、息の揺れと奇数倍音を足す
+    six("Bamboo Flute", op3_level=72, **op_params(4, op((1, 0), 68, vel=3, r=(68, 40, 30, 60), l=(88, 72, 66, 0), osc=A))),
+    # 4（1 倍）で 3 を変調し、吹き始めを少し明るく
+    six("Breath Lead 2", op3_level=80, **op_params(4, op((1, 0), 70, vel=3, r=(70, 45, 30, 60), l=(90, 70, 64, 0), osc=A))),
+    # 5・6 でアナログの息のノイズ（6 の自己フィードバック）。吹き始めに少し強く
+    six("Ebony Reed", feedback=6,
+        **op_params(5, op((1, 0), 82, vel=3, r=(80, 50, 30, 62), l=(99, 70, 66, 0), osc=A)),
+        **op_params(6, op((1, 0), 92, r=(80, 50, 30, 62), l=(99, 90, 88, 0), osc=A))),
+    # 5・6 で整数倍から外れたきらめき（4 倍を 1.41 倍で）。音程の下降は同じ
+    six("Falling Star",
+        **op_params(5, op((4, 0), 84, vel=3, r=(99, 34, 26, 38), l=(99, 0, 0, 0), detune=-3, osc=D)),
+        **op_params(6, op((1, 41), 74, vel=4, r=(99, 48, 32, 40), l=(99, 0, 0, 0), osc=D))),
+    # 6（0.5 倍）で下の 0.5 倍を変調し、低音にうなりと芯
+    six("Fretless Glide 2", **op_params(6, op((0, 0), 72, vel=3, r=(80, 45, 30, 60), l=(80, 62, 56, 0), osc=A))),
+    # 6（1 倍）で 3.92 倍の鳴る側を変調。打った瞬間の金属音を増やす
+    six("Gamelan", op5_level=78, **op_params(6, op((1, 0), 74, vel=4, r=(99, 60, 40, 50), l=(99, 0, 0, 0), osc=D, rs=2))),
+    # 6（3.5 倍）で 5 を変調し、3 つ目の組にも鐘の響き
+    six("Hand Bells", **op_params(6, op((3, 50), 74, vel=5, r=(99, 48, 30, 45), l=(99, 0, 0, 0), osc=A, rs=2))),
+    # 5・6: アナログの 1 倍を少しずらして重ね（揺れ）、4 倍の短い変調で歯の当たり
+    six("Music Box",
+        **op_params(5, op((1, 0), 86, vel=2, r=(99, 40, 30, 45), l=(99, 0, 0, 0), detune=4, osc=A, rs=3)),
+        **op_params(6, op((4, 0), 70, vel=4, r=(99, 68, 45, 55), l=(99, 0, 0, 0), osc=D, rs=3))),
+    # 1・2: 風の鳴る高めの音（アナログ、LFO で強弱）。3・4: 低いうなり
+    six("Night Wind",
+        **op_params(1, op((3, 0), 78, r=(25, 30, 30, 30), l=(99, 94, 92, 0), osc=A, ams=3)),
+        **op_params(2, op((2, 13), 70, r=(25, 30, 30, 30), l=(99, 90, 88, 0), osc=A)),
+        **op_params(3, op((0, 0), 80, r=(25, 30, 30, 30), l=(99, 94, 92, 0), osc=A, ams=2)),
+        **op_params(4, op((0, 71), 72, r=(25, 30, 30, 30), l=(99, 90, 88, 0), osc=A))),
+    # 5・6: 1 オクターブ上の短い組。6 に軽いフィードバックでざらつき
+    six("Pluck Sequence", feedback=3,
+        **op_params(5, op((2, 0), 86, vel=2, r=(99, 54, 40, 72), l=(99, 0, 0, 0), detune=-4, osc=A, rs=2)),
+        **op_params(6, op((1, 0), 80, vel=4, r=(99, 66, 44, 72), l=(99, 0, 0, 0), osc=A, rs=2))),
+    # 6（1 倍）で 0.5 倍の下を一瞬だけ変調し、低音にもアタック
+    six("Punch Bass", **op_params(6, op((1, 0), 86, vel=4, r=(99, 70, 45, 72), l=(99, 0, 0, 0), osc=D))),
+    # 3・4: 4 倍のうなる笛（受信のピー音）。S&H で音程が飛ぶ
+    six("Radio Tuning",
+        **op_params(3, op((4, 0), 82, r=(99, 40, 30, 50), l=(99, 94, 92, 0), osc=D, ams=3)),
+        **op_params(4, op((1, 41), 76, r=(99, 40, 30, 50), l=(99, 90, 88, 0), osc=D))),
+    # 4 で 4 倍を、6 で 10 倍をすぐ消える変調。木を叩いた硬さ
+    six("Rosewood",
+        **op_params(4, op((1, 0), 80, vel=4, r=(99, 72, 40, 60), l=(99, 0, 0, 0), osc=D, rs=4)),
+        **op_params(6, op((3, 0), 78, vel=5, r=(99, 80, 45, 60), l=(99, 0, 0, 0), osc=D, rs=4))),
+    # 5・6: ずらしたアナログの 1 倍と、2 倍のはじく変調で太さと弾み
+    six("Rubber Bass",
+        **op_params(5, op((1, 0), 86, vel=2, r=(99, 50, 35, 72), l=(99, 84, 80, 0), detune=5, osc=A, shape=0.3)),
+        **op_params(6, op((2, 0), 78, vel=4, r=(99, 64, 40, 72), l=(99, 30, 24, 0), osc=D))),
+    # 5・6: ずらしたアナログの 1 倍と、5 倍の短い変調で噛みつき
+    six("Snap Clav",
+        **op_params(5, op((1, 0), 86, vel=2, r=(99, 50, 35, 85), l=(99, 66, 0, 0), detune=-3, osc=A, drive=0.2, rs=3)),
+        **op_params(6, op((5, 0), 76, vel=4, r=(99, 66, 40, 85), l=(99, 30, 0, 0), osc=A, rs=3))),
+    # 6（6.3 倍）で 5 を変調し、ブリキっぽさを足す
+    six("Toy Box", op5_level=80, **op_params(6, op((6, 30), 70, vel=4, r=(99, 70, 45, 60), l=(99, 0, 0, 0), osc=D, rs=4))),
+    # 6（17.3 倍）で 5 を一瞬だけ変調し、打った瞬間のカチッ
+    six("Tuning Fork", **op_params(6, op((17, 30), 80, vel=6, r=(99, 80, 60, 60), l=(99, 0, 0, 0), osc=D))),
+    # 3・4: アナログの 1 倍を少しずらして重ね、3 倍の変調で吹き始めの息
+    six("Whistle Lead",
+        **op_params(3, op((1, 0), 84, vel=1, r=(80, 40, 30, 62), l=(99, 94, 92, 0), detune=5, osc=A)),
+        **op_params(4, op((3, 0), 62, vel=3, r=(85, 60, 30, 62), l=(99, 40, 30, 0), osc=A))),
+    # 5・6: 5.1 倍の短い鳴る側と、6 の自己フィードバックのノイズで叩いた瞬間
+    six("Wood Block", feedback=7,
+        **op_params(5, op((5, 10), 90, vel=3, r=(99, 88, 60, 70), l=(99, 0, 0, 0), osc=D, rs=2)),
+        **op_params(6, op((1, 0), 80, vel=3, r=(99, 92, 70, 70), l=(99, 0, 0, 0), osc=A, rs=2))),
+]
+
+ROUNDS = {1: ROUND1, 2: ROUND2, 3: ROUND3, 4: ROUND4, 5: ROUND5, 6: ROUND6, 7: ROUND7, 8: ROUND8, 9: ROUND9}
+VOICES = VOICES + ROUND9
 
 
 def main():
