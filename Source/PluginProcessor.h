@@ -10,7 +10,8 @@
 #include "VoiceFile.h"
 
 class DiapasonProcessor final : public juce::AudioProcessor,
-                                private juce::AudioProcessorParameter::Listener
+                                private juce::AudioProcessorParameter::Listener,
+                                private juce::AsyncUpdater
 {
 public:
     DiapasonProcessor();
@@ -31,12 +32,15 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    // 音色は .syx から読み込むため、ホストのプログラム機能は使わない
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return "Default"; }
+    // DAW のプログラム一覧: 0 = Init、1〜 = 同梱の音色（埋め込んだもの。カテゴリー順・名前順）
+    //   今と同じ番号を選んだときは何もしない（プロジェクトを開いたときに調整した音を上書きしない）。
+    //   MIDI のプログラムチェンジも同じ番号で選ぶ
+    int getNumPrograms() override { return 1 + (int) factoryPrograms.size(); }
+    int getCurrentProgram() override { return currentProgram.load(); }
+    void setCurrentProgram (int index) override;
+    const juce::String getProgramName (int index) override;
     void changeProgramName (int, const juce::String&) override {}
+    void applyPendingProgram() { handleUpdateNowIfNeeded(); }  // 検査用: 後回しにした切り替えをすぐ行う
 
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
@@ -174,6 +178,20 @@ private:
 
     // 今の音色
     void setCurrentVoice (const VoiceFile::Info& info, const juce::File& file, bool modified);
+    void applyParsedVoice (VoiceFile::Parsed& parsed, const juce::File& file);
+
+    // DAW のプログラム一覧
+    struct FactoryProgram
+    {
+        juce::String name, category, fileName;
+        const char* data = nullptr;
+        int size = 0;
+    };
+    std::vector<FactoryProgram> factoryPrograms;
+    std::atomic<int> currentProgram { 0 }, pendingProgram { -1 };
+    void loadFactoryPrograms();
+    void applyProgram (int index);
+    void handleAsyncUpdate() override;
     std::vector<float> currentVoiceValues() const;  // 音色に含むパラメーターの 0〜1 の値
     juce::CriticalSection voiceLock;
     VoiceFile::Info voiceInfo;

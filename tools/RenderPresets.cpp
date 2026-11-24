@@ -953,6 +953,75 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
                 raw ("atPitch") == 0.0f && raw ("atAmp") == 0.0f && raw ("bcPitch") == 0.0f && raw ("bcAmp") == 0.0f, "");
     }
 
+    // 8c) DAW のプログラム一覧（0 = Init、1〜 = 同梱の音色）
+    {
+        fm.initVoice();
+        fm.clearHistory();
+        const int num = fm.getNumPrograms();
+        const auto& cats = VoiceFile::categories();
+        bool sorted = true, unique = true;
+        int prevRank = -1;
+        juce::String prevName;
+        juce::StringArray names;
+        for (int i = 1; i < num; ++i)
+        {
+            const auto n = fm.getProgramName (i);
+            const auto cat = n.upToFirstOccurrenceOf (": ", false, false), name = n.fromFirstOccurrenceOf (": ", false, false);
+            const int rank = cats.indexOf (cat);
+            if (rank < 0 || rank < prevRank || (rank == prevRank && prevName.compareNatural (name) > 0))
+                sorted = false;
+            if (names.contains (n))
+                unique = false;
+            names.add (n);
+            prevRank = rank;
+            prevName = name;
+        }
+        report (U ("プログラム一覧: Init + 同梱の 64 音色、カテゴリー順・名前順"),
+                num == 65 && fm.getProgramName (0) == "Init" && sorted && unique,
+                juce::String (num) + " / " + fm.getProgramName (0) + " / " + fm.getProgramName (1) + " / " + fm.getProgramName (num - 1));
+
+        const auto nameOf = [&] (int i) { return fm.getProgramName (i).fromFirstOccurrenceOf (": ", false, false); };
+        fm.setCurrentProgram (5);
+        fm.applyPendingProgram();
+        const bool loaded = fm.getCurrentProgram() == 5 && fm.getVoiceInfo().name == nameOf (5) && ! fm.isVoiceModified();
+        report (U ("番号を選ぶと音色を読み込む"), loaded, fm.getVoiceInfo().name + " / " + nameOf (5));
+        fm.undo();
+        report (U ("プログラムの切り替えを Undo で戻せる"), fm.getVoiceInfo().name == "Init", fm.getVoiceInfo().name);
+        fm.redo();
+
+        setParamValue (fm, "op1_level", 12.0f);
+        fm.setCurrentProgram (5);
+        fm.applyPendingProgram();
+        report (U ("今と同じ番号を選んでも調整した値は変わらない"), std::abs (raw ("op1_level") - 12.0f) < 0.01f, juce::String (raw ("op1_level")));
+
+        juce::MemoryBlock state;
+        fm.getStateInformation (state);
+        fm.setCurrentProgram (7);
+        fm.applyPendingProgram();
+        fm.setStateInformation (state.getData(), (int) state.getSize());
+        fm.setCurrentProgram (5);  // DAW がプロジェクトを開いたあとに番号を選び直す場合
+        fm.applyPendingProgram();
+        report (U ("状態の保存と復元で番号が残り、選び直しても音は保存した値のまま"),
+                fm.getCurrentProgram() == 5 && std::abs (raw ("op1_level") - 12.0f) < 0.01f,
+                juce::String (fm.getCurrentProgram()) + " / " + juce::String (raw ("op1_level")));
+
+        juce::MidiBuffer pc;
+        pc.addEvent (juce::MidiMessage::programChange (1, 10), 0);
+        juce::AudioBuffer<float> buf (2, kBlock);
+        fm.processBlock (buf, pc);
+        fm.applyPendingProgram();
+        report (U ("MIDI のプログラムチェンジで切り替わる"),
+                fm.getCurrentProgram() == 10 && fm.getVoiceInfo().name == nameOf (10), fm.getVoiceInfo().name);
+        pc.clear();
+        pc.addEvent (juce::MidiMessage::programChange (1, 0), 0);
+        fm.processBlock (buf, pc);
+        fm.applyPendingProgram();
+        report (U ("プログラムチェンジ 0 で Init"), fm.getCurrentProgram() == 0 && fm.getVoiceInfo().name == "Init", fm.getVoiceInfo().name);
+        renderNotes (fm, {}, 0.0, 0.1);
+        fm.initVoice();
+        fm.clearHistory();
+    }
+
     // 9) 元に戻す / やり直し
     {
         fm.initVoice();

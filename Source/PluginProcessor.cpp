@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "FactoryVoices.h"
 
 //==============================================================================
 DiapasonProcessor::DiapasonProcessor()
@@ -13,6 +14,7 @@ DiapasonProcessor::DiapasonProcessor()
     miniKeyboardShown = defaultMiniKeyboardShown();
     for (auto* p : getParameters())
         p->addListener (this);  // 画面の操作（ジェスチャー）を元に戻す履歴に
+    loadFactoryPrograms();
 
     algorithmRaw     = apvts.getRawParameterValue ("algorithm");
     feedbackRaw      = apvts.getRawParameterValue ("feedback");
@@ -398,14 +400,9 @@ bool DiapasonProcessor::loadVoice (const juce::File& file, juce::String& message
         message = file.getFileName() + ": " + (error.isEmpty() ? Lang::tr ("読み込めませんでした", "Could not read") : error);
         return false;
     }
-    beginStep (true);
-    for (const auto& [p, v] : parsed.values)
-        p->setValueNotifyingHost (v);
-    bankVoiceIndex = -1;  // .syx の音色の選択は外す
     if (parsed.info.name.isEmpty())
         parsed.info.name = file.getFileNameWithoutExtension();
-    setCurrentVoice (parsed.info, file, false);
-    endStep();
+    applyParsedVoice (parsed, file);
 
     using Lang::tr;
     const bool ja = Lang::isJapanese();
@@ -423,6 +420,94 @@ bool DiapasonProcessor::loadVoice (const juce::File& file, juce::String& message
     if (! notes.isEmpty())
         message << tr ("（", " (") << notes.joinIntoString (tr ("、", ", ")) << tr ("）", ")");
     return true;
+}
+
+void DiapasonProcessor::applyParsedVoice (VoiceFile::Parsed& parsed, const juce::File& file)
+{
+    beginStep (true);
+    for (const auto& [p, v] : parsed.values)
+        p->setValueNotifyingHost (v);
+    bankVoiceIndex = -1;  // .syx の音色の選択は外す
+    setCurrentVoice (parsed.info, file, false);
+    endStep();
+}
+
+//==============================================================================
+// DAW のプログラム一覧
+void DiapasonProcessor::loadFactoryPrograms()
+{
+    for (const auto& item : FactoryVoices::embedded())
+    {
+        const auto info = VoiceFile::infoFromVar (juce::JSON::parse (juce::String::fromUTF8 (item.data, item.size)));
+        factoryPrograms.push_back ({ info.name.isNotEmpty() ? info.name : item.fileName.upToLastOccurrenceOf (".", false, false),
+                                     info.category, item.fileName, item.data, item.size });
+    }
+    const auto& cats = VoiceFile::categories();
+    const auto rank = [&cats] (const juce::String& c)
+    {
+        const int i = cats.indexOf (c);
+        return i < 0 ? cats.size() : i;
+    };
+    std::stable_sort (factoryPrograms.begin(), factoryPrograms.end(), [&rank] (const FactoryProgram& a, const FactoryProgram& b)
+    {
+        if (rank (a.category) != rank (b.category))
+            return rank (a.category) < rank (b.category);
+        return a.name.compareNatural (b.name) < 0;
+    });
+}
+
+const juce::String DiapasonProcessor::getProgramName (int index)
+{
+    if (index == 0)
+        return "Init";
+    if (! juce::isPositiveAndBelow (index - 1, (int) factoryPrograms.size()))
+        return {};
+    const auto& fp = factoryPrograms[(size_t) (index - 1)];
+    return fp.category.isNotEmpty() ? fp.category + ": " + fp.name : fp.name;
+}
+
+void DiapasonProcessor::setCurrentProgram (int index)
+{
+    if (! juce::isPositiveAndBelow (index, getNumPrograms()) || index == currentProgram.load())
+        return;
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        applyProgram (index);
+    else
+    {
+        pendingProgram = index;  // 音を出す処理などから呼ばれたときは、メッセージスレッドで読み込む
+        triggerAsyncUpdate();
+    }
+}
+
+void DiapasonProcessor::handleAsyncUpdate()
+{
+    const int index = pendingProgram.exchange (-1);
+    if (juce::isPositiveAndBelow (index, getNumPrograms()) && index != currentProgram.load())
+        applyProgram (index);
+}
+
+void DiapasonProcessor::applyProgram (int index)
+{
+    if (index == 0)
+    {
+        currentProgram = 0;
+        initVoice();
+    }
+    else
+    {
+        const auto& fp = factoryPrograms[(size_t) (index - 1)];
+        VoiceFile::Parsed parsed;
+        juce::String error;
+        if (! VoiceFile::parse (juce::String::fromUTF8 (fp.data, fp.size), *this, parsed, error))
+            return;
+        currentProgram = index;
+        if (parsed.info.name.isEmpty())
+            parsed.info.name = fp.name;
+        // Documents の Factory に同じファイルがあれば、そのファイルとつなぐ（Library から開いたときと同じ）
+        const auto file = VoiceFile::defaultFolder().getChildFile (FactoryVoices::kBank).getChildFile (fp.fileName);
+        applyParsedVoice (parsed, file.existsAsFile() ? file : juce::File());
+    }
+    updateHostDisplay (ChangeDetails().withProgramChanged (true));
 }
 
 //==============================================================================
@@ -566,6 +651,13 @@ void DiapasonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 {
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
+    // MIDI のプログラムチェンジ: 読み込みはメッセージスレッドで
+    for (const auto meta : midi)
+        if (meta.numBytes >= 2 && (meta.data[0] & 0xf0) == 0xc0 && (int) meta.data[1] < getNumPrograms())
+        {
+            pendingProgram = (int) meta.data[1];
+            triggerAsyncUpdate();
+        }
     keyboardState.processNextMidiBuffer (midi, 0, buffer.getNumSamples(), true);
 
     updateVoiceParams();
@@ -631,6 +723,7 @@ void DiapasonProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("voiceInfo", juce::JSON::toString (VoiceFile::infoToVar (getVoiceInfo()), true), nullptr);
     state.setProperty ("voiceFile", getVoiceFile().getFullPathName(), nullptr);
     state.setProperty ("voiceModified", isVoiceModified(), nullptr);
+    state.setProperty ("factoryProgram", currentProgram.load(), nullptr);
     if (! bankVoices.empty())
     {
         // 読み込んだバンクも保存（再読み込み時に音色一覧を復元するため）
@@ -652,6 +745,10 @@ void DiapasonProcessor::setStateInformation (const void* data, int sizeInBytes)
             syxOscDigital = (bool) state.getProperty ("syxOscDigital", false);
             miniScopeShown = (bool) state.getProperty ("miniScope", true);
             miniKeyboardShown = (bool) state.getProperty ("miniKeyboard", defaultMiniKeyboardShown());
+            // 番号だけ戻す（音は保存した値のまま）。後回しの切り替えは取り消す
+            cancelPendingUpdate();
+            pendingProgram = -1;
+            currentProgram = juce::jlimit (0, getNumPrograms() - 1, (int) state.getProperty ("factoryProgram", 0));
 
             if (state.hasProperty ("syxData"))
             {
@@ -688,7 +785,7 @@ void DiapasonProcessor::setStateInformation (const void* data, int sizeInBytes)
             }
 
             for (auto key : { "program", "pcKeyOctave", "syxOscDigital", "miniScope", "syxData", "syxName", "syxVoice",
-                              "voiceInfo", "voiceFile", "voiceModified" })
+                              "voiceInfo", "voiceFile", "voiceModified", "factoryProgram" })
                 state.removeProperty (key, nullptr);
 
             apvts.replaceState (state);
@@ -706,6 +803,7 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 // 元に戻す / やり直し
 DiapasonProcessor::~DiapasonProcessor()
 {
+    cancelPendingUpdate();
     for (auto* p : getParameters())
         p->removeListener (this);
 }
