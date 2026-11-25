@@ -1010,6 +1010,117 @@ private:
     juce::Colour accent { UIColours::modulator };
 };
 
+// ベロシティと音量の関係（オペレーターごとの Vel 0〜7）。音と同じ DX7::scaleVelocity で描き、直前に弾いたベロシティに縦線
+class VelocityView final : public juce::Component
+{
+public:
+    struct Settings
+    {
+        int sens = 0, lastVelocity = -1;
+        bool operator== (const Settings& o) const { return sens == o.sens && lastVelocity == o.lastVelocity; }
+        bool operator!= (const Settings& o) const { return ! (*this == o); }
+    };
+    static constexpr float kTopDb = 6.0f, kFloorDb = -60.0f;
+
+    // ベロシティ v での音量の差（dB）。1 レベル = 0.75 dB、加算値はレベルの 32 倍の単位
+    static float levelDb (int sens, int velocity)
+    {
+        return (float) DX7::scaleVelocity (velocity, sens) / 32.0f * 0.752575f;
+    }
+
+    VelocityView() { setRepaintsOnMouseActivity (true); }
+    void mouseMove (const juce::MouseEvent&) override { repaint(); }
+
+    void setSettings (const Settings& s)
+    {
+        if (s != settings)
+        {
+            settings = s;
+            repaint();
+        }
+    }
+    const Settings& getSettings() const { return settings; }
+    void setAccent (juce::Colour c)
+    {
+        if (c != accent)
+        {
+            accent = c;
+            repaint();
+        }
+    }
+
+    juce::Rectangle<float> plotArea() const
+    {
+        auto area = getLocalBounds().toFloat().reduced (2.0f, 1.0f);
+        area.removeFromTop (12.0f);  // 値
+        return area.reduced (4.0f, 3.0f);
+    }
+    float xOf (float v) const
+    {
+        const auto r = plotArea();
+        return r.getX() + v / 127.0f * r.getWidth();
+    }
+    float yOf (float db) const
+    {
+        const auto r = plotArea();
+        return r.getY() + juce::jlimit (0.0f, 1.0f, (kTopDb - db) / (kTopDb - kFloorDb)) * r.getHeight();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto box = getLocalBounds().toFloat().reduced (2.0f, 1.0f);
+        g.setColour (UIColours::background);
+        g.fillRoundedRectangle (box, 4.0f);
+        const auto r = plotArea();
+        const float alpha = settings.sens > 0 ? 1.0f : 0.4f;
+
+        // 目盛り: 0 dB（濃く）と −20 / −40 dB
+        g.setColour (UIColours::track.withAlpha (0.5f));
+        for (const float db : { -20.0f, -40.0f })
+            g.drawHorizontalLine ((int) std::round (yOf (db)), r.getX(), r.getRight());
+        g.setColour (UIColours::track);
+        g.drawHorizontalLine ((int) std::round (yOf (0.0f)), r.getX(), r.getRight());
+
+        // 直前に弾いたベロシティ
+        if (settings.lastVelocity >= 0)
+        {
+            g.setColour (UIColours::text.withAlpha (0.35f));
+            g.drawVerticalLine ((int) std::round (xOf ((float) settings.lastVelocity)), r.getY(), r.getBottom());
+        }
+
+        juce::Path curve;
+        for (int v = 0; v <= 127; ++v)
+        {
+            const float x = xOf ((float) v), y = yOf (levelDb (settings.sens, v));
+            v == 0 ? curve.startNewSubPath (x, y) : curve.lineTo (x, y);
+        }
+        g.setColour (accent.withAlpha (alpha));
+        g.strokePath (curve, juce::PathStrokeType (1.5f));
+
+        // 値: マウスの位置、なければ直前のベロシティ
+        int v = settings.lastVelocity;
+        if (isMouseOverOrDragging())
+            v = juce::jlimit (0, 127, juce::roundToInt ((getMouseXYRelative().toFloat().x - r.getX()) / r.getWidth() * 127.0f));
+        if (v >= 0)
+        {
+            if (isMouseOverOrDragging())
+            {
+                g.setColour (UIColours::text.withAlpha (0.5f));
+                g.drawVerticalLine ((int) std::round (xOf ((float) v)), r.getY(), r.getBottom());
+            }
+            const float db = levelDb (settings.sens, v);
+            g.setColour (UIColours::textDim);
+            g.setFont (juce::FontOptions (9.0f));
+            g.drawText ("v" + juce::String (v) + ": " + (db > 0.0f ? "+" : "") + juce::String (db, 1) + " dB",
+                        box.reduced (4.0f, 0.0f).removeFromTop (12.0f), juce::Justification::centredLeft);
+        }
+    }
+
+private:
+    Settings settings;
+    juce::Colour accent { UIColours::modulator };
+};
+
 class EnvelopeView final : public juce::Component,
                            public juce::SettableTooltipClient
 {

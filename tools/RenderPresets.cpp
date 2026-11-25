@@ -2089,8 +2089,8 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
                     clear && hidden && between, e->getOscWaveView (0).getBounds().toString() + " / " + e->getKeyScaleView (0).getBounds().toString());
             report (U ("Shape・Drive のつまみは Keyboard / Osc ページへ移り、Main にはない"), shapeKnobs == 1 && mainShape == 0, "");
             // Main の EG の図は広がり、つまみの大きさは変わらない
-            report (U ("Main の EG の図は広がり（280 前後）、右端からはみ出さない"),
-                    e->getEnvView (0).getWidth() > 250 && e->getEnvView (0).getRight() <= e->getContent().getWidth() - 10,
+            report (U ("Main の EG の図は L4 の右の残りに広がり（ベロシティの図の分を除いて 170 前後）、右端からはみ出さない"),
+                    e->getEnvView (0).getWidth() > 160 && e->getEnvView (0).getRight() <= e->getContent().getWidth() - 10,
                     e->getEnvView (0).getBounds().toString());
             report (U ("Digital のオペレーターの波形の図は Digital の扱い"), e->getOscWaveView (1).getSettings().digital && ! e->getOscWaveView (0).getSettings().digital, "");
         }
@@ -2105,6 +2105,103 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         setParamValue (fm, "op4_osc", 1.0f);
         setParamValue (fm, "op1_leftDepth", 60.0f);
         snapshot (fm, outDir, "voice_oscwave", 1);
+        fm.editorPage = 0;
+        fm.initVoice();
+        fm.clearHistory();
+    }
+
+    // 8l) Main ページのベロシティの図
+    {
+        using VV = VelocityView;
+        bool flat = true;
+        for (int v = 0; v <= 127; ++v)
+            flat = flat && VV::levelDb (0, v) == 0.0f;
+        report (U ("ベロシティの図: Vel 0 は平ら、Vel 7 は弱く弾くほど小さい"),
+                flat && VV::levelDb (7, 20) < VV::levelDb (7, 64) && VV::levelDb (7, 64) < VV::levelDb (7, 127),
+                juce::String (VV::levelDb (7, 0), 1) + " / " + juce::String (VV::levelDb (7, 64), 1) + " / " + juce::String (VV::levelDb (7, 127), 1) + " dB");
+
+        // 実際の音（OP1 だけ、Level 99、Vel 7）で、ベロシティ 127 と 64・100 と 30 の大きさの差を図と比べる
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "feedback", 0.0f);
+        setParamValue (fm, "op1_osc", 1.0f);
+        setParamValue (fm, "op1_velSens", 7.0f);
+        for (const char* off : { "op2_on", "op3_on", "op4_on", "op5_on", "op6_on" })
+            setParamValue (fm, off, 0.0f);
+        auto velRms = [&] (int vel)
+        {
+            renderNotes (fm, {}, 0.0, 0.2);
+            juce::MidiBuffer midi;
+            juce::AudioBuffer<float> buf (2, kBlock);
+            double e = 0.0;
+            int count = 0;
+            const int blocks = (int) (0.6 * kSr / kBlock);
+            for (int b = 0; b < blocks; ++b)
+            {
+                midi.clear();
+                if (b == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 69, (juce::uint8) vel), 0);
+                if (b == blocks - 1)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, 69), 0);
+                buf.clear();
+                fm.processBlock (buf, midi);
+                if (b * kBlock > (int) (0.3 * kSr))
+                    for (int i = 0; i < kBlock; ++i)
+                    {
+                        e += (double) buf.getSample (0, i) * buf.getSample (0, i);
+                        ++count;
+                    }
+            }
+            renderNotes (fm, {}, 0.0, 0.3);
+            return juce::Decibels::gainToDecibels (std::sqrt (e / count));
+        };
+        const double m127 = velRms (127), m64 = velRms (64), m100 = velRms (100), m30 = velRms (30);
+        const double d1 = m127 - m64, d2 = m100 - m30;
+        const double g1 = VV::levelDb (7, 127) - VV::levelDb (7, 64), g2 = VV::levelDb (7, 100) - VV::levelDb (7, 30);
+        report (U ("ベロシティの図の差が実際の音と合う（127 と 64、100 と 30、±1 dB）"), std::abs (d1 - g1) < 1.0 && std::abs (d2 - g2) < 1.0,
+                U ("図 ") + juce::String (g1, 1) + " / " + juce::String (g2, 1) + U (" dB、音 ") + juce::String (d1, 1) + " / " + juce::String (d2, 1) + " dB");
+        report (U ("直前に弾いたベロシティを覚える（画面の縦線）"), fm.lastVelocity.load() == 30, juce::String (fm.lastVelocity.load()));
+
+        fm.initVoice();
+        std::unique_ptr<juce::AudioProcessorEditor> ed { fm.createEditorIfNeeded() };
+        if (auto* e = dynamic_cast<DiapasonEditor*> (ed.get()))
+        {
+            e->setPage (0);
+            bool ok = true;
+            int velRight = -1, r1Left = -1;
+            for (auto* c : e->getContent().getChildren())
+                if (auto* k = dynamic_cast<Knob*> (c); k != nullptr && k->isVisible())
+                {
+                    for (int op = 0; op < 6; ++op)
+                        if (k->getBounds().intersects (e->getVelocityView (op).getBounds()) || k->getBounds().intersects (e->getEnvView (op).getBounds()))
+                            ok = false;
+                    if (k->getParamId() == "op1_velSens")
+                        velRight = k->getRight();
+                    if (k->getParamId() == "op1_r1")
+                        r1Left = k->getX();
+                }
+            const auto& vv = e->getVelocityView (0);
+            const bool between = vv.isVisible() && vv.getX() >= velRight && vv.getRight() <= r1Left && vv.getWidth() >= 90;
+            const bool envOk = e->getEnvView (0).getWidth() > 150 && e->getEnvView (0).getRight() <= e->getContent().getWidth() - 10;
+            report (U ("ベロシティの図は Main の Vel と R1 の間に出て、つまみと重ならず、EG の図も収まる"), ok && between && envOk,
+                    vv.getBounds().toString() + " / EG " + e->getEnvView (0).getBounds().toString());
+            report (U ("ベロシティの図に直前のベロシティと Vel が渡る"), vv.getSettings().lastVelocity == 30 && vv.getSettings().sens == 0, "");
+            e->setPage (1);
+            report (U ("ベロシティの図はほかのページでは隠れる"), ! vv.isVisible(), "");
+        }
+        fm.editorBeingDeleted (ed.get());
+        ed.reset();
+        // 画像用
+        fm.initVoice();
+        setParamValue (fm, "op1_velSens", 7.0f);
+        setParamValue (fm, "op2_velSens", 3.0f);
+        setParamValue (fm, "op3_velSens", 5.0f);
+        setParamValue (fm, "op1_r1", 60.0f);
+        setParamValue (fm, "op1_r3", 30.0f);
+        setParamValue (fm, "op1_l3", 80.0f);
+        setParamValue (fm, "op1_r4", 40.0f);
+        fm.lastVelocity = 90;
+        snapshot (fm, outDir, "voice_velocity", 0);
         fm.editorPage = 0;
         fm.initVoice();
         fm.clearHistory();

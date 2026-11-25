@@ -15,6 +15,7 @@ constexpr int kRowLabelW = 56;
 constexpr int kKnobSlots = 15;     // つまみの幅を決める数（以前の Main の 15 個。大きさを変えないため）
 constexpr int kKnobSlotsSpare = 150; // つまみの幅を決めるときに除く幅（以前の EG の図の幅）
 constexpr int kOscWaveW = 128;     // Keyboard / Osc ページの波形の図の幅
+constexpr int kVelViewW = 100;     // Main ページのベロシティの図の幅
 
 using namespace OpParam;
 const std::vector<Index> kMainPage { coarse, fine, detune, level, velSens, r1, r2, r3, r4, l1, l2, l3, l4 };
@@ -245,6 +246,8 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     for (auto& v : keyScaleViews)
         content.addChildComponent (v);
     for (auto& v : oscWaveViews)
+        content.addChildComponent (v);
+    for (auto& v : velViews)
         content.addChildComponent (v);
 
     // LFO / Pitch EG ページ: LFO の揺れ
@@ -578,6 +581,8 @@ void DiapasonEditor::setPage (int newPage)
         v.setVisible (page == 1);
     for (auto& v : oscWaveViews)
         v.setVisible (page == 1);
+    for (auto& v : velViews)
+        v.setVisible (page == 0);
     mainPageButton.setToggleState (page == 0, juce::dontSendNotification);
     scalingPageButton.setToggleState (page == 1, juce::dontSendNotification);
     modPageButton.setToggleState (page == 2, juce::dontSendNotification);
@@ -906,6 +911,7 @@ void DiapasonEditor::updateEnvelopeViews()
         ow.drive = state.getRawParameterValue (id (op, drive))->load();
         ow.digital = get (osc) != 0;
         oscWaveViews[(size_t) op].setSettings (ow);
+        velViews[(size_t) op].setSettings ({ get (velSens), processor.lastVelocity.load (std::memory_order_relaxed) });
     }
     std::array<int, 4> pegRates {}, pegLevels {};
     for (size_t i = 0; i < 4; ++i)
@@ -938,6 +944,8 @@ void DiapasonEditor::updateOperatorColours()
         keyScaleViews[op].setAlpha (((shownEnabledMask >> op) & 1u) ? 1.0f : 0.35f);
         oscWaveViews[op].setAccent (isCarrier ? UIColours::carrier : UIColours::modulator);
         oscWaveViews[op].setAlpha (((shownEnabledMask >> op) & 1u) ? 1.0f : 0.35f);
+        velViews[op].setAccent (isCarrier ? UIColours::carrier : UIColours::modulator);
+        velViews[op].setAlpha (((shownEnabledMask >> op) & 1u) ? 1.0f : 0.35f);
     }
     egZoom.setOperatorState (shownCarrierMask, shownEnabledMask);
 
@@ -1221,6 +1229,13 @@ void DiapasonEditor::layoutContent()
             auto rr = row;
             for (size_t i = 0; i < opKnobs[pg][op].size(); ++i)
             {
+                // Main ページは Vel の右（R1 の前）にベロシティの図
+                if (pg == 0 && i > 0 && kMainPage[i - 1] == velSens)
+                {
+                    rr.removeFromLeft (4);
+                    velViews[op].setBounds (rr.removeFromLeft (kVelViewW).reduced (2, 3));
+                    rr.removeFromLeft (4);
+                }
                 // Keyboard / Osc ページは Drive の右（Mode の前）に波形の図
                 if (pg == 1 && i > 0 && kScalingPage[i - 1] == drive)
                 {

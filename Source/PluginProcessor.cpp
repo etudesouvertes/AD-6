@@ -783,6 +783,9 @@ void DiapasonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             triggerAsyncUpdate();
         }
     keyboardState.processNextMidiBuffer (midi, 0, buffer.getNumSamples(), true);
+    for (const auto meta : midi)  // 画面の鍵盤・PC キーボードの音も含めて、直前のベロシティを覚える
+        if (meta.numBytes >= 3 && (meta.data[0] & 0xf0) == 0x90 && meta.data[2] > 0)
+            lastVelocity.store ((int) meta.data[2], std::memory_order_relaxed);
 
     updateVoiceParams();
 

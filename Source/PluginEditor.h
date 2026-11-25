@@ -46,6 +46,7 @@ public:
     LfoView& getLfoView() { return lfoView; }  // 確認用ツール向け
     OscWaveView& getOscWaveView (int op) { return oscWaveViews[(size_t) op]; }  // 確認用ツール向け
     EnvelopeView& getEnvView (int op) { return envViews[(size_t) op]; }         // 確認用ツール向け
+    VelocityView& getVelocityView (int op) { return velViews[(size_t) op]; }    // 確認用ツール向け
     void refreshForTest() { updateEnvelopeViews(); }  // 確認用ツール向け: 図をつまみの値に合わせる
     EGZoomPanel& getEgZoom() { return egZoom; }               // 確認用ツール向け
     static float& testScale();               // 確認用ツール向け: 0 より大きければ最初の拡大率（settings.json を見ない）
@@ -127,6 +128,7 @@ private:
     std::array<std::array<std::vector<std::unique_ptr<Knob>>, 6>, 2> opKnobs;
     std::array<juce::Rectangle<int>, 6> opRowBounds;
     std::array<EnvelopeView, 6> envViews;  // Main ページ: R1〜L4 の形
+    std::array<VelocityView, 6> velViews;     // Main ページ: ベロシティと音量
     std::array<OscWaveView, 6> oscWaveViews;   // Keyboard / Osc ページ: オシレーターの波形
     std::array<KeyScalingView, 6> keyScaleViews;  // Keyboard / Osc ページ: 鍵ごとの出力レベル
     LfoView lfoView;                        // LFO / Pitch EG ページ: LFO の揺れ
