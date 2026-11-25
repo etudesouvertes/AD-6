@@ -725,6 +725,173 @@ private:
     juce::Colour accent { UIColours::modulator };
 };
 
+// LFO の揺れ（押鍵からの時間）。線は音を出すときと同じ DX7Lfo で作り、Delay の深さの変化をかける
+class LfoView final : public juce::Component
+{
+public:
+    struct Settings
+    {
+        int speed = 35, delay = 0, wave = 0;
+        bool sync = true, active = false;  // active: PMD か AMD があって、ホイールなどを使わなくても LFO が効いている
+        bool operator== (const Settings& o) const
+        {
+            return speed == o.speed && delay == o.delay && wave == o.wave && sync == o.sync && active == o.active;
+        }
+        bool operator!= (const Settings& o) const { return ! (*this == o); }
+    };
+    static constexpr int kPoints = 2400;
+
+    // Delay: 揺れ始め（前半の終わり）と、深さが最大になる時刻（秒）
+    static std::pair<double, double> delayTimes (int delay)
+    {
+        const auto [r1, r2] = DX7Mod::lfoDelayRates (delay);
+        const double t1 = 0.5 / r1;
+        return { t1, t1 + 0.5 / r2 };
+    }
+    // 図に入れる時間: Delay が終わってから 2 周期ぶん、少なくとも 3 周期。0.5〜10 秒
+    static double spanSeconds (const Settings& s)
+    {
+        const double period = 1.0 / DX7Mod::lfoHz (s.speed);
+        return juce::jlimit (0.5, 10.0, juce::jmax (delayTimes (s.delay).second + 2.0 * period, 3.0 * period));
+    }
+    // Delay の深さ（0〜1）。音を出すときと同じ進め方
+    static double delayAmount (int delay, double t)
+    {
+        const auto [t1, t2] = delayTimes (delay);
+        if (t <= t1)
+            return 0.0;
+        return t >= t2 ? 1.0 : (t - t1) / (t2 - t1);
+    }
+    // LFO の値（0〜1、0.5 が中央）を kPoints 個。最後の要素が span 秒
+    static std::vector<float> simulate (const Settings& s, double span)
+    {
+        DX7Lfo lfo;
+        lfo.setSampleRate ((double) kPoints / span);
+        lfo.setParameters (s.speed, s.wave, true);
+        if (s.sync)
+            lfo.keyDown();
+        std::vector<float> v ((size_t) kPoints + 1);
+        for (size_t i = 1; i < v.size(); ++i)
+            v[i] = lfo.next();
+        v[0] = v[1];
+        return v;
+    }
+
+    void setSettings (const Settings& s)
+    {
+        if (s != settings || values.empty())
+        {
+            settings = s;
+            span = spanSeconds (s);
+            values = simulate (s, span);
+            repaint();
+        }
+    }
+    const Settings& getSettings() const { return settings; }
+    double getSpan() const { return span; }
+
+    juce::Rectangle<float> plotArea() const
+    {
+        auto area = getLocalBounds().toFloat().reduced (2.0f, 1.0f);
+        area.removeFromBottom (11.0f);  // 秒
+        area.removeFromTop (12.0f);     // 周波数と Delay
+        return area.reduced (4.0f, 2.0f);
+    }
+    float xOf (double t) const
+    {
+        const auto r = plotArea();
+        return r.getX() + (float) (t / span) * r.getWidth();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        if (values.empty())
+            return;
+        const auto box = getLocalBounds().toFloat().reduced (2.0f, 1.0f);
+        g.setColour (UIColours::background);
+        g.fillRoundedRectangle (box, 4.0f);
+        const auto r = plotArea();
+        const float mid = r.getCentreY(), half = r.getHeight() * 0.5f;
+        const float alpha = settings.active ? 1.0f : 0.4f;
+
+        // 目盛り: 中央の線と秒
+        g.setColour (UIColours::track.withAlpha (0.5f));
+        g.drawHorizontalLine ((int) std::round (mid), r.getX(), r.getRight());
+        double step = 0.05;
+        for (const double s : { 0.05, 0.1, 0.2, 0.5, 1.0, 2.0 })
+            if (span / s <= 8.0)
+            {
+                step = s;
+                break;
+            }
+        g.setFont (juce::FontOptions (9.0f));
+        for (int i = 1; i * step <= span + 1.0e-9; ++i)
+        {
+            const double t = i * step;
+            const float x = xOf (t);
+            g.setColour (UIColours::track.withAlpha (0.5f));
+            g.drawVerticalLine ((int) std::round (x), r.getY(), r.getBottom());
+            g.setColour (UIColours::textDim);
+            g.drawText (juce::String (t, step < 0.1 ? 2 : (step < 1.0 ? 1 : 0)) + " s",
+                        juce::Rectangle<float> (x - 18.0f, r.getBottom() + 1.0f, 36.0f, 10.0f), juce::Justification::centred);
+        }
+
+        // Delay の深さ（上下の薄い線）
+        const auto [t1, t2] = delayTimes (settings.delay);
+        if (t2 > 0.001)
+        {
+            g.setColour (UIColours::textDim.withAlpha (alpha));
+            for (const float sign : { -1.0f, 1.0f })  // 上下は別々に点線にする（1 本の Path だと両端がつながる）
+            {
+                juce::Path env;
+                env.startNewSubPath (r.getX(), mid);
+                env.lineTo (xOf (juce::jmin (t1, span)), mid);
+                const double tEnd = juce::jmin (t2, span);
+                env.lineTo (xOf (tEnd), mid - sign * half * (float) delayAmount (settings.delay, tEnd));
+                if (t2 < span)
+                    env.lineTo (r.getRight(), mid - sign * half);
+                juce::Path dashed;
+                const float dashes[] = { 3.0f, 3.0f };
+                juce::PathStrokeType (1.0f).createDashedStroke (dashed, env, dashes, 2);
+                g.fillPath (dashed);
+            }
+        }
+
+        // 揺れ
+        juce::Path wave;
+        for (size_t i = 0; i < values.size(); ++i)
+        {
+            const double t = span * (double) i / (double) kPoints;
+            const float y = mid - ((float) values[i] - 0.5f) * 2.0f * half * (float) delayAmount (settings.delay, t);
+            i == 0 ? wave.startNewSubPath (xOf (t), y) : wave.lineTo (xOf (t), y);
+        }
+        g.setColour (accent.withAlpha (alpha));
+        g.strokePath (wave, juce::PathStrokeType (1.5f));
+
+        // 周波数と Delay の長さ
+        const double hz = DX7Mod::lfoHz (settings.speed);
+        juce::String txt = juce::String (hz, hz < 1.0 ? 2 : 1) + " Hz";
+        if (t2 > 0.001)
+            txt << "  Delay " << juce::String (t2, 2) << " s";
+        if (! settings.sync)
+            txt << "  Free";
+        g.setColour (UIColours::text.withAlpha (alpha));
+        g.drawText (txt, juce::Rectangle<float> (box.getRight() - 200.0f, box.getY(), 196.0f, 12.0f), juce::Justification::centredRight);
+    }
+
+    void setAccent (juce::Colour c)
+    {
+        accent = c;
+        repaint();
+    }
+
+private:
+    Settings settings;
+    std::vector<float> values;
+    double span = 1.0;
+    juce::Colour accent { UIColours::carrier };
+};
+
 class EnvelopeView final : public juce::Component,
                            public juce::SettableTooltipClient
 {

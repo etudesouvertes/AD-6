@@ -1852,6 +1852,115 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         fm.clearHistory();
     }
 
+    // 8j) LFO / Pitch EG ページの LFO の図
+    {
+        LfoView::Settings ls;
+        ls.speed = 35;
+        ls.delay = 60;
+        ls.wave = DX7Lfo::sine;
+        const double hz = DX7Mod::lfoHz (ls.speed), span = LfoView::spanSeconds (ls);
+        const auto [t1, t2] = LfoView::delayTimes (ls.delay);
+        const auto vals = LfoView::simulate (ls, span);
+        int cycles = 0;
+        for (size_t i = 1; i < vals.size(); ++i)
+            if (vals[i - 1] < 0.5f && vals[i] >= 0.5f)
+                ++cycles;
+        report (U ("LFO の図の周期が Speed の周波数と合う（周期の数 ±1）"), std::abs ((double) cycles - span * hz) <= 1.0,
+                juce::String (cycles) + U (" 周期 / ") + juce::String (span * hz, 2) + " (" + juce::String (hz, 2) + " Hz, " + juce::String (span, 2) + " s)");
+        report (U ("LFO の図の時間は Delay の後に 2 周期以上入る"), span >= t2 + 2.0 / hz - 1.0e-6, juce::String (t2, 2) + " s / " + juce::String (span, 2) + " s");
+
+        // 実際の音: PMD 99・Pitch Sens 7 で A4 を鳴らし、音程の揺れ始めを測る
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "lfoSpeed", (float) ls.speed);
+        setParamValue (fm, "lfoDelay", (float) ls.delay);
+        setParamValue (fm, "lfoWave", (float) DX7Lfo::triangle);
+        setParamValue (fm, "lfoPmd", 99.0f);
+        setParamValue (fm, "pms", 7.0f);
+        std::vector<float> x;
+        {
+            juce::MidiBuffer midi;
+            juce::AudioBuffer<float> buf (2, kBlock);
+            const int blocks = (int) ((t2 + 0.6) * kSr / kBlock);
+            for (int b = 0; b < blocks; ++b)
+            {
+                midi.clear();
+                if (b == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 69, (juce::uint8) 100), 0);
+                buf.clear();
+                fm.processBlock (buf, midi);
+                for (int i = 0; i < kBlock; ++i)
+                    x.push_back (buf.getSample (0, i));
+            }
+            midi.clear();
+            midi.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+            buf.clear();
+            fm.processBlock (buf, midi);
+        }
+        // 上向きに 0 を横切る間隔から音程のずれ（比）を出す
+        double prev = -1.0, maxBefore = 0.0, firstMove = -1.0, maxAfter = 0.0;
+        for (size_t i = 1; i < x.size(); ++i)
+            if (x[i - 1] < 0.0f && x[i] >= 0.0f)
+            {
+                const double t = ((double) i - 1.0 + x[i - 1] / (x[i - 1] - x[i])) / kSr;
+                if (prev > 0.02)
+                {
+                    const double dev = std::abs (1.0 / (t - prev) / 440.0 - 1.0);
+                    if (t < t1 - 0.02)
+                        maxBefore = std::max (maxBefore, dev);
+                    if (firstMove < 0.0 && dev > 0.01)
+                        firstMove = t;
+                    if (t > t2)
+                        maxAfter = std::max (maxAfter, dev);
+                }
+                prev = t;
+            }
+        report (U ("LFO Delay: 図の揺れ始めの前は音程が揺れず、図の Delay の間に揺れ始める"),
+                maxBefore < 0.003 && firstMove >= t1 - 0.02 && firstMove <= t2 && maxAfter > 0.05,
+                U ("図 ") + juce::String (t1, 2) + "〜" + juce::String (t2, 2) + U (" s / 音 ") + juce::String (firstMove, 3) + U (" s（前のずれ ")
+                    + juce::String (maxBefore * 100.0, 2) + U ("%、後 ") + juce::String (maxAfter * 100.0, 1) + "%）");
+
+        fm.initVoice();
+        std::unique_ptr<juce::AudioProcessorEditor> ed { fm.createEditorIfNeeded() };
+        if (auto* e = dynamic_cast<DiapasonEditor*> (ed.get()))
+        {
+            e->setPage (2);
+            auto& v = e->getLfoView();
+            bool clear = v.isVisible() && v.getWidth() > 200 && v.getHeight() > 40;
+            for (auto* c : e->getContent().getChildren())
+                if (dynamic_cast<Knob*> (c) != nullptr && c->isVisible() && c->getBounds().intersects (v.getBounds()))
+                    clear = false;
+            const auto& pv = e->getPitchEnvView();
+            const bool noOverlap = ! v.getBounds().intersects (pv.getBounds());
+            const bool aligned = v.getX() == pv.getX() && v.getWidth() == pv.getWidth();
+            report (U ("LFO の図は LFO / Pitch EG ページに出て、つまみやピッチ EG の図と重ならず、横の位置と幅がピッチ EG の図とそろう"),
+                    clear && noOverlap && aligned, v.getBounds().toString() + " / " + pv.getBounds().toString());
+            const bool dimAtInit = ! v.getSettings().active;
+            setParamValue (fm, "lfoPmd", 10.0f);
+            e->refreshForTest();
+            const bool activeByPmd = v.getSettings().active;
+            setParamValue (fm, "lfoPmd", 0.0f);
+            setParamValue (fm, "lfoAmd", 20.0f);
+            e->refreshForTest();
+            report (U ("PMD・AMD がどちらも 0 なら図を薄く、どちらかがあると濃く"),
+                    dimAtInit && activeByPmd && v.getSettings().active, "");
+            e->setPage (0);
+            report (U ("LFO の図はほかのページでは隠れる"), ! v.isVisible(), "");
+        }
+        fm.editorBeingDeleted (ed.get());
+        ed.reset();
+        fm.initVoice();
+        setParamValue (fm, "lfoWave", (float) DX7Lfo::sine);
+        setParamValue (fm, "lfoDelay", 50.0f);
+        setParamValue (fm, "lfoPmd", 30.0f);
+        setParamValue (fm, "peg_l1", 70.0f);
+        setParamValue (fm, "peg_r1", 60.0f);
+        snapshot (fm, outDir, "voice_lfo", 2);
+        fm.editorPage = 0;
+        fm.initVoice();
+        fm.clearHistory();
+    }
+
     // 9) 元に戻す / やり直し
     {
         fm.initVoice();

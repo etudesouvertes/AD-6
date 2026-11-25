@@ -43,6 +43,8 @@ public:
     juce::Component& getContent() { return content; }  // 確認用ツール向け
     EnvelopeView& getPitchEnvView() { return pitchEnvView; }  // 確認用ツール向け
     KeyScalingView& getKeyScaleView (int op) { return keyScaleViews[(size_t) op]; }  // 確認用ツール向け
+    LfoView& getLfoView() { return lfoView; }  // 確認用ツール向け
+    void refreshForTest() { updateEnvelopeViews(); }  // 確認用ツール向け: 図をつまみの値に合わせる
     EGZoomPanel& getEgZoom() { return egZoom; }               // 確認用ツール向け
     static float& testScale();               // 確認用ツール向け: 0 より大きければ最初の拡大率（settings.json を見ない）
     static bool& ignoreScreenLimit();        // 確認用ツール向け: 画面の大きさで拡大率を制限しない
@@ -124,6 +126,7 @@ private:
     std::array<juce::Rectangle<int>, 6> opRowBounds;
     std::array<EnvelopeView, 6> envViews;  // Main ページ: R1〜L4 の形
     std::array<KeyScalingView, 6> keyScaleViews;  // Keyboard / Osc ページ: 鍵ごとの出力レベル
+    LfoView lfoView;                        // LFO / Pitch EG ページ: LFO の揺れ
     EnvelopeView pitchEnvView;              // LFO / Pitch EG ページ: ピッチ EG の形（クリックで拡大パネル）
     int egZoomPage = 0;                     // 拡大パネルを開いたページ（ほかのページに移ったら閉じる）
     // LFO / Pitch EG ページ: [区画] のノブ

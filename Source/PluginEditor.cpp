@@ -243,6 +243,9 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     for (auto& v : keyScaleViews)
         content.addChildComponent (v);
 
+    // LFO / Pitch EG ページ: LFO の揺れ
+    content.addChildComponent (lfoView);
+
     // LFO / Pitch EG ページ: ピッチ EG の形
     pitchEnvView.setPitch (true);
     pitchEnvView.setAccent (UIColours::pitchEg);
@@ -566,6 +569,7 @@ void DiapasonEditor::setPage (int newPage)
     for (auto& v : envViews)
         v.setVisible (page == 0);
     pitchEnvView.setVisible (page == 2);
+    lfoView.setVisible (page == 2);
     for (auto& v : keyScaleViews)
         v.setVisible (page == 1);
     mainPageButton.setToggleState (page == 0, juce::dontSendNotification);
@@ -899,6 +903,17 @@ void DiapasonEditor::updateEnvelopeViews()
         pegLevels[i] = juce::roundToInt (state.getRawParameterValue ("peg_l" + juce::String (i + 1))->load());
     }
     pitchEnvView.setEnvelope (pegRates, pegLevels);
+
+    auto geti = [&] (const char* pid) { return juce::roundToInt (state.getRawParameterValue (pid)->load()); };
+    LfoView::Settings lfo;
+    lfo.speed = geti ("lfoSpeed");
+    lfo.delay = geti ("lfoDelay");
+    lfo.wave = geti ("lfoWave");
+    lfo.sync = geti ("lfoSync") != 0;
+    lfo.active = false;
+    for (auto* pid : { "lfoPmd", "lfoAmd" })
+        lfo.active = lfo.active || geti (pid) > 0;
+    lfoView.setSettings (lfo);
 }
 
 void DiapasonEditor::updateOperatorColours()
@@ -1154,10 +1169,16 @@ void DiapasonEditor::layoutContent()
             knobArea.setY (box.getY() + 24);
             for (auto& k : modKnobs[sec])
                 k->setBounds (knobArea.removeFromLeft (90).reduced (2, 2));
-            if (juce::String (kModPage[sec].title) == "PITCH EG")  // つまみの右の空きにピッチ EG の形
-                pitchEnvView.setBounds (knobArea.withTrimmedLeft (16).withTrimmedRight (6).withWidth (juce::jmin (420, knobArea.getWidth() - 22))
-                                            .withTop (box.getY() + 8).withBottom (box.getBottom() - 8));
+            // つまみの右の空きに LFO の揺れ・ピッチ EG の形
+            const auto viewArea = knobArea.withTrimmedLeft (16).withTrimmedRight (6).withWidth (juce::jmin (420, knobArea.getWidth() - 22))
+                                      .withTop (box.getY() + 8).withBottom (box.getBottom() - 8);
+            if (juce::String (kModPage[sec].title) == "PITCH EG")
+                pitchEnvView.setBounds (viewArea);
+            else if (juce::String (kModPage[sec].title) == "LFO")
+                lfoView.setBounds (viewArea);
         }
+        // LFO の図はピッチ EG の図と横の位置・幅をそろえる（つまみの多いピッチ EG に合わせる）
+        lfoView.setBounds (lfoView.getBounds().withX (pitchEnvView.getX()).withWidth (pitchEnvView.getWidth()));
         // Effects ページ: LFO / Pitch EG ページと同じ高さの区画を上から
         auto fxArea = r.withHeight (6 * kRowH);
         for (size_t sec = 0; sec < kFxSections; ++sec)
