@@ -884,6 +884,8 @@ void DiapasonProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("syxOscDigital", syxOscDigital, nullptr);
     state.setProperty ("miniScope", miniScopeShown.load(), nullptr);
     state.setProperty ("miniKeyboard", miniKeyboardShown.load(), nullptr);
+    if (uiScale.load() > 0.0f)
+        state.setProperty ("uiScale", uiScale.load(), nullptr);
     state.setProperty ("voiceInfo", juce::JSON::toString (VoiceFile::infoToVar (getVoiceInfo()), true), nullptr);
     state.setProperty ("voiceFile", getVoiceFile().getFullPathName(), nullptr);
     state.setProperty ("voiceModified", isVoiceModified(), nullptr);
@@ -909,6 +911,8 @@ void DiapasonProcessor::setStateInformation (const void* data, int sizeInBytes)
             syxOscDigital = (bool) state.getProperty ("syxOscDigital", false);
             miniScopeShown = (bool) state.getProperty ("miniScope", true);
             miniKeyboardShown = (bool) state.getProperty ("miniKeyboard", defaultMiniKeyboardShown());
+            if (state.hasProperty ("uiScale"))
+                uiScale = (float) state.getProperty ("uiScale");
             // 番号だけ戻す（音は保存した値のまま）。後回しの切り替えは取り消す
             cancelPendingUpdate();
             pendingProgram = -1;
@@ -949,7 +953,7 @@ void DiapasonProcessor::setStateInformation (const void* data, int sizeInBytes)
             }
 
             for (auto key : { "program", "pcKeyOctave", "syxOscDigital", "miniScope", "syxData", "syxName", "syxVoice",
-                              "voiceInfo", "voiceFile", "voiceModified", "factoryProgram" })
+                              "voiceInfo", "voiceFile", "voiceModified", "factoryProgram", "uiScale" })
                 state.removeProperty (key, nullptr);
 
             apvts.replaceState (state);

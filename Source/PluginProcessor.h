@@ -70,6 +70,8 @@ public:
     std::atomic<int> pcKeyOctave { 5 }; // 5 → Z = C3 (ノート60)
     // 画面下のミニスコープを表示するか。画面の設定、状態に保存する
     std::atomic<bool> miniScopeShown { true };
+    std::atomic<float> uiScale { 0.0f };  // 画面の拡大率（0 = まだ決めていない）。状態に保存する
+    std::atomic<int> editorPage { 0 };     // 表示中のページ（画面を作り直しても戻す。保存はしない）
     std::atomic<bool> miniKeyboardShown { true };  // 画面下の鍵盤（隠しても PC キーボードでは弾ける）
     bool defaultMiniKeyboardShown() const { return wrapperType != wrapperType_VST3; }  // DAW では最初は隠す
     juce::StringArray getBankVoiceNames() const;

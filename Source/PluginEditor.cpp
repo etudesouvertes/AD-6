@@ -49,30 +49,43 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
     setLookAndFeel (&lnf);
+    addAndMakeVisible (content);
+    content.onPaint = [this] (juce::Graphics& g) { paintContent (g); };
+    content.addMouseListener (this, false);  // オペレーター名のクリック・背景のクリック
+    // 最初の拡大率: 確認用ツールの指定 → プロジェクト → settings.json → 100%
+    if (testScale() > 0.0f)
+        uiScale = testScale();
+    else if (processor.uiScale.load() > 0.0f)
+        uiScale = processor.uiScale.load();
+    else if (const auto saved = AppSettings::read().getProperty ("uiScale", {}); saved.isDouble() || saved.isInt())
+        uiScale = (float) (double) saved;
+    uiScale = juce::jlimit (kMinScale, kMaxScale, uiScale);
+    savedScale = uiScale;
+    setResizable (true, true);  // 右下の角のドラッグ（DAW が受け付ければ、窓の縁でも）
     auto& state = p.apvts;
     FactoryVoices::install();  // 同梱の音色を Voices\Factory へ（初回と、追加リリースで増えた分だけ）
 
     // 初期化
     initButton.onClick = [this] { initVoiceWithConfirm(); };
-    addAndMakeVisible (initButton);
+    content.addAndMakeVisible (initButton);
     undoButton.onClick = [this] { undoOrRedo (false); };
     redoButton.onClick = [this] { undoOrRedo (true); };
     for (auto* b : { &undoButton, &redoButton })
     {
         b->setWantsKeyboardFocus (false);
-        addAndMakeVisible (*b);
+        content.addAndMakeVisible (*b);
     }
 
     // 音色ファイル（.hfm）
     voiceNameLabel.setColour (juce::Label::textColourId, UIColours::text);
     voiceNameLabel.setFont (juce::FontOptions (16.0f, juce::Font::bold));
     voiceNameLabel.getProperties().set ("ownFont", true);
-    addAndMakeVisible (voiceNameLabel);
+    content.addAndMakeVisible (voiceNameLabel);
     openVoiceButton.onClick = [this] { openVoiceFile(); };
     saveVoiceButton.onClick = [this] { saveVoice(); };
     saveVoiceAsButton.onClick = [this] { saveVoiceAs(); };
     for (auto* b : { &openVoiceButton, &saveVoiceButton, &saveVoiceAsButton })
-        addAndMakeVisible (*b);
+        content.addAndMakeVisible (*b);
     saveDialog.onSave = [this] (const VoiceFile::Info& info, const juce::File& file)
     {
         juce::String message;
@@ -88,7 +101,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
         if (auto f = std::exchange (afterSaveCancel, nullptr))
             f();
     };
-    addChildComponent (saveDialog);
+    content.addChildComponent (saveDialog);
 
     // 編集中の音色を手放す前の確認
     confirmDialog.onDiscard = [this]
@@ -109,7 +122,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
         auto cancelled = std::exchange (pendingCancel, nullptr);
         saveThen (std::move (action), std::move (cancelled));
     };
-    addChildComponent (confirmDialog);
+    content.addChildComponent (confirmDialog);
 
     // Main の音色名をクリックすると Library ページへ
     voiceNameLabel.addMouseListener (this, false);
@@ -138,7 +151,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     {
         saveThen ([this] { loadLibraryVoice (pendingLoad); }, library.onConfirmCancel);
     };
-    addChildComponent (library);
+    content.addChildComponent (library);
     auto& organizer = library.getOrganizer();
     organizer.getCurrentFile = [this] { return processor.getVoiceFile(); };
     organizer.onCurrentChanged = [this] (const juce::File& f, const VoiceFile::Info* info) { processor.relinkVoice (f, info); };
@@ -158,40 +171,40 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
 
     // DX7 .syx
     loadButton.onClick = [this] { chooseSyxFile(); };
-    addAndMakeVisible (loadButton);
+    content.addAndMakeVisible (loadButton);
     bankBox.onChange = [this]
     {
         if (const auto id = bankBox.getSelectedId(); id > 0)
             chooseBankVoice (id - 1);
     };
     bankBox.onItemChosen = [this] (int id) { chooseBankVoice (id - 1); };
-    addAndMakeVisible (bankBox);
+    content.addAndMakeVisible (bankBox);
     // .syx の音色を Analog / Digital のどちらで鳴らすか
     syxOscBox.addItem ("As Analog", 1);
     syxOscBox.addItem ("As Digital", 2);
     syxOscBox.setSelectedId (processor.getSyxOscDigital() ? 2 : 1, juce::dontSendNotification);
     syxOscBox.onChange = [this] { processor.setSyxOscDigital (syxOscBox.getSelectedId() == 2); };
-    addAndMakeVisible (syxOscBox);
+    content.addAndMakeVisible (syxOscBox);
     statusLabel.setColour (juce::Label::textColourId, UIColours::textDim);
     statusLabel.setFont (juce::FontOptions (11.0f));
-    addAndMakeVisible (statusLabel);
+    content.addAndMakeVisible (statusLabel);
 
     // FMモード / キーシンク
     if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter ("fmMode")))
         fmModeBox.addItemList (choice->choices, 1);
     fmModeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, "fmMode", fmModeBox);
-    addAndMakeVisible (fmModeBox);
+    content.addAndMakeVisible (fmModeBox);
     if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter ("fbMode")))
         fbModeBox.addItemList (choice->choices, 1);
     fbModeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, "fbMode", fbModeBox);
-    addAndMakeVisible (fbModeBox);
+    content.addAndMakeVisible (fbModeBox);
     keySyncButton.setColour (juce::ToggleButton::textColourId, UIColours::text);
     keySyncButton.setColour (juce::ToggleButton::tickColourId, UIColours::carrier);
     keySyncAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, "keySync", keySyncButton);
-    addAndMakeVisible (keySyncButton);
+    content.addAndMakeVisible (keySyncButton);
 
     algorithmView.onToggle = [this] (int op) { processor.toggleOperator (op); };
-    addAndMakeVisible (algorithmView);
+    content.addAndMakeVisible (algorithmView);
 
     // 全体のノブ
     const std::pair<const char*, const char*> globals[] = {
@@ -203,7 +216,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     {
         auto k = std::make_unique<Knob> (state, id, title);
         k->setAccent (UIColours::carrier);
-        addAndMakeVisible (*k);
+        content.addAndMakeVisible (*k);
         globalKnobs.push_back (std::move (k));
     }
 
@@ -214,17 +227,17 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
             for (auto idx : *pages[pg])
             {
                 auto k = std::make_unique<Knob> (state, OpParam::id (op, idx), defs[(size_t) idx].label);
-                addChildComponent (*k);
+                content.addChildComponent (*k);
                 opKnobs[pg][(size_t) op].push_back (std::move (k));
             }
 
     for (int op = 0; op < 6; ++op)
     {
         envViews[(size_t) op].onClick = [this, op] { openEgZoom (op); };
-        addChildComponent (envViews[(size_t) op]);
+        content.addChildComponent (envViews[(size_t) op]);
     }
     egZoom.onClose = [this] { closeEgZoom(); };
-    addChildComponent (egZoom);
+    content.addChildComponent (egZoom);
 
     // LFO / Pitch EG ページのノブ
     for (size_t sec = 0; sec < kModSections; ++sec)
@@ -232,7 +245,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
         {
             auto k = std::make_unique<Knob> (state, id, title);
             k->setAccent (UIColours::carrier);
-            addChildComponent (*k);
+            content.addChildComponent (*k);
             modKnobs[sec].push_back (std::move (k));
         }
     // Effects ページのノブ
@@ -241,7 +254,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
         {
             auto k = std::make_unique<Knob> (state, id, title);
             k->setAccent (UIColours::carrier);
-            addChildComponent (*k);
+            content.addChildComponent (*k);
             fxKnobs[sec].push_back (std::move (k));
         }
 
@@ -252,7 +265,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
         b->setColour (juce::TextButton::buttonOnColourId, UIColours::widgetOn);
         b->setColour (juce::TextButton::textColourOffId, UIColours::textDim);
         b->setColour (juce::TextButton::textColourOnId, UIColours::text);
-        addAndMakeVisible (*b);
+        content.addAndMakeVisible (*b);
     }
     mainPageButton.onClick = [this] { setPage (0); };
     scalingPageButton.onClick = [this] { setPage (1); };
@@ -260,12 +273,12 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     scopePageButton.onClick = [this] { setPage (3); };
     libraryPageButton.onClick = [this] { setPage (4); };
     fxPageButton.onClick = [this] { setPage (5); };
-    addChildComponent (scopeView);
+    content.addChildComponent (scopeView);
 
     keyboard.setLowestVisibleKey (36);
     keyboard.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, UIColours::carrier);           // 押している鍵盤
     keyboard.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, UIColours::carrier.withAlpha (0.3f));
-    addAndMakeVisible (keyboard);
+    content.addAndMakeVisible (keyboard);
 
     // PCキーボード: 下段 Z S X D C V G B H N J M , L . ; /  上段 Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P（1オクターブ上）
     keyboard.clearKeyMappings();
@@ -279,16 +292,16 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     pcKeyLabel.setColour (juce::Label::textColourId, UIColours::textDim);
     pcKeyLabel.setFont (juce::FontOptions (11.0f));
     pcKeyLabel.setJustificationType (juce::Justification::centred);
-    addAndMakeVisible (pcKeyLabel);
+    content.addAndMakeVisible (pcKeyLabel);
     for (int oct = 2; oct <= 8; ++oct)
         pcKeyBox.addItem ("Z = C" + juce::String (oct - 2), oct); // 中央のC(ノート60)をC3と表記
     pcKeyBox.onChange = [this] { setPcKeyOctave (pcKeyBox.getSelectedId()); };
     pcKeyBox.setWantsKeyboardFocus (false);
-    addAndMakeVisible (pcKeyBox);
+    content.addAndMakeVisible (pcKeyBox);
     setPcKeyOctave (processor.pcKeyOctave.load());
 
     // ミニスコープ（On/Off はページ切り替えの右端）
-    addChildComponent (miniScope);
+    content.addChildComponent (miniScope);
     miniScopeButton.setClickingTogglesState (false);
     miniScopeButton.setWantsKeyboardFocus (false);
     miniScopeButton.setColour (juce::TextButton::buttonColourId, UIColours::panel);
@@ -296,7 +309,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     miniScopeButton.setColour (juce::TextButton::textColourOffId, UIColours::textDim);
     miniScopeButton.setColour (juce::TextButton::textColourOnId, UIColours::text);
     miniScopeButton.onClick = [this] { setMiniScopeShown (! processor.miniScopeShown.load()); };
-    addAndMakeVisible (miniScopeButton);
+    content.addAndMakeVisible (miniScopeButton);
 
     // 鍵盤（On/Off は Mini Scope の左）
     miniKeyboardButton.setClickingTogglesState (false);
@@ -306,23 +319,36 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     miniKeyboardButton.setColour (juce::TextButton::textColourOffId, UIColours::textDim);
     miniKeyboardButton.setColour (juce::TextButton::textColourOnId, UIColours::text);
     miniKeyboardButton.onClick = [this] { setMiniKeyboardShown (! processor.miniKeyboardShown.load()); };
-    addAndMakeVisible (miniKeyboardButton);
+    content.addAndMakeVisible (miniKeyboardButton);
 
     // 表示の言語（結線図の右上）
-    addAndMakeVisible (languageSwitch);
+    content.addAndMakeVisible (languageSwitch);
+    // 画面の拡大率（JA/EN の左）
+    for (const int pct : { 75, 100, 125, 150, 200 })
+        scaleBox.addItem (juce::String (pct) + "%", pct);
+    scaleBox.onChange = [this]
+    {
+        if (const int pct = scaleBox.getSelectedId(); pct > 0)
+            setUiScale ((float) pct / 100.0f);
+    };
+    scaleBox.setWantsKeyboardFocus (false);
+    content.addAndMakeVisible (scaleBox);
 
     addMouseListener (&clickFocus, true);
 
     applyLanguage();
     setMiniKeyboardShown (processor.miniKeyboardShown.load());
     setMiniScopeShown (processor.miniScopeShown.load());
-    setPage (0);
+    setPage (processor.editorPage.load());  // DAW が画面を作り直しても、見ていたページのまま
+    refreshScaleBox();
     timerCallback();
     startTimerHz (15);
 }
 
 DiapasonEditor::~DiapasonEditor()
 {
+    if (std::abs (uiScale - savedScale) > 0.0005f && testScale() <= 0.0f)  // 変えてすぐ閉じたときも覚える
+        AppSettings::setValue ("uiScale", juce::roundToInt (uiScale * 1000.0f) / 1000.0);
     removeMouseListener (&clickFocus);
     setLookAndFeel (nullptr);
 }
@@ -353,6 +379,7 @@ void DiapasonEditor::applyLanguage()
     miniKeyboardButton.setTooltip (tr ("画面下の鍵盤を表示（隠しても PC キーボードで弾けます）",
                                        "Show the keyboard at the bottom (the PC keyboard plays even when hidden)"));
     pcKeyBox.setTooltip (tr ("PC キーボードの Z の鍵で鳴る音", "Note played by the Z key on the PC keyboard"));
+    scaleBox.setTooltip (tr ("画面の大きさ（右下の角のドラッグでも変えられます）", "Window size (you can also drag the bottom-right corner)"));
 
     for (auto& k : globalKnobs)
         k->updateHelp();
@@ -401,11 +428,65 @@ void DiapasonEditor::setMiniKeyboardShown (bool shown)
     updateSize();
 }
 
+int DiapasonEditor::baseHeight() const
+{
+    return kTopH + kPageBarH + 6 * kRowH + kMargin * 3
+         + (processor.miniKeyboardShown.load() ? kKeyboardH + kMargin : 0)
+         + (processor.miniScopeShown.load() ? kMiniScopeH + kMargin : 0);
+}
+
+float& DiapasonEditor::testScale()
+{
+    static float s = 0.0f;
+    return s;
+}
+
+bool& DiapasonEditor::ignoreScreenLimit()
+{
+    static bool b = false;
+    return b;
+}
+
+float DiapasonEditor::maxScale() const
+{
+    float m = kMaxScale;
+    if (! ignoreScreenLimit())
+        if (const auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+            m = juce::jmin (m, (float) d->userArea.getWidth() / (float) kWidth, (float) d->userArea.getHeight() / (float) baseHeight());
+    return juce::jmax (kMinScale, m);
+}
+
+void DiapasonEditor::setUiScale (float scale)
+{
+    uiScale = juce::jlimit (kMinScale, maxScale(), scale);
+    updateSize();
+    refreshScaleBox();
+}
+
+void DiapasonEditor::refreshScaleBox()
+{
+    const int pct = juce::roundToInt (uiScale * 100.0f);
+    for (int i = 0; i < scaleBox.getNumItems(); ++i)
+        scaleBox.setItemEnabled (scaleBox.getItemId (i), (float) scaleBox.getItemId (i) / 100.0f <= maxScale() + 0.001f);
+    if (scaleBox.indexOfItemId (pct) >= 0)
+        scaleBox.setSelectedId (pct, juce::dontSendNotification);
+    else
+        scaleBox.setText (juce::String (pct) + "%", juce::dontSendNotification);  // 角のドラッグで決めた半端な大きさ
+}
+
 void DiapasonEditor::updateSize()
 {
-    setSize (kWidth, kTopH + kPageBarH + 6 * kRowH + kMargin * 3
-                         + (processor.miniKeyboardShown.load() ? kKeyboardH + kMargin : 0)
-                         + (processor.miniScopeShown.load() ? kMiniScopeH + kMargin : 0));
+    // 制限を変える途中で一時的に違う大きさになっても、拡大率は変えない
+    const float target = uiScale;
+    const juce::ScopedValueSetter<bool> busy (settingSize, true);
+    const int h = baseHeight();
+    const float maxS = juce::jmax (target, maxScale());
+    setResizeLimits (juce::roundToInt (kWidth * kMinScale), juce::roundToInt (h * kMinScale),
+                     juce::roundToInt (kWidth * maxS), juce::roundToInt (h * maxS));
+    if (auto* c = getConstrainer())
+        c->setFixedAspectRatio ((double) kWidth / (double) h);
+    uiScale = target;
+    setSize (juce::roundToInt (kWidth * target), juce::roundToInt (h * target));
     resized();
 }
 
@@ -456,7 +537,8 @@ void DiapasonEditor::undoOrRedo (bool redo)
 
 void DiapasonEditor::setPage (int newPage)
 {
-    page = newPage;
+    page = juce::jlimit (0, 5, newPage);
+    processor.editorPage = page;
     if (page != 0)
         closeEgZoom();
     for (size_t pg = 0; pg < 2; ++pg)
@@ -533,7 +615,7 @@ void DiapasonEditor::saveVoice()
 void DiapasonEditor::saveVoiceAs()
 {
     closeEgZoom();
-    saveDialog.setBounds (getLocalBounds());
+    saveDialog.setBounds (content.getLocalBounds());
     saveDialog.open (processor.getVoiceInfo(), processor.getVoiceFile());
 }
 
@@ -592,7 +674,7 @@ void DiapasonEditor::confirmDiscard (const juce::String& saveText, const juce::S
     closeEgZoom();
     pendingAction = std::move (action);
     pendingCancel = std::move (cancelled);
-    confirmDialog.setBounds (getLocalBounds());
+    confirmDialog.setBounds (content.getLocalBounds());
     confirmDialog.open (processor.getVoiceInfo().name, saveText, discardText);
 }
 
@@ -684,6 +766,21 @@ void DiapasonEditor::timerCallback()
                                 && focused == nullptr && juce::Process::isForegroundProcess();
     if (focusInside || standaloneIdle)
         focusKeyboard();
+
+    // 拡大率は、変わってから 1 秒ほど落ち着いたら settings.json に覚える（ドラッグ中に何度も書かない）
+    if (std::abs (uiScale - savedScale) > 0.0005f)
+    {
+        if (++scaleSaveTicks >= 15)
+        {
+            if (testScale() <= 0.0f)
+                AppSettings::setValue ("uiScale", juce::roundToInt (uiScale * 1000.0f) / 1000.0);
+            savedScale = uiScale;
+            scaleSaveTicks = 0;
+            refreshScaleBox();
+        }
+    }
+    else
+        scaleSaveTicks = 0;
 
     if (processor.getHistoryVersion() != shownHistoryVersion)
     {
@@ -801,6 +898,11 @@ void DiapasonEditor::updateOperatorColours()
 }
 
 void DiapasonEditor::paint (juce::Graphics& g)
+{
+    g.fillAll (UIColours::background);  // 拡大した中身の端数の隙間
+}
+
+void DiapasonEditor::paintContent (juce::Graphics& g)
 {
     using namespace UIColours;
     g.fillAll (background);
@@ -925,7 +1027,7 @@ void DiapasonEditor::mouseDown (const juce::MouseEvent& e)
 
 void DiapasonEditor::mouseMove (const juce::MouseEvent& e)
 {
-    if (e.eventComponent != this)
+    if (e.eventComponent != &content)
         return;
     setMouseCursor (operatorLabelAt (e.getPosition()) >= 0 ? juce::MouseCursor::PointingHandCursor
                                                          : juce::MouseCursor::NormalCursor);
@@ -933,7 +1035,18 @@ void DiapasonEditor::mouseMove (const juce::MouseEvent& e)
 
 void DiapasonEditor::resized()
 {
-    auto r = getLocalBounds().reduced (kMargin);
+    // 角のドラッグや DAW が大きさを変えたときも、幅から拡大率を決め直す
+    if (getWidth() > 0 && ! settingSize)
+        uiScale = juce::jlimit (kMinScale, kMaxScale, (float) getWidth() / (float) kWidth);
+    processor.uiScale = uiScale;
+    content.setTransform (juce::AffineTransform::scale (uiScale));
+    content.setBounds (0, 0, kWidth, baseHeight());
+    layoutContent();
+}
+
+void DiapasonEditor::layoutContent()
+{
+    auto r = content.getLocalBounds().reduced (kMargin);
 
     // 上段: 全体設定（左）と結線図（右）
     auto top = r.removeFromTop (kTopH - kMargin);
@@ -942,6 +1055,7 @@ void DiapasonEditor::resized()
     globalPanel = top;
     algorithmView.setBounds (algPanel.reduced (6));
     languageSwitch.setBounds (algPanel.getRight() - 8 - 56, algPanel.getY() + 7, 56, 18);
+    scaleBox.setBounds (languageSwitch.getX() - 6 - 70, algPanel.getY() + 5, 70, 22);
 
     auto g = globalPanel.reduced (12, 8);
     auto header = g.removeFromTop (30);
@@ -1023,8 +1137,8 @@ void DiapasonEditor::resized()
     scopeView.setBounds (rowsArea);
     library.setBounds (rowsArea);
     egZoom.setBounds (r.withHeight (6 * kRowH - 4));
-    saveDialog.setBounds (getLocalBounds());
-    confirmDialog.setBounds (getLocalBounds());
+    saveDialog.setBounds (content.getLocalBounds());
+    confirmDialog.setBounds (content.getLocalBounds());
     for (size_t op = 0; op < 6; ++op)
     {
         auto row = r.removeFromTop (kRowH).withTrimmedBottom (4);

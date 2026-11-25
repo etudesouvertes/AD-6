@@ -18,7 +18,7 @@ public:
     ~DiapasonEditor() override;
 
     void paint (juce::Graphics&) override;
-    void resized() override;
+    void resized() override;  // 大きさから拡大率を決め、中身を配置する
     void mouseDown (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
@@ -36,6 +36,13 @@ public:
     void chooseBankVoice (int index);
     VoiceConfirmDialog& getConfirmDialog() { return confirmDialog; }
     void applyLanguage();  // 言語に合わせて文言を入れ直す（切り替えはタイマーで気付いて呼ぶ。テストからも呼ぶ）
+    // 画面の拡大率（幅 1200 の配置を基準に、全体を同じ比率で拡大・縮小する）
+    static constexpr float kMinScale = 0.6f, kMaxScale = 2.0f;
+    float getUiScale() const { return uiScale; }
+    void setUiScale (float scale);  // 範囲（と画面の大きさ）に収めて大きさを変える
+    juce::Component& getContent() { return content; }  // 確認用ツール向け
+    static float& testScale();               // 確認用ツール向け: 0 より大きければ最初の拡大率（settings.json を見ない）
+    static bool& ignoreScreenLimit();        // 確認用ツール向け: 画面の大きさで拡大率を制限しない
     void saveVoiceAs();  // 「名前を付けて保存」の画面を開く  // 画面下のミニスコープ（ウィンドウの高さも変わる）
 
 private:
@@ -56,6 +63,27 @@ private:
 
     DiapasonProcessor& processor;
     DiapasonLookAndFeel lnf;
+
+    // 画面の中身（全部の部品をここに載せ、拡大率の分だけ拡大して描く）。部品より先に作り、後で壊す
+    struct Content final : public juce::Component
+    {
+        std::function<void (juce::Graphics&)> onPaint;
+        void paint (juce::Graphics& g) override
+        {
+            if (onPaint)
+                onPaint (g);
+        }
+    };
+    Content content;
+    float uiScale = 1.0f, savedScale = -1.0f;
+    int scaleSaveTicks = 0;
+    bool settingSize = false;  // updateSize の途中（大きさから拡大率を決め直さない）
+    int baseHeight() const;   // 拡大前の高さ（Mini Keyboard / Mini Scope の表示で変わる）
+    float maxScale() const;   // 画面に収まる拡大率（2 倍まで）
+    void paintContent (juce::Graphics&);
+    void layoutContent();
+    juce::ComboBox scaleBox;  // 拡大率の選択（結線図の右上、JA/EN の左）
+    void refreshScaleBox();
 
     juce::ComboBox fmModeBox, fbModeBox, syxOscBox;
     ReselectComboBox bankBox;  // 選択中の音色をもう一度選ぶと読み込み直す
@@ -120,7 +148,7 @@ private:
 
     juce::MidiKeyboardComponent keyboard;
     juce::Label pcKeyLabel;
-    juce::TooltipWindow tooltipWindow { this, 600 };
+    juce::TooltipWindow tooltipWindow { &content, 600 };
     LanguageSwitch languageSwitch;
     int shownLangVersion = -1;
     juce::ComboBox pcKeyBox;

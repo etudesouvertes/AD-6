@@ -1593,6 +1593,97 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         renderNotes (fm, {}, 0.0, 0.3);
     }
 
+    // 8g) 画面の拡大縮小
+    {
+        auto& ts = DiapasonEditor::testScale();
+        const auto kbWas = fm.miniKeyboardShown.load(), scopeWas = fm.miniScopeShown.load();
+        fm.miniKeyboardShown = true;
+        fm.miniScopeShown = true;
+        // 75% と 150% の画像（Effects ページ）
+        ts = 0.75f;
+        snapshot (fm, outDir, "voice_scale75", 5);
+        ts = 1.5f;
+        snapshot (fm, outDir, "voice_scale150", 5);
+
+        auto withEditor = [&] (std::function<void (DiapasonEditor&)> f)
+        {
+            std::unique_ptr<juce::AudioProcessorEditor> ed { fm.createEditorIfNeeded() };
+            if (auto* e = dynamic_cast<DiapasonEditor*> (ed.get()))
+                f (*e);
+            fm.editorBeingDeleted (ed.get());
+        };
+        withEditor ([&] (DiapasonEditor& e)
+        {
+            const int w1 = e.getWidth(), h1 = e.getHeight();
+            const auto base1 = e.getContent().getHeight();
+            e.setMiniKeyboardShown (false);
+            const int w2 = e.getWidth(), h2 = e.getHeight();
+            const auto base2 = e.getContent().getHeight();
+            report (U ("150%: 幅 1800、高さは中身の 1.5 倍。Mini Keyboard を隠すと縦だけ縮み、拡大率はそのまま"),
+                    w1 == 1800 && h1 == juce::roundToInt (base1 * 1.5f) && w2 == 1800 && h2 == juce::roundToInt (base2 * 1.5f) && h2 < h1
+                        && std::abs (e.getUiScale() - 1.5f) < 0.001f,
+                    juce::String (w1) + "x" + juce::String (h1) + " -> " + juce::String (w2) + "x" + juce::String (h2));
+            e.setMiniKeyboardShown (true);
+
+            // 150% でも、画面の位置と部品が正しく対応する（鍵盤の真ん中を指すと鍵盤に当たる）
+            auto& kb = e.getKeyboard();
+            e.setVisible (true);  // DAW の窓に載ったとき（見えていないと当たり判定をしない）
+            const auto centre = e.getLocalPoint (&kb, kb.getLocalBounds().getCentre());
+            auto* hit = e.getComponentAt (centre);
+            report (U ("150%: 拡大した画面の位置が部品に正しく対応する"),
+                    hit != nullptr && (hit == &kb || kb.isParentOf (hit)) && std::abs (centre.x - kb.getBounds().getCentreX() * 1.5f) < 2.0f,
+                    juce::String (centre.x) + "," + juce::String (centre.y) + " "
+                        + (hit == nullptr ? juce::String ("null") : juce::String (typeid (*hit).name())));
+
+            e.setUiScale (5.0f);
+            const float hi = e.getUiScale();
+            e.setUiScale (0.1f);
+            const float lo = e.getUiScale();
+            report (U ("拡大率は 60〜200% に収める"), std::abs (hi - 2.0f) < 0.001f && std::abs (lo - 0.6f) < 0.001f,
+                    juce::String (hi) + " / " + juce::String (lo));
+
+            // 角のドラッグ（DAW が大きさを変える）: 幅から拡大率を決める
+            e.setSize (1500, juce::roundToInt (e.getContent().getHeight() * 1.25f));
+            report (U ("大きさを変えると、幅から拡大率が決まる（1500 → 125%）"), std::abs (e.getUiScale() - 1.25f) < 0.001f
+                        && std::abs (fm.uiScale.load() - 1.25f) < 0.001f,
+                    juce::String (e.getUiScale()));
+            e.setPage (5);
+        });
+        report (U ("画面を作り直しても、見ていたページのまま"), fm.editorPage.load() == 5, juce::String (fm.editorPage.load()));
+
+        // プロジェクト（状態）に保存
+        ts = 0.0f;  // ここからは本来の順（プロジェクト → settings.json）で決める
+        const auto settingsBefore = AppSettings::fileOverride();
+        AppSettings::fileOverride() = outDir.getChildFile ("test_scale_settings.json");
+        AppSettings::fileOverride().deleteFile();
+        juce::MemoryBlock scaleState;
+        fm.getStateInformation (scaleState);
+        fm.uiScale = 0.9f;
+        fm.setStateInformation (scaleState.getData(), (int) scaleState.getSize());
+        float reopened = 0.0f;
+        withEditor ([&] (DiapasonEditor& e) { reopened = e.getUiScale(); });
+        report (U ("拡大率はプロジェクトに保存され、開き直すと戻る"), std::abs (reopened - 1.25f) < 0.001f, juce::String (reopened));
+
+        // 新しく立ち上げたとき（プロジェクトに拡大率がない）は settings.json の拡大率
+        AppSettings::setValue ("uiScale", 1.5);
+        fm.uiScale = 0.0f;
+        float fresh = 0.0f;
+        withEditor ([&] (DiapasonEditor& e) { fresh = e.getUiScale(); });
+        report (U ("新しく立ち上げると settings.json の拡大率で開く"), std::abs (fresh - 1.5f) < 0.001f, juce::String (fresh));
+
+        // 変えた拡大率は settings.json に覚える（落ち着いてから。画面を閉じるときにも）
+        withEditor ([&] (DiapasonEditor& e) { e.setUiScale (0.75f); });
+        const auto written = AppSettings::read().getProperty ("uiScale", {});
+        report (U ("変えた拡大率を settings.json に覚える"), std::abs ((double) written - 0.75) < 0.001, written.toString());
+
+        AppSettings::fileOverride() = settingsBefore;
+        ts = 1.0f;
+        fm.uiScale = 0.0f;
+        fm.editorPage = 0;
+        fm.miniKeyboardShown = kbWas;
+        fm.miniScopeShown = scopeWas;
+    }
+
     // 9) 元に戻す / やり直し
     {
         fm.initVoice();
@@ -2710,6 +2801,8 @@ int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
     FactoryVoices::autoInstallEnabled() = false;  // 画面を作っても本物の Voices に書き出さない
+    DiapasonEditor::testScale() = 1.0f;          // 画面は 100% で作る（settings.json の拡大率を見ない）
+    DiapasonEditor::ignoreScreenLimit() = true;  // この PC の画面の大きさに左右されない
 
     std::unique_ptr<juce::AudioProcessor> proc (createPluginFilter());
     proc->setPlayConfigDetails (0, 2, kSr, kBlock);
