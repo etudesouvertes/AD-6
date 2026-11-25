@@ -4,6 +4,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Algorithms.h"
 #include "DX7Envelope.h"
+#include "Modulation.h"
 #include "ParamHelp.h"
 
 namespace UIColours
@@ -602,8 +603,17 @@ public:
         }
     }
 
+    // ピッチ EG の形にする（Level 50 = 元の音程を中央に、上下に振れる。縦の幅は拡大パネルと同じ ±4 オクターブ）
+    void setPitch (bool isPitch)
+    {
+        pitch = isPitch;
+        onPts.clear();
+    }
+
     void paint (juce::Graphics& g) override
     {
+        if (onPts.empty())
+            return;
         auto area = getLocalBounds().toFloat().reduced (2.0f, 1.0f);
         g.setColour (UIColours::background);
         g.fillRoundedRectangle (area, 4.0f);
@@ -616,19 +626,29 @@ public:
         const double scale = (r.getWidth() - holdW) / total;
         const float xHold = r.getX() + (float) (std::sqrt (onTime) * scale);
         const float xOff = xHold + holdW;
-        auto y = [&] (float db) { return r.getBottom() - (db - kFloorDb) / -kFloorDb * r.getHeight(); };
+        auto y = [&] (float v)
+        {
+            const float norm = pitch ? (v + kPitchRangeOct) / (2.0f * kPitchRangeOct) : (v - kFloorDb) / -kFloorDb;
+            return r.getBottom() - juce::jlimit (0.0f, 1.0f, norm) * r.getHeight();
+        };
+        const float base = pitch ? y (0.0f) : r.getBottom();  // 塗りの基準（ピッチは元の音程の線）
 
         juce::Path curve;
-        curve.startNewSubPath (r.getX(), y (onPts.front().db));
+        curve.startNewSubPath (r.getX(), y (onPts.front().y));
         for (const auto& p : onPts)
-            curve.lineTo (r.getX() + (float) (std::sqrt (p.t) * scale), y (p.db));
+            curve.lineTo (r.getX() + (float) (std::sqrt (p.t) * scale), y (p.y));
         for (const auto& p : offPts)
-            curve.lineTo (xOff + (float) (std::sqrt (p.t) * scale), y (p.db));
+            curve.lineTo (xOff + (float) (std::sqrt (p.t) * scale), y (p.y));
         const float xEnd = xOff + (float) (std::sqrt (offTime) * scale);
 
+        if (pitch)
+        {
+            g.setColour (UIColours::track);
+            g.drawHorizontalLine ((int) std::round (base), r.getX(), r.getRight());
+        }
         juce::Path fill (curve);
-        fill.lineTo (xEnd, r.getBottom());
-        fill.lineTo (r.getX(), r.getBottom());
+        fill.lineTo (xEnd, base);
+        fill.lineTo (r.getX(), base);
         fill.closeSubPath();
         g.setColour (accent.withAlpha (0.15f));
         g.fillPath (fill);
@@ -648,9 +668,9 @@ public:
     }
 
 private:
-    static constexpr float kFloorDb = -75.0f;
+    static constexpr float kFloorDb = -75.0f, kPitchRangeOct = 4.0f;
     static constexpr double kSimRate = 1000.0, kMaxSeconds = 30.0;
-    struct Point { double t; float db; };
+    struct Point { double t; float y; };  // y = dB（音量）か オクターブ（ピッチ）
 
     static juce::String formatTime (double sec, bool capped)
     {
@@ -662,45 +682,63 @@ private:
     static float toDb (float amp) { return amp > 0.0f ? juce::jmax (kFloorDb, 20.0f * std::log10 (amp)) : kFloorDb; }
 
     // 区間を進め、形が変わるところだけ点を残す。経過秒数を返す
-    static double run (DX7Envelope& env, std::vector<Point>& pts, bool untilHold, bool& capped)
+    template <typename Env, typename ToY>
+    static double run (Env& env, ToY toY, float step, std::vector<Point>& pts, bool untilHold, bool& capped)
     {
         const int maxSteps = (int) (kMaxSeconds * kSimRate);
         int n = 0, lastStage = env.getStage();
-        float lastDb = pts.back().db;
+        float lastY = pts.back().y;
         auto running = [&] { return untilHold ? env.getStage() < 3 : env.getStage() < 4; };
         while (running() && n < maxSteps)
         {
-            const float db = toDb (env.next());
+            const float y = toY (env.next());
             ++n;
-            if (std::abs (db - lastDb) > 0.25f || env.getStage() != lastStage || ! running())
+            if (std::abs (y - lastY) > step || env.getStage() != lastStage || ! running())
             {
-                pts.push_back ({ n / kSimRate, db });
-                lastDb = db;
+                pts.push_back ({ n / kSimRate, y });
+                lastY = y;
                 lastStage = env.getStage();
             }
         }
         capped = running();
         if (capped)
-            pts.push_back ({ n / kSimRate, lastDb });
+            pts.push_back ({ n / kSimRate, lastY });
         return n / kSimRate;
+    }
+
+    template <typename Env, typename ToY>
+    void simulateWith (Env& env, ToY toY, float step, float startY)
+    {
+        onPts.assign (1, { 0.0, startY });
+        env.noteOn();
+        onTime = run (env, toY, step, onPts, true, onCapped);
+        offPts.assign (1, { 0.0, onPts.back().y });
+        env.noteOff();
+        offTime = run (env, toY, step, offPts, false, offCapped);
     }
 
     void simulate()
     {
-        DX7Envelope env;
-        env.setSampleRate (kSimRate);
-        env.setParameters (rates, levels, 127 << 5, 0); // 出力レベル99（Level 99 = 0dB）
-        onPts.assign (1, { 0.0, kFloorDb });
-        env.noteOn();
-        onTime = run (env, onPts, true, onCapped);
-        offPts.assign (1, { 0.0, onPts.back().db });
-        env.noteOff();
-        offTime = run (env, offPts, false, offCapped);
+        if (pitch)
+        {
+            // 拡大パネルのピッチ EG と同じ計算
+            DX7PitchEnvelope env;
+            env.setSampleRate (kSimRate);
+            env.setParameters (rates, levels);
+            simulateWith (env, [] (double oct) { return (float) oct; }, 0.005f, (float) DX7PitchEnvelope::levelToOctaves (levels[3]));
+        }
+        else
+        {
+            DX7Envelope env;
+            env.setSampleRate (kSimRate);
+            env.setParameters (rates, levels, 127 << 5, 0); // 出力レベル99（Level 99 = 0dB）
+            simulateWith (env, [] (float amp) { return toDb (amp); }, 0.25f, kFloorDb);
+        }
     }
 
     std::array<int, 4> rates {}, levels {};
     std::vector<Point> onPts, offPts;
     double onTime = 0.0, offTime = 0.0;
-    bool onCapped = false, offCapped = false;
+    bool onCapped = false, offCapped = false, pitch = false;
     juce::Colour accent { UIColours::modulator };
 };

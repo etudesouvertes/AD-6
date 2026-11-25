@@ -239,6 +239,12 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     egZoom.onClose = [this] { closeEgZoom(); };
     content.addChildComponent (egZoom);
 
+    // LFO / Pitch EG ページ: ピッチ EG の形
+    pitchEnvView.setPitch (true);
+    pitchEnvView.setAccent (UIColours::pitchEg);
+    pitchEnvView.onClick = [this] { openEgZoom (EGZoomPanel::kPitch); };
+    content.addChildComponent (pitchEnvView);
+
     // LFO / Pitch EG ページのノブ
     for (size_t sec = 0; sec < kModSections; ++sec)
         for (const auto& [id, title] : kModPage[sec].knobs)
@@ -375,6 +381,7 @@ void DiapasonEditor::applyLanguage()
     keySyncButton.setTooltip (ParamHelp::text ("keySync"));
     for (auto& v : envViews)
         v.setTooltip (tr ("クリックで EG を拡大して編集", "Click to enlarge and edit the EG"));
+    pitchEnvView.setTooltip (tr ("クリックでピッチ EG を拡大して編集", "Click to enlarge and edit the pitch EG"));
     miniScopeButton.setTooltip (tr ("画面下に波形とスペクトルを常に表示", "Always show the waveform and spectrum at the bottom"));
     miniKeyboardButton.setTooltip (tr ("画面下の鍵盤を表示（隠しても PC キーボードで弾けます）",
                                        "Show the keyboard at the bottom (the PC keyboard plays even when hidden)"));
@@ -404,6 +411,7 @@ void DiapasonEditor::applyLanguage()
 
 void DiapasonEditor::openEgZoom (int target)
 {
+    egZoomPage = page;
     egZoom.setTarget (target);
     egZoom.setVisible (true);
     egZoom.toFront (false);
@@ -539,7 +547,7 @@ void DiapasonEditor::setPage (int newPage)
 {
     page = juce::jlimit (0, 5, newPage);
     processor.editorPage = page;
-    if (page != 0)
+    if (page != egZoomPage)  // 開いたページ（Main か LFO / Pitch EG）を離れたら閉じる
         closeEgZoom();
     for (size_t pg = 0; pg < 2; ++pg)
         for (auto& row : opKnobs[pg])
@@ -553,6 +561,7 @@ void DiapasonEditor::setPage (int newPage)
             k->setVisible (page == 5);
     for (auto& v : envViews)
         v.setVisible (page == 0);
+    pitchEnvView.setVisible (page == 2);
     mainPageButton.setToggleState (page == 0, juce::dontSendNotification);
     scalingPageButton.setToggleState (page == 1, juce::dontSendNotification);
     modPageButton.setToggleState (page == 2, juce::dontSendNotification);
@@ -867,6 +876,13 @@ void DiapasonEditor::updateEnvelopeViews()
         }
         envViews[(size_t) op].setEnvelope (rates, levels);
     }
+    std::array<int, 4> pegRates {}, pegLevels {};
+    for (size_t i = 0; i < 4; ++i)
+    {
+        pegRates[i] = juce::roundToInt (state.getRawParameterValue ("peg_r" + juce::String (i + 1))->load());
+        pegLevels[i] = juce::roundToInt (state.getRawParameterValue ("peg_l" + juce::String (i + 1))->load());
+    }
+    pitchEnvView.setEnvelope (pegRates, pegLevels);
 }
 
 void DiapasonEditor::updateOperatorColours()
@@ -1120,6 +1136,9 @@ void DiapasonEditor::layoutContent()
             knobArea.setY (box.getY() + 24);
             for (auto& k : modKnobs[sec])
                 k->setBounds (knobArea.removeFromLeft (90).reduced (2, 2));
+            if (juce::String (kModPage[sec].title) == "PITCH EG")  // つまみの右の空きにピッチ EG の形
+                pitchEnvView.setBounds (knobArea.withTrimmedLeft (16).withTrimmedRight (6).withWidth (juce::jmin (420, knobArea.getWidth() - 22))
+                                            .withTop (box.getY() + 8).withBottom (box.getBottom() - 8));
         }
         // Effects ページ: LFO / Pitch EG ページと同じ高さの区画を上から
         auto fxArea = r.withHeight (6 * kRowH);

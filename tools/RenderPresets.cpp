@@ -1684,6 +1684,77 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         fm.miniScopeShown = scopeWas;
     }
 
+    // 8h) LFO / Pitch EG ページのピッチ EG の図（クリックで拡大パネル）
+    {
+        fm.initVoice();
+        auto viewImage = [&]
+        {
+            std::unique_ptr<juce::AudioProcessorEditor> ed { fm.createEditorIfNeeded() };
+            juce::Image img;
+            if (auto* e = dynamic_cast<DiapasonEditor*> (ed.get()))
+            {
+                e->setPage (2);
+                auto& v = e->getPitchEnvView();
+                img = v.createComponentSnapshot (v.getLocalBounds());
+            }
+            fm.editorBeingDeleted (ed.get());
+            return img;
+        };
+        auto differs = [] (const juce::Image& a, const juce::Image& b)
+        {
+            if (a.getBounds() != b.getBounds())
+                return true;
+            for (int y = 0; y < a.getHeight(); ++y)
+                for (int x = 0; x < a.getWidth(); ++x)
+                    if (a.getPixelAt (x, y) != b.getPixelAt (x, y))
+                        return true;
+            return false;
+        };
+        const auto flat = viewImage();
+        setParamValue (fm, "peg_l1", 99.0f);
+        setParamValue (fm, "peg_r1", 40.0f);
+        const auto bent = viewImage();
+        report (U ("LFO / Pitch EG ページにピッチ EG の図が出て、つまみを変えると図も変わる"),
+                flat.isValid() && flat.getWidth() > 200 && flat.getHeight() > 40 && differs (flat, bent),
+                juce::String (flat.getWidth()) + "x" + juce::String (flat.getHeight()));
+
+        std::unique_ptr<juce::AudioProcessorEditor> ed { fm.createEditorIfNeeded() };
+        if (auto* e = dynamic_cast<DiapasonEditor*> (ed.get()))
+        {
+            e->setPage (2);
+            auto& v = e->getPitchEnvView();
+            bool clear = v.isVisible();  // つまみと重ならない
+            for (auto* c : e->getContent().getChildren())
+                if (dynamic_cast<Knob*> (c) != nullptr && c->isVisible() && c->getBounds().intersects (v.getBounds()))
+                    clear = false;
+            report (U ("ピッチ EG の図はつまみと重ならない"), clear, v.getBounds().toString());
+
+            v.onClick();
+            const bool opened = e->getEgZoom().isVisible() && e->getEgZoom().getTarget() == EGZoomPanel::kPitch;
+            e->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+            report (U ("図をクリックすると拡大パネルが PITCH で開き、Esc で閉じると LFO ページのまま"),
+                    opened && ! e->getEgZoom().isVisible() && fm.editorPage.load() == 2, "");
+
+            v.onClick();
+            e->setPage (5);
+            const bool closedOnOther = ! e->getEgZoom().isVisible();
+            e->setPage (2);
+            v.onClick();
+            e->setPage (0);
+            report (U ("ほかのページ（Effects・Main）に移ると拡大パネルは閉じる"), closedOnOther && ! e->getEgZoom().isVisible(), "");
+            e->openEgZoom (0);  // Main から開いたものは Main のまま
+            e->setPage (0);
+            report (U ("Main から開いた拡大パネルは Main ではそのまま"), e->getEgZoom().isVisible(), "");
+        }
+        fm.editorBeingDeleted (ed.get());
+        ed.reset();
+        snapshot (fm, outDir, "voice_pitchview", 2);
+        snapshot (fm, outDir, "voice_pitchzoom", 2, EGZoomPanel::kPitch);
+        fm.editorPage = 0;
+        fm.initVoice();
+        fm.clearHistory();
+    }
+
     // 9) 元に戻す / やり直し
     {
         fm.initVoice();
