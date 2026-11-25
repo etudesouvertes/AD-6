@@ -1161,6 +1161,237 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         renderNotes (fm, {}, 0.0, 0.3);
     }
 
+    // 8e) トレモロ / オートパン
+    {
+        // A4 を押したまま鳴らし、左右の出力を集める
+        auto hold = [&] (double seconds)
+        {
+            renderNotes (fm, {}, 0.0, 0.3);
+            std::vector<float> L, R;
+            juce::MidiBuffer midi;
+            juce::AudioBuffer<float> buf (2, kBlock);
+            const int blocks = (int) (seconds * kSr / kBlock);
+            for (int b = 0; b < blocks; ++b)
+            {
+                midi.clear();
+                if (b == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 69, (juce::uint8) 100), 0);
+                if (b == blocks - 1)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, 69), 0);
+                buf.clear();
+                fm.processBlock (buf, midi);
+                for (int i = 0; i < kBlock; ++i)
+                {
+                    L.push_back (buf.getSample (0, i));
+                    R.push_back (buf.getSample (1, i));
+                }
+            }
+            return std::pair<std::vector<float>, std::vector<float>> { L, R };
+        };
+        // 10 ms ごとの RMS（0.2 秒から、離す前まで）
+        auto envelope = [&] (const std::vector<float>& x)
+        {
+            std::vector<double> e;
+            const auto win = (size_t) (0.01 * kSr);
+            for (size_t i = (size_t) (0.2 * kSr); i + win + (size_t) kBlock < x.size(); i += win)
+            {
+                double sum = 0.0;
+                for (size_t k = 0; k < win; ++k)
+                    sum += (double) x[i + k] * x[i + k];
+                e.push_back (std::sqrt (sum / (double) win));
+            }
+            return e;
+        };
+        // 揺れの速さ: 平均を下から上へ横切る間隔から（Hz）
+        auto wobbleHz = [] (const std::vector<double>& e)
+        {
+            double mean = 0.0;
+            for (auto v : e)
+                mean += v;
+            mean /= (double) juce::jmax ((size_t) 1, e.size());
+            int first = -1, last = -1, n = 0;
+            for (size_t i = 1; i < e.size(); ++i)
+                if (e[i - 1] < mean && e[i] >= mean)
+                {
+                    if (first < 0)
+                        first = (int) i;
+                    else
+                        ++n;
+                    last = (int) i;
+                }
+            return n > 0 ? n / ((last - first) * 0.01) : 0.0;
+        };
+        auto minMax = [] (const std::vector<double>& e)
+        {
+            return std::pair<double, double> { *std::min_element (e.begin(), e.end()), *std::max_element (e.begin(), e.end()) };
+        };
+        // 揺れの幅のうち、上下の端の 15% に入っている割合（矩形に近いほど大きい）
+        auto edgeShare = [] (const std::vector<double>& e)
+        {
+            const double lo = *std::min_element (e.begin(), e.end()), hi = *std::max_element (e.begin(), e.end());
+            int n = 0;
+            for (auto v : e)
+                if (v < lo + (hi - lo) * 0.15 || v > hi - (hi - lo) * 0.15)
+                    ++n;
+            return (double) n / (double) e.size();
+        };
+        auto maxAbsDiff = [] (const std::vector<float>& a, const std::vector<float>& b)
+        {
+            float d = 0.0f;
+            for (size_t i = 0; i < std::min (a.size(), b.size()); ++i)
+                d = std::max (d, std::abs (a[i] - b[i]));
+            return d;
+        };
+
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "fxEnable", 1.0f);
+        const auto dry = hold (1.6);
+
+        setParamValue (fm, "tremoloOn", 1.0f);
+        setParamValue (fm, "tremoloMode", 0.0f);  // Tremolo
+        setParamValue (fm, "tremoloRate", 4.0f);
+        setParamValue (fm, "tremoloDepth", 100.0f);
+        const auto t1 = hold (1.6);
+        const auto e1 = envelope (t1.first);
+        const auto [lo1, hi1] = minMax (e1);
+        report (U ("Tremolo: 4 Hz で音量が揺れ、Depth 100% でほぼ 0 まで下がる"),
+                std::abs (wobbleHz (e1) - 4.0) < 0.3 && lo1 < hi1 * 0.1 && maxAbsDiff (t1.first, t1.second) == 0.0f,
+                juce::String (wobbleHz (e1), 2) + " Hz / " + juce::String (lo1 / hi1, 3));
+
+        setParamValue (fm, "tremoloDepth", 0.0f);
+        const auto t0 = hold (1.6);
+        report (U ("Tremolo Depth 0: 元の音のまま"), maxAbsDiff (t0.first, dry.first) < 1.0e-5f, juce::String (maxAbsDiff (t0.first, dry.first)));
+        setParamValue (fm, "tremoloDepth", 100.0f);
+
+        setParamValue (fm, "tremoloShape", 100.0f);
+        const auto ts = hold (1.6);
+        const double share0 = edgeShare (e1), share1 = edgeShare (envelope (ts.first));
+        report (U ("Shape 100%: 揺れが矩形に近づく（端にいる時間が増える）"), share1 > share0 + 0.2,
+                juce::String (share0, 2) + " -> " + juce::String (share1, 2));
+        setParamValue (fm, "tremoloShape", 0.0f);
+
+        setParamValue (fm, "tremoloSync", (float) Fx::tremoloSyncNames().indexOf ("1/4"));
+        const auto tsync = hold (1.6);
+        report (U ("Tremolo Sync 1/4: 120 BPM で 2 Hz"), std::abs (wobbleHz (envelope (tsync.first)) - 2.0) < 0.2,
+                juce::String (wobbleHz (envelope (tsync.first)), 2) + " Hz");
+        setParamValue (fm, "tremoloSync", 0.0f);
+
+        // 再生中は曲の拍の位置に合わせる: 120 BPM・1/4 で、音量の山は拍の 1/4 の位置（0.125 + 0.5k 秒）
+        {
+            struct TestPlayHead final : public juce::AudioPlayHead
+            {
+                double ppq = 0.0;
+                juce::Optional<PositionInfo> getPosition() const override
+                {
+                    PositionInfo info;
+                    info.setBpm (120.0);
+                    info.setPpqPosition (ppq);
+                    info.setIsPlaying (true);
+                    return info;
+                }
+            } head;
+            setParamValue (fm, "tremoloSync", (float) Fx::tremoloSyncNames().indexOf ("1/4"));
+            renderNotes (fm, {}, 0.0, 0.3);
+            fm.setPlayHead (&head);
+            head.ppq = 3.3;  // 拍の途中から再生を始める
+            std::vector<float> L;
+            juce::MidiBuffer midi;
+            juce::AudioBuffer<float> buf (2, kBlock);
+            const int blocks = (int) (1.2 * kSr / kBlock);
+            for (int b = 0; b < blocks; ++b)
+            {
+                midi.clear();
+                if (b == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 69, (juce::uint8) 100), 0);
+                if (b == blocks - 1)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, 69), 0);
+                buf.clear();
+                fm.processBlock (buf, midi);
+                head.ppq += kBlock / kSr * 2.0;
+                for (int i = 0; i < kBlock; ++i)
+                    L.push_back (buf.getSample (0, i));
+            }
+            fm.setPlayHead (nullptr);
+            setParamValue (fm, "tremoloSync", 0.0f);
+            // 0.5〜1.0 秒の山の位置を、曲の拍（3.3 拍から始まる）で表す
+            const auto win = (size_t) (0.005 * kSr);
+            double best = -1.0, bestT = 0.0;
+            for (size_t i = (size_t) (0.5 * kSr); i + win < (size_t) (1.0 * kSr); i += win)
+            {
+                double e = 0.0;
+                for (size_t k = 0; k < win; ++k)
+                    e += (double) L[i + k] * L[i + k];
+                if (e > best)
+                {
+                    best = e;
+                    bestT = ((double) i + win * 0.5) / kSr;
+                }
+            }
+            const double beat = 3.3 + bestT * 2.0, frac = beat - std::floor (beat);
+            report (U ("Tremolo Sync: 再生中は曲の拍の位置に揺れを合わせる（山は拍の 1/4 の位置）"), std::abs (frac - 0.25) < 0.03,
+                    juce::String (beat, 3));
+        }
+
+        // Auto-Pan: 左右が逆に動き、左右を合わせたパワーはほぼ一定
+        setParamValue (fm, "tremoloMode", 1.0f);
+        const auto ap = hold (1.6);
+        const auto eL = envelope (ap.first), eR = envelope (ap.second);
+        double corr = 0.0, mL = 0.0, mR = 0.0, pLo = 1e9, pHi = 0.0;
+        for (size_t i = 0; i < eL.size(); ++i)
+        {
+            mL += eL[i];
+            mR += eR[i];
+        }
+        mL /= (double) eL.size();
+        mR /= (double) eR.size();
+        double vL = 0.0, vR = 0.0;
+        for (size_t i = 0; i < eL.size(); ++i)
+        {
+            corr += (eL[i] - mL) * (eR[i] - mR);
+            vL += (eL[i] - mL) * (eL[i] - mL);
+            vR += (eR[i] - mR) * (eR[i] - mR);
+            const double pw = eL[i] * eL[i] + eR[i] * eR[i];
+            pLo = std::min (pLo, pw);
+            pHi = std::max (pHi, pw);
+        }
+        corr /= std::sqrt (vL * vR) + 1e-12;
+        report (U ("Auto-Pan: 左右が逆に動き（相関 −1 近く）、合わせたパワーはほぼ一定"),
+                corr < -0.9 && pHi / pLo < 1.1 && std::abs (wobbleHz (eL) - 4.0) < 0.3,
+                juce::String (corr, 3) + " / " + juce::String (pHi / pLo, 3));
+
+        // FX Off ならトレモロも止まる
+        setParamValue (fm, "fxEnable", 0.0f);
+        const auto off = hold (1.6);
+        report (U ("FX Off ならトレモロも止まる（エフェクトなしと一致）"),
+                maxAbsDiff (off.first, dry.first) == 0.0f && maxAbsDiff (off.second, dry.second) == 0.0f, "");
+        setParamValue (fm, "fxEnable", 1.0f);
+
+        // 保存・古いファイル・Init
+        setParamValue (fm, "tremoloRate", 5.5f);
+        const auto tf = outDir.getChildFile ("test_tremolo.hfm");
+        VoiceFile::Info ti;
+        ti.name = "Trem";
+        fm.saveVoice (tf, ti, msg);
+        fm.initVoice();
+        report (U ("Init でトレモロは Off"), raw ("tremoloOn") == 0.0f, "");
+        fm.loadVoice (tf, msg);
+        report (U ("トレモロを音色に保存"),
+                raw ("tremoloOn") == 1.0f && raw ("tremoloMode") == 1.0f && std::abs (raw ("tremoloRate") - 5.5f) < 0.01f
+                    && std::abs (raw ("tremoloDepth") - 100.0f) < 0.01f, "");
+        auto parsed = juce::JSON::parse (tf.loadFileAsString());
+        for (auto* id : { "tremoloOn", "tremoloMode", "tremoloRate", "tremoloSync", "tremoloDepth", "tremoloShape" })
+            parsed.getProperty ("params", {}).getDynamicObject()->removeProperty (id);
+        const auto old = outDir.getChildFile ("test_tremolo_old.hfm");
+        old.replaceWithText (juce::JSON::toString (parsed));
+        fm.loadVoice (old, msg);
+        report (U ("トレモロの値の無い古いファイルは Off、足りない値として知らせない"),
+                raw ("tremoloOn") == 0.0f && ! msg.contains (U ("足りない")), msg);
+        fm.initVoice();
+        fm.clearHistory();
+        renderNotes (fm, {}, 0.0, 0.3);
+    }
+
     // 9) 元に戻す / やり直し
     {
         fm.initVoice();

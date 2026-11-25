@@ -5,7 +5,7 @@
 #include <cmath>
 #include <vector>
 
-// 出口のエフェクト（Chorus → Delay）。1 サンプルずつ左右を処理する。
+// 出口のエフェクト（Tremolo → Chorus → Delay）。1 サンプルずつ左右を処理する。
 //   各エフェクトは On / Off を短いフェードでつなぐ。Off でフェードが終わっていれば処理を飛ばす（音は素通し）
 namespace Fx
 {
@@ -60,6 +60,53 @@ struct Fade
             cur = std::max (target, cur - step);
         return cur;
     }
+};
+
+// トレモロ / オートパン。揺れはふだん回り続け、テンポに合わせるときは曲の拍の位置に合わせる
+class Tremolo
+{
+public:
+    void prepare (double sampleRate)
+    {
+        fs = sampleRate;
+        phase = 0.0;
+    }
+    void set (double rateHz, bool autoPanIn, float depth01, float shape01)
+    {
+        inc = rateHz / fs;
+        autoPan = autoPanIn;
+        depth = depth01;
+        k = 0.01f + shape01 * 12.0f;  // 大きいほど矩形に近い
+        norm = 1.0f / std::tanh (k);
+        soft = shape01 < 0.001f;
+    }
+    void setPhase (double p) { phase = p - std::floor (p); }
+    void process (float& L, float& R)
+    {
+        const float s = (float) std::sin (juce::MathConstants<double>::twoPi * phase);
+        phase += inc;
+        if (phase >= 1.0)
+            phase -= 1.0;
+        const float w = soft ? s : std::tanh (k * s) * norm;  // -1〜1
+        if (autoPan)
+        {
+            // 等パワーで左右に振る（中央で左右とも 1）
+            const float angle = (depth * w + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
+            L *= juce::MathConstants<float>::sqrt2 * std::cos (angle);
+            R *= juce::MathConstants<float>::sqrt2 * std::sin (angle);
+        }
+        else
+        {
+            const float g = 1.0f - depth * 0.5f * (1.0f - w);  // 1 − Depth 〜 1
+            L *= g;
+            R *= g;
+        }
+    }
+
+private:
+    double fs = 44100.0, phase = 0.0, inc = 0.0;
+    float depth = 0.5f, k = 0.01f, norm = 1.0f;
+    bool autoPan = true, soft = true;
 };
 
 // ステレオコーラス: 左右の遅延線を逆の位相で揺らす
@@ -173,9 +220,25 @@ inline double delaySyncBeats (int index)
     return b[juce::jlimit (0, (int) std::size (b) - 1, index)];
 }
 
+// トレモロの速さ（1 周の拍数）。0 番は Off
+inline const juce::StringArray& tremoloSyncNames()
+{
+    static const juce::StringArray n { "Off", "1/1", "1/2", "1/4 D", "1/4", "1/4 T", "1/8 D", "1/8", "1/8 T", "1/16 D", "1/16", "1/16 T" };
+    return n;
+}
+inline double tremoloSyncBeats (int index)
+{
+    static constexpr double b[] = { 0.0, 4.0, 2.0, 1.5, 1.0, 2.0 / 3.0, 0.75, 0.5, 1.0 / 3.0, 0.375, 0.25, 1.0 / 6.0 };
+    return b[juce::jlimit (0, (int) std::size (b) - 1, index)];
+}
+
 struct Params
 {
     bool enabled = true;  // 全体のスイッチ
+    bool tremoloOn = false, tremoloAutoPan = true;
+    double tremoloRate = 4.0;
+    double tremoloPhase = -1.0;  // 0 以上なら、このブロックの頭で揺れの位置を合わせる（曲の拍に合わせるとき）
+    float tremoloDepth = 0.5f, tremoloShape = 0.0f;
     bool chorusOn = false;
     float chorusRate = 0.6f, chorusDepth = 0.5f, chorusMix = 0.5f;
     bool delayOn = false;
@@ -189,9 +252,10 @@ class Chain
 public:
     void prepare (double sampleRate)
     {
+        tremolo.prepare (sampleRate);
         chorus.prepare (sampleRate);
         delay.prepare (sampleRate);
-        for (auto* f : { &chorusFade, &delayFade })
+        for (auto* f : { &tremoloFade, &chorusFade, &delayFade })
         {
             f->step = (float) (1.0 / (0.02 * sampleRate));  // 20 ms
             f->cur = f->target;  // 準備し直したときはフェードしない
@@ -199,14 +263,19 @@ public:
     }
     void set (const Params& p)
     {
+        tremolo.set (p.tremoloRate, p.tremoloAutoPan, p.tremoloDepth, p.tremoloShape);
+        if (p.tremoloPhase >= 0.0)
+            tremolo.setPhase (p.tremoloPhase);
         chorus.set (p.chorusRate, p.chorusDepth, p.chorusMix);
         delay.set (p.delaySeconds, p.delayFeedback, p.delayTone, p.delayPingPong, p.delayMix);
+        setTarget (tremoloFade, p.enabled && p.tremoloOn, [] {});
         setTarget (chorusFade, p.enabled && p.chorusOn, [this] { chorus.clear(); });
         setTarget (delayFade, p.enabled && p.delayOn, [this] { delay.clear(); });
     }
-    bool idle() const { return chorusFade.idle() && delayFade.idle(); }
+    bool idle() const { return tremoloFade.idle() && chorusFade.idle() && delayFade.idle(); }
     void process (float& L, float& R)
     {
+        run (tremolo, tremoloFade, L, R);
         run (chorus, chorusFade, L, R);
         run (delay, delayFade, L, R);
     }
@@ -231,8 +300,9 @@ private:
         f.target = on ? 1.0f : 0.0f;
     }
 
+    Tremolo tremolo;
     Chorus chorus;
     Delay delay;
-    Fade chorusFade, delayFade;
+    Fade tremoloFade, chorusFade, delayFade;
 };
 } // namespace Fx

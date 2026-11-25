@@ -215,7 +215,14 @@ private:
     Fx::Chain fxChain;
     Fx::Params fxParams() const;
     double hostBpm = 120.0;
+    double hostPpq = -1.0;  // 再生中の曲の位置（拍）。止まっている・分からないときは -1
     std::atomic<float>* fxEnableRaw {};
+    std::atomic<float>* tremoloOnRaw {};
+    std::atomic<float>* tremoloModeRaw {};
+    std::atomic<float>* tremoloRateRaw {};
+    std::atomic<float>* tremoloSyncRaw {};
+    std::atomic<float>* tremoloDepthRaw {};
+    std::atomic<float>* tremoloShapeRaw {};
     std::atomic<float>* chorusOnRaw {};
     std::atomic<float>* chorusRateRaw {};
     std::atomic<float>* chorusDepthRaw {};

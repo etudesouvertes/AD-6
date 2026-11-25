@@ -35,6 +35,12 @@ DiapasonProcessor::DiapasonProcessor()
     mwPitchRaw       = apvts.getRawParameterValue ("mwPitch");
     mwAmpRaw         = apvts.getRawParameterValue ("mwAmp");
     fxEnableRaw      = apvts.getRawParameterValue ("fxEnable");
+    tremoloOnRaw     = apvts.getRawParameterValue ("tremoloOn");
+    tremoloModeRaw   = apvts.getRawParameterValue ("tremoloMode");
+    tremoloRateRaw   = apvts.getRawParameterValue ("tremoloRate");
+    tremoloSyncRaw   = apvts.getRawParameterValue ("tremoloSync");
+    tremoloDepthRaw  = apvts.getRawParameterValue ("tremoloDepth");
+    tremoloShapeRaw  = apvts.getRawParameterValue ("tremoloShape");
     chorusOnRaw      = apvts.getRawParameterValue ("chorusOn");
     chorusRateRaw    = apvts.getRawParameterValue ("chorusRate");
     chorusDepthRaw   = apvts.getRawParameterValue ("chorusDepth");
@@ -136,6 +142,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout DiapasonProcessor::createLay
     };
     auto fx = std::make_unique<AudioProcessorParameterGroup> ("fx", "Effects", "|");
     fx->addChild (makeSwitch ("fxEnable", "FX", 1));
+    fx->addChild (makeSwitch ("tremoloOn", "Tremolo On", 0));
+    fx->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "tremoloMode", 1 }, "Tremolo Mode",
+                                                          StringArray { "Tremolo", "Auto-Pan" }, 1));
+    fx->addChild (makeFloat ("tremoloRate", "Tremolo Rate", { 0.1f, 10.0f, 0.01f, 0.5f }, 4.0f, "Hz"));
+    fx->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "tremoloSync", 1 }, "Tremolo Sync", Fx::tremoloSyncNames(), 0));
+    fx->addChild (makeFloat ("tremoloDepth", "Tremolo Depth", { 0.0f, 100.0f, 0.1f }, 50.0f, "%"));
+    fx->addChild (makeFloat ("tremoloShape", "Tremolo Shape", { 0.0f, 100.0f, 0.1f }, 0.0f, "%"));
     fx->addChild (makeSwitch ("chorusOn", "Chorus On", 0));
     fx->addChild (makeFloat ("chorusRate", "Chorus Rate", { 0.05f, 5.0f, 0.01f, 0.5f }, 0.6f, "Hz"));
     fx->addChild (makeFloat ("chorusDepth", "Chorus Depth", { 0.0f, 100.0f, 0.1f }, 50.0f, "%"));
@@ -618,7 +631,7 @@ std::vector<std::pair<juce::String, float>> DiapasonProcessor::syxVoiceValues (c
     setParam ("fbMode", 0.0f);
     setParam ("volume", 0.0f);  // DX7 には無い。前の音色の音量を残さない
     setParam ("bendRange", 2.0f);
-    for (auto* c : { "atPitch", "atAmp", "bcPitch", "bcAmp", "chorusOn", "delayOn" })  // DX7 の音色データには無い
+    for (auto* c : { "atPitch", "atAmp", "bcPitch", "bcAmp", "tremoloOn", "chorusOn", "delayOn" })  // DX7 の音色データには無い
         setParam (c, 0.0f);
 
     setParam ("lfoSpeed", at (Off::lfoSpeed, 99));
@@ -684,6 +697,19 @@ Fx::Params DiapasonProcessor::fxParams() const
 {
     Fx::Params p;
     p.enabled = fxEnableRaw->load() > 0.5f;
+    p.tremoloOn = tremoloOnRaw->load() > 0.5f;
+    p.tremoloAutoPan = tremoloModeRaw->load() > 0.5f;
+    if (const int tsync = (int) std::lround (tremoloSyncRaw->load()); tsync > 0)
+    {
+        const double beats = Fx::tremoloSyncBeats (tsync);
+        p.tremoloRate = hostBpm / 60.0 / beats;
+        if (hostPpq >= 0.0)
+            p.tremoloPhase = hostPpq / beats;  // 曲の拍の位置に合わせる
+    }
+    else
+        p.tremoloRate = tremoloRateRaw->load();
+    p.tremoloDepth = tremoloDepthRaw->load() * 0.01f;
+    p.tremoloShape = tremoloShapeRaw->load() * 0.01f;
     p.chorusOn = chorusOnRaw->load() > 0.5f;
     p.chorusRate = chorusRateRaw->load();
     p.chorusDepth = chorusDepthRaw->load() * 0.01f;
@@ -742,10 +768,15 @@ void DiapasonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     gainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (gainRaw->load() + volumeRaw->load()));
     volumeSmoothed.setTargetValue (juce::Decibels::decibelsToGain (volumeRaw->load()));
     masterSmoothed.setTargetValue (juce::Decibels::decibelsToGain (gainRaw->load()));
+    hostPpq = -1.0;
     if (auto* ph = getPlayHead())
         if (const auto pos = ph->getPosition())
+        {
             if (const auto bpm = pos->getBpm(); bpm.hasValue() && *bpm > 0.0)
                 hostBpm = *bpm;
+            if (const auto ppq = pos->getPpqPosition(); ppq.hasValue() && pos->getIsPlaying() && *ppq >= 0.0)
+                hostPpq = *ppq;
+        }
     fxChain.set (fxParams());
 
     if (fxChain.idle())

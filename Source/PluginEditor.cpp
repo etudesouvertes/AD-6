@@ -34,6 +34,8 @@ const ModSection kModPage[] = {
 };
 // Effects ページ
 const ModSection kFxPage[] = {
+    { "TREMOLO", { { "tremoloOn", "On" }, { "tremoloMode", "Mode" }, { "tremoloRate", "Rate" }, { "tremoloSync", "Sync" },
+                   { "tremoloDepth", "Depth" }, { "tremoloShape", "Shape" } } },
     { "CHORUS", { { "chorusOn", "On" }, { "chorusRate", "Rate" }, { "chorusDepth", "Depth" }, { "chorusMix", "Mix" } } },
     { "DELAY", { { "delayOn", "On" }, { "delayTime", "Time" }, { "delaySync", "Sync" }, { "delayFeedback", "Feedback" },
                  { "delayTone", "Tone" }, { "delayPingPong", "Ping-Pong" }, { "delayMix", "Mix" } } },
