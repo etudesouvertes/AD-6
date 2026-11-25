@@ -78,7 +78,7 @@ private:
     AlgorithmView algorithmView;
 
     juce::TextButton mainPageButton { "Main" }, scalingPageButton { "Keyboard / Osc" }, modPageButton { "LFO / Pitch EG" }, scopePageButton { "Scope" },
-        libraryPageButton { "Library" };
+        libraryPageButton { "Library" }, fxPageButton { "Effects" };
     LibraryView library;       // Library ページ: 音色ファイルの一覧
     juce::File pendingLoad;    // 確認待ちの音色
     std::function<void()> afterSave;        // 「名前を付けて保存」が済んだらすること
@@ -96,6 +96,10 @@ private:
     static constexpr int kModSections = 4;
     std::array<std::vector<std::unique_ptr<Knob>>, kModSections> modKnobs;
     std::array<juce::Rectangle<int>, kModSections> modSectionBounds;
+    // Effects ページ: [区画] のノブ
+    static constexpr int kFxSections = 2;
+    std::array<std::vector<std::unique_ptr<Knob>>, kFxSections> fxKnobs;
+    std::array<juce::Rectangle<int>, kFxSections> fxSectionBounds;
     EGZoomPanel egZoom;   // Main ページ: EG の拡大パネル
     ScopeView scopeView;  // Scope ページ: 出力の波形とスペクトル
     ScopeView miniScope;  // 画面下に常に表示する小さいスコープ

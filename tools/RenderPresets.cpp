@@ -582,6 +582,8 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
     juce::String msg;
     report (U ("保存"), fm.saveVoice (file, info, msg), msg);
     report (U ("保存直後は編集なし"), ! fm.isVoiceModified(), "");
+    setParamValue (fm, "fxEnable", 0.0f);  // ディレイの残りやコーラスの揺れの位置で音が変わらないよう、比べる間は止める
+    renderNotes (fm, {}, 0.0, 0.1);
     const auto ref = renderNotes (fm, { 60, 64, 67 }, 0.5, 0.5);
     randomise();
     setParamValue (fm, "voices", 5.0f);
@@ -603,6 +605,7 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         audioDiff = juce::jmax (audioDiff, std::abs (ref.getSample (0, i) - again.getSample (0, i)));
     report (U ("読み込み直した音が元と同じ"), audioDiff < 1.0e-3f * juce::jmax (1.0f, ref.getMagnitude (0, 0, ref.getNumSamples())),
             juce::String (audioDiff, 6));
+    setParamValue (fm, "fxEnable", 1.0f);
     setParamValue (fm, "voices", 16.0f);
     setParamValue (fm, "masterGain", -12.0f);
     fm.loadVoice (file, msg);
@@ -1022,6 +1025,142 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         fm.clearHistory();
     }
 
+    // 8d) エフェクト（Chorus・Delay）と全体のスイッチ
+    {
+        // A4 を 50 ms 鳴らして離し、左右の出力を集める
+        auto play = [&] (double seconds)
+        {
+            renderNotes (fm, {}, 0.0, 0.3);  // 前の音・フェードを終わらせる
+            std::vector<float> L, R;
+            juce::MidiBuffer midi;
+            juce::AudioBuffer<float> buf (2, kBlock);
+            const int blocks = (int) (seconds * kSr / kBlock), offBlock = (int) (0.05 * kSr / kBlock);
+            for (int b = 0; b < blocks; ++b)
+            {
+                midi.clear();
+                if (b == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 69, (juce::uint8) 100), 0);
+                if (b == offBlock)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, 69), 0);
+                buf.clear();
+                fm.processBlock (buf, midi);
+                for (int i = 0; i < kBlock; ++i)
+                {
+                    L.push_back (buf.getSample (0, i));
+                    R.push_back (buf.getSample (1, i));
+                }
+            }
+            return std::pair<std::vector<float>, std::vector<float>> { L, R };
+        };
+        auto rms = [&] (const std::vector<float>& x, double from, double to)
+        {
+            const auto a = (size_t) (from * kSr), b = std::min (x.size(), (size_t) (to * kSr));
+            double e = 0.0;
+            for (size_t i = a; i < b; ++i)
+                e += (double) x[i] * x[i];
+            return b > a ? std::sqrt (e / (double) (b - a)) : 0.0;
+        };
+        auto maxAbsDiff = [] (const std::vector<float>& a, const std::vector<float>& b)
+        {
+            float d = 0.0f;
+            for (size_t i = 0; i < std::min (a.size(), b.size()); ++i)
+                d = std::max (d, std::abs (a[i] - b[i]));
+            return d;
+        };
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "fxEnable", 1.0f);
+        const auto dry = play (1.0);
+        const double dryLevel = rms (dry.first, 0.0, 0.05);
+
+        // Delay: 200 ms、返りは 1 回（Feedback 0）
+        setParamValue (fm, "delayOn", 1.0f);
+        setParamValue (fm, "delayTime", 200.0f);
+        setParamValue (fm, "delayFeedback", 0.0f);
+        setParamValue (fm, "delayMix", 50.0f);
+        const auto d1 = play (1.0);
+        const double before = rms (d1.first, 0.12, 0.19), echo = rms (d1.first, 0.2, 0.25), after = rms (d1.first, 0.4, 0.6);
+        report (U ("Delay 200 ms: 返りが 200 ms 後に来て、Feedback 0 なら 1 回だけ"),
+                before < dryLevel * 0.01 && echo > dryLevel * 0.3 && after < dryLevel * 0.01,
+                juce::String (dryLevel, 4) + " / " + juce::String (before, 5) + " / " + juce::String (echo, 4) + " / " + juce::String (after, 5));
+
+        // Sync 1/4（テンポが分からないので 120 BPM → 500 ms）
+        setParamValue (fm, "delaySync", (float) Fx::delaySyncNames().indexOf ("1/4"));
+        const auto d2 = play (1.0);
+        report (U ("Delay Sync 1/4: 120 BPM で 500 ms"),
+                rms (d2.first, 0.12, 0.48) < dryLevel * 0.01 && rms (d2.first, 0.5, 0.55) > dryLevel * 0.3,
+                juce::String (rms (d2.first, 0.12, 0.48), 5) + " / " + juce::String (rms (d2.first, 0.5, 0.55), 4));
+        setParamValue (fm, "delaySync", 0.0f);
+
+        // Ping-Pong: 1 回目の返りは左、2 回目は右
+        setParamValue (fm, "delayPingPong", 1.0f);
+        setParamValue (fm, "delayFeedback", 50.0f);
+        const auto d3 = play (1.0);
+        const double l1 = rms (d3.first, 0.2, 0.25), r1 = rms (d3.second, 0.2, 0.25);
+        const double l2 = rms (d3.first, 0.4, 0.45), r2 = rms (d3.second, 0.4, 0.45);
+        report (U ("Ping-Pong: 返りが左 → 右と交互に来る"), l1 > r1 * 10.0 && r2 > l2 * 10.0 && r2 > 0.0,
+                juce::String (l1, 4) + "/" + juce::String (r1, 5) + "  " + juce::String (l2, 5) + "/" + juce::String (r2, 4));
+        setParamValue (fm, "delayPingPong", 0.0f);
+        report (U ("DAW に知らせる余韻の長さ（Delay On のとき）"), fm.getTailLengthSeconds() > 1.0,
+                juce::String (fm.getTailLengthSeconds(), 2));
+
+        // 全体のスイッチ Off: エフェクトが On でも、出力はエフェクトなしと同じ
+        setParamValue (fm, "chorusOn", 1.0f);
+        setParamValue (fm, "fxEnable", 0.0f);
+        const auto bypass = play (1.0);
+        report (U ("FX Off: 音色のエフェクトが On でも素通し（エフェクトなしと一致）"),
+                maxAbsDiff (bypass.first, dry.first) == 0.0f && maxAbsDiff (bypass.second, dry.second) == 0.0f && fm.getTailLengthSeconds() == 0.0,
+                juce::String (maxAbsDiff (bypass.first, dry.first)));
+        setParamValue (fm, "fxEnable", 1.0f);
+        setParamValue (fm, "delayOn", 0.0f);
+
+        // Chorus: 左右に差が出る（エフェクトなしでは左右同じ）
+        const auto ch = play (0.5);
+        report (U ("Chorus: 左右の音に差が出る（なしでは同じ）"),
+                maxAbsDiff (dry.first, dry.second) == 0.0f && maxAbsDiff (ch.first, ch.second) > 0.01f,
+                juce::String (maxAbsDiff (dry.first, dry.second)) + " / " + juce::String (maxAbsDiff (ch.first, ch.second), 4));
+        setParamValue (fm, "chorusMix", 0.0f);
+        const auto ch0 = play (0.5);
+        report (U ("Chorus Mix 0: 元の音のまま"), maxAbsDiff (ch0.first, dry.first) < 1.0e-5f, juce::String (maxAbsDiff (ch0.first, dry.first)));
+
+        // 保存: エフェクトは音色に、全体のスイッチは音色に入れない
+        setParamValue (fm, "chorusMix", 40.0f);
+        setParamValue (fm, "delayOn", 1.0f);
+        setParamValue (fm, "delayTime", 420.0f);
+        setParamValue (fm, "fxEnable", 0.0f);
+        const auto ef = outDir.getChildFile ("test_fx.hfm");
+        VoiceFile::Info ei;
+        ei.name = "Fx";
+        fm.saveVoice (ef, ei, msg);
+        const auto fxText = ef.loadFileAsString();
+        fm.initVoice();
+        report (U ("Init: エフェクトは Off、全体のスイッチはそのまま"),
+                raw ("chorusOn") == 0.0f && raw ("delayOn") == 0.0f && raw ("fxEnable") == 0.0f, "");
+        fm.loadVoice (ef, msg);
+        report (U ("エフェクトを音色に保存、全体のスイッチは保存しない"),
+                raw ("chorusOn") == 1.0f && std::abs (raw ("chorusMix") - 40.0f) < 0.01f && raw ("delayOn") == 1.0f
+                    && std::abs (raw ("delayTime") - 420.0f) < 0.6f && ! fxText.contains ("fxEnable"),
+                juce::String (raw ("delayTime")));
+        auto parsed = juce::JSON::parse (fxText);
+        for (auto* id : { "chorusOn", "chorusRate", "chorusDepth", "chorusMix", "delayOn", "delayTime", "delaySync",
+                          "delayFeedback", "delayTone", "delayPingPong", "delayMix" })
+            parsed.getProperty ("params", {}).getDynamicObject()->removeProperty (id);
+        const auto old = outDir.getChildFile ("test_fx_old.hfm");
+        old.replaceWithText (juce::JSON::toString (parsed));
+        fm.loadVoice (old, msg);
+        report (U ("エフェクトの値の無い古いファイルは Off、足りない値として知らせない"),
+                raw ("chorusOn") == 0.0f && raw ("delayOn") == 0.0f && ! msg.contains (U ("足りない")), msg);
+        juce::MemoryBlock fxState;
+        fm.getStateInformation (fxState);
+        setParamValue (fm, "fxEnable", 1.0f);
+        fm.setStateInformation (fxState.getData(), (int) fxState.getSize());
+        report (U ("全体のスイッチはプロジェクト（状態）に保存"), raw ("fxEnable") == 0.0f, "");
+        setParamValue (fm, "fxEnable", 1.0f);
+        fm.initVoice();
+        fm.clearHistory();
+        renderNotes (fm, {}, 0.0, 0.3);
+    }
+
     // 9) 元に戻す / やり直し
     {
         fm.initVoice();
@@ -1067,6 +1206,7 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         report (U ("戻したあとに操作すると、やり直しは消える"), ! fm.canRedo() && fm.canUndo(), "");
         snapshot (fm, outDir, "voice_undo");       // Undo / Redo のボタン（戻せる状態）
         snapshot (fm, outDir, "voice_modpage", 2); // BEND / MOD WHEEL と PLAY の欄
+        snapshot (fm, outDir, "voice_fxpage", 5);  // Effects ページ
         fm.initVoice();
         fm.clearHistory();
     }

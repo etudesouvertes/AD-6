@@ -75,14 +75,15 @@ inline juce::StringArray defaultTags()
 // 音色に含めない、演奏環境の設定
 inline bool isVoiceParameter (const juce::String& paramId)
 {
-    return paramId != "masterGain" && paramId != "masterTune" && paramId != "voices";
+    return paramId != "masterGain" && paramId != "masterTune" && paramId != "voices" && paramId != "fxEnable";
 }
 
 // あとから足した音色の値。古いファイルに無いのは当たり前なので、足りない値として数えない（初期値で読む）
 inline bool isAddedLater (const juce::String& paramId)
 {
     return paramId == "volume" || paramId == "bendRange"
-        || paramId == "atPitch" || paramId == "atAmp" || paramId == "bcPitch" || paramId == "bcAmp";
+        || paramId == "atPitch" || paramId == "atAmp" || paramId == "bcPitch" || paramId == "bcAmp"
+        || paramId.startsWith ("chorus") || paramId.startsWith ("delay") || paramId.startsWith ("reverb");
 }
 
 // 確認用ツールで別のフォルダーを使うとき

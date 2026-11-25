@@ -34,6 +34,18 @@ DiapasonProcessor::DiapasonProcessor()
     pmsRaw           = apvts.getRawParameterValue ("pms");
     mwPitchRaw       = apvts.getRawParameterValue ("mwPitch");
     mwAmpRaw         = apvts.getRawParameterValue ("mwAmp");
+    fxEnableRaw      = apvts.getRawParameterValue ("fxEnable");
+    chorusOnRaw      = apvts.getRawParameterValue ("chorusOn");
+    chorusRateRaw    = apvts.getRawParameterValue ("chorusRate");
+    chorusDepthRaw   = apvts.getRawParameterValue ("chorusDepth");
+    chorusMixRaw     = apvts.getRawParameterValue ("chorusMix");
+    delayOnRaw       = apvts.getRawParameterValue ("delayOn");
+    delayTimeRaw     = apvts.getRawParameterValue ("delayTime");
+    delaySyncRaw     = apvts.getRawParameterValue ("delaySync");
+    delayFeedbackRaw = apvts.getRawParameterValue ("delayFeedback");
+    delayToneRaw     = apvts.getRawParameterValue ("delayTone");
+    delayPingPongRaw = apvts.getRawParameterValue ("delayPingPong");
+    delayMixRaw      = apvts.getRawParameterValue ("delayMix");
     atPitchRaw       = apvts.getRawParameterValue ("atPitch");
     atAmpRaw         = apvts.getRawParameterValue ("atAmp");
     bcPitchRaw       = apvts.getRawParameterValue ("bcPitch");
@@ -115,6 +127,27 @@ juce::AudioProcessorValueTreeState::ParameterLayout DiapasonProcessor::createLay
     lfo->addChild (std::make_unique<AudioParameterBool> (ParameterID { "lfoSync", 1 }, "LFO Key Sync", true));
     lfo->addChild (makeInt ("pms", "Pitch Mod Sens", 0, 7, 3));
     layout.add (std::move (lfo));
+
+    // エフェクト（fxEnable は全体のスイッチで音色には保存しない。ほかは音色に保存）
+    const StringArray offOn { "Off", "On" };
+    auto makeSwitch = [&offOn] (const String& id, const String& name, int def)
+    {
+        return std::make_unique<AudioParameterChoice> (ParameterID { id, 1 }, name, offOn, def);
+    };
+    auto fx = std::make_unique<AudioProcessorParameterGroup> ("fx", "Effects", "|");
+    fx->addChild (makeSwitch ("fxEnable", "FX", 1));
+    fx->addChild (makeSwitch ("chorusOn", "Chorus On", 0));
+    fx->addChild (makeFloat ("chorusRate", "Chorus Rate", { 0.05f, 5.0f, 0.01f, 0.5f }, 0.6f, "Hz"));
+    fx->addChild (makeFloat ("chorusDepth", "Chorus Depth", { 0.0f, 100.0f, 0.1f }, 50.0f, "%"));
+    fx->addChild (makeFloat ("chorusMix", "Chorus Mix", { 0.0f, 100.0f, 0.1f }, 50.0f, "%"));
+    fx->addChild (makeSwitch ("delayOn", "Delay On", 0));
+    fx->addChild (makeFloat ("delayTime", "Delay Time", { 1.0f, 2000.0f, 1.0f, 0.4f }, 350.0f, "ms"));
+    fx->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "delaySync", 1 }, "Delay Sync", Fx::delaySyncNames(), 0));
+    fx->addChild (makeFloat ("delayFeedback", "Delay Feedback", { 0.0f, 95.0f, 0.1f }, 35.0f, "%"));
+    fx->addChild (makeFloat ("delayTone", "Delay Tone", { 500.0f, 20000.0f, 1.0f, 0.3f }, 8000.0f, "Hz"));
+    fx->addChild (makeSwitch ("delayPingPong", "Delay Ping-Pong", 0));
+    fx->addChild (makeFloat ("delayMix", "Delay Mix", { 0.0f, 100.0f, 0.1f }, 30.0f, "%"));
+    layout.add (std::move (fx));
 
     auto peg = std::make_unique<AudioProcessorParameterGroup> ("peg", "Pitch EG", "|");
     for (int i = 1; i <= 4; ++i)
@@ -246,7 +279,7 @@ void DiapasonProcessor::resetToDefaults()
 {
     for (auto* p : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
-            if (! juce::StringArray { "masterGain", "masterTune", "voices", "playMode", "glideTime", "glideMode" }
+            if (! juce::StringArray { "masterGain", "masterTune", "fxEnable", "voices", "playMode", "glideTime", "glideMode" }
                       .contains (rp->getParameterID())) // 演奏環境の設定は残す
                 rp->setValueNotifyingHost (rp->getDefaultValue());
 }
@@ -585,7 +618,7 @@ std::vector<std::pair<juce::String, float>> DiapasonProcessor::syxVoiceValues (c
     setParam ("fbMode", 0.0f);
     setParam ("volume", 0.0f);  // DX7 には無い。前の音色の音量を残さない
     setParam ("bendRange", 2.0f);
-    for (auto* c : { "atPitch", "atAmp", "bcPitch", "bcAmp" })  // DX7 の音色データには無い
+    for (auto* c : { "atPitch", "atAmp", "bcPitch", "bcAmp", "chorusOn", "delayOn" })  // DX7 の音色データには無い
         setParam (c, 0.0f);
 
     setParam ("lfoSpeed", at (Off::lfoSpeed, 99));
@@ -639,6 +672,40 @@ void DiapasonProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     synth.prepareModulation (sampleRate * (1 << kOversamplingOrder), maxChunk * (1 << kOversamplingOrder));
     gainSmoothed.reset (sampleRate, 0.02);
     gainSmoothed.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (gainRaw->load() + volumeRaw->load()));
+    volumeSmoothed.reset (sampleRate, 0.02);
+    volumeSmoothed.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (volumeRaw->load()));
+    masterSmoothed.reset (sampleRate, 0.02);
+    masterSmoothed.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (gainRaw->load()));
+    fxChain.prepare (sampleRate);
+    fxChain.set (fxParams());
+}
+
+Fx::Params DiapasonProcessor::fxParams() const
+{
+    Fx::Params p;
+    p.enabled = fxEnableRaw->load() > 0.5f;
+    p.chorusOn = chorusOnRaw->load() > 0.5f;
+    p.chorusRate = chorusRateRaw->load();
+    p.chorusDepth = chorusDepthRaw->load() * 0.01f;
+    p.chorusMix = chorusMixRaw->load() * 0.01f;
+    p.delayOn = delayOnRaw->load() > 0.5f;
+    const int sync = (int) std::lround (delaySyncRaw->load());
+    p.delaySeconds = sync > 0 ? Fx::delaySyncBeats (sync) * 60.0 / hostBpm : delayTimeRaw->load() * 0.001;
+    p.delayFeedback = delayFeedbackRaw->load() * 0.01f;
+    p.delayTone = delayToneRaw->load();
+    p.delayPingPong = delayPingPongRaw->load() > 0.5f;
+    p.delayMix = delayMixRaw->load() * 0.01f;
+    return p;
+}
+
+double DiapasonProcessor::getTailLengthSeconds() const
+{
+    const auto p = fxParams();
+    if (! p.enabled || ! p.delayOn || p.delayMix <= 0.0f)
+        return 0.0;
+    // 返りが -60 dB になるまで
+    const double fb = juce::jlimit (0.001, 0.95, (double) p.delayFeedback);
+    return juce::jmin (30.0, p.delaySeconds * (1.0 + std::log (0.001) / std::log (fb)));
 }
 
 bool DiapasonProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -671,12 +738,47 @@ void DiapasonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         renderChunk (chunk, midi, start);
     }
 
+    const int n = buffer.getNumSamples();
     gainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (gainRaw->load() + volumeRaw->load()));
-    for (int i = 0; i < buffer.getNumSamples(); ++i)
+    volumeSmoothed.setTargetValue (juce::Decibels::decibelsToGain (volumeRaw->load()));
+    masterSmoothed.setTargetValue (juce::Decibels::decibelsToGain (gainRaw->load()));
+    if (auto* ph = getPlayHead())
+        if (const auto pos = ph->getPosition())
+            if (const auto bpm = pos->getBpm(); bpm.hasValue() && *bpm > 0.0)
+                hostBpm = *bpm;
+    fxChain.set (fxParams());
+
+    if (fxChain.idle())
     {
-        const auto g = gainSmoothed.getNextValue();
-        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
-            buffer.getWritePointer (ch)[i] *= g;
+        // エフェクトを通さない（今までと同じ計算）
+        for (int i = 0; i < n; ++i)
+        {
+            const auto g = gainSmoothed.getNextValue();
+            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+                buffer.getWritePointer (ch)[i] *= g;
+        }
+        volumeSmoothed.skip (n);
+        masterSmoothed.skip (n);
+    }
+    else
+    {
+        // Volume → エフェクト → Master（モノラル出力のときは左右を混ぜる）
+        float* L = buffer.getNumChannels() > 0 ? buffer.getWritePointer (0) : nullptr;
+        float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
+        for (int i = 0; L != nullptr && i < n; ++i)
+        {
+            const float v = volumeSmoothed.getNextValue(), m = masterSmoothed.getNextValue();
+            float l = L[i] * v, r = (R != nullptr ? R[i] : L[i]) * v;
+            fxChain.process (l, r);
+            if (R != nullptr)
+            {
+                L[i] = l * m;
+                R[i] = r * m;
+            }
+            else
+                L[i] = 0.5f * (l + r) * m;
+        }
+        gainSmoothed.skip (n);
     }
 
     if (buffer.getNumChannels() > 0)

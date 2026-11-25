@@ -32,6 +32,12 @@ const ModSection kModPage[] = {
                        { "atPitch", "AT Pitch" }, { "atAmp", "AT Amp" }, { "bcPitch", "BC Pitch" }, { "bcAmp", "BC Amp" } } },
     { "PLAY", { { "playMode", "Mode" }, { "glideTime", "Glide Time" }, { "glideMode", "Glide Mode" }, { "masterTune", "Master Tune" } } },
 };
+// Effects ページ
+const ModSection kFxPage[] = {
+    { "CHORUS", { { "chorusOn", "On" }, { "chorusRate", "Rate" }, { "chorusDepth", "Depth" }, { "chorusMix", "Mix" } } },
+    { "DELAY", { { "delayOn", "On" }, { "delayTime", "Time" }, { "delaySync", "Sync" }, { "delayFeedback", "Feedback" },
+                 { "delayTone", "Tone" }, { "delayPingPong", "Ping-Pong" }, { "delayMix", "Mix" } } },
+};
 } // namespace
 
 DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
@@ -187,7 +193,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     const std::pair<const char*, const char*> globals[] = {
         { "algorithm", "Algorithm" }, { "feedback", "Feedback" }, { "transpose", "Transpose" }, { "drift", "Drift" },
         { "voices", "Voices" }, { "unison", "Unison" }, { "uniDetune", "Uni Detune" }, { "uniSpread", "Spread" },
-        { "volume", "Volume" }, { "masterGain", "Master" },
+        { "volume", "Volume" }, { "fxEnable", "FX" }, { "masterGain", "Master" },
     };
     for (const auto& [id, title] : globals)
     {
@@ -225,8 +231,17 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
             addChildComponent (*k);
             modKnobs[sec].push_back (std::move (k));
         }
+    // Effects ページのノブ
+    for (size_t sec = 0; sec < kFxSections; ++sec)
+        for (const auto& [id, title] : kFxPage[sec].knobs)
+        {
+            auto k = std::make_unique<Knob> (state, id, title);
+            k->setAccent (UIColours::carrier);
+            addChildComponent (*k);
+            fxKnobs[sec].push_back (std::move (k));
+        }
 
-    for (auto* b : { &mainPageButton, &scalingPageButton, &modPageButton, &scopePageButton, &libraryPageButton })
+    for (auto* b : { &mainPageButton, &scalingPageButton, &modPageButton, &scopePageButton, &libraryPageButton, &fxPageButton })
     {
         b->setClickingTogglesState (false);
         b->setColour (juce::TextButton::buttonColourId, UIColours::panel);
@@ -240,6 +255,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     modPageButton.onClick = [this] { setPage (2); };
     scopePageButton.onClick = [this] { setPage (3); };
     libraryPageButton.onClick = [this] { setPage (4); };
+    fxPageButton.onClick = [this] { setPage (5); };
     addChildComponent (scopeView);
 
     keyboard.setLowestVisibleKey (36);
@@ -343,6 +359,9 @@ void DiapasonEditor::applyLanguage()
     for (auto& sec : modKnobs)
         for (auto& k : sec)
             k->updateHelp();
+    for (auto& sec : fxKnobs)
+        for (auto& k : sec)
+            k->updateHelp();
 
     library.applyLanguage();
     saveDialog.applyLanguage();
@@ -443,6 +462,9 @@ void DiapasonEditor::setPage (int newPage)
     for (auto& sec : modKnobs)
         for (auto& k : sec)
             k->setVisible (page == 2);
+    for (auto& sec : fxKnobs)
+        for (auto& k : sec)
+            k->setVisible (page == 5);
     for (auto& v : envViews)
         v.setVisible (page == 0);
     mainPageButton.setToggleState (page == 0, juce::dontSendNotification);
@@ -450,6 +472,7 @@ void DiapasonEditor::setPage (int newPage)
     modPageButton.setToggleState (page == 2, juce::dontSendNotification);
     scopePageButton.setToggleState (page == 3, juce::dontSendNotification);
     libraryPageButton.setToggleState (page == 4, juce::dontSendNotification);
+    fxPageButton.setToggleState (page == 5, juce::dontSendNotification);
     scopeView.setVisible (page == 3);
     library.setVisible (page == 4);
     if (page != 4)
@@ -794,6 +817,21 @@ void DiapasonEditor::paint (juce::Graphics& g)
     g.drawText ("Bimetal", titleArea.withTrimmedLeft (juce::roundToInt (juce::GlyphArrangement::getStringWidth (titleFont, "Diapason")) + 6).withTrimmedTop (6),
                 juce::Justification::centredLeft);
 
+    // Effects ページ
+    if (page == 5)
+    {
+        for (size_t sec = 0; sec < kFxSections; ++sec)
+        {
+            const auto r = fxSectionBounds[sec];
+            g.setColour (panel);
+            g.fillRoundedRectangle (r.toFloat(), 6.0f);
+            g.setColour (text);
+            g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+            g.drawText (kFxPage[sec].title, r.withTrimmedLeft (14).removeFromTop (24), juce::Justification::centredLeft);
+        }
+        return;
+    }
+
     if (page >= 3)  // Scope / Library
         return;
 
@@ -929,7 +967,7 @@ void DiapasonEditor::resized()
     voiceRow.removeFromLeft (6);
     statusLabel.setBounds (voiceRow);
     g.removeFromTop (6);
-    const int gw = 86;
+    const int gw = 80;
     for (auto& k : globalKnobs)
         k->setBounds (g.removeFromLeft (gw).withHeight (100));
 
@@ -945,6 +983,8 @@ void DiapasonEditor::resized()
     scopePageButton.setBounds (bar.removeFromLeft (80));
     bar.removeFromLeft (4);
     libraryPageButton.setBounds (bar.removeFromLeft (90));
+    bar.removeFromLeft (4);
+    fxPageButton.setBounds (bar.removeFromLeft (90));
     miniScopeButton.setBounds (bar.removeFromRight (100));
     bar.removeFromRight (4);
     miniKeyboardButton.setBounds (bar.removeFromRight (120));
@@ -961,6 +1001,17 @@ void DiapasonEditor::resized()
             auto knobArea = box.withTrimmedTop (22).withTrimmedLeft (10).withSizeKeepingCentre (box.getWidth() - 10, kRowH - 4);
             knobArea.setY (box.getY() + 24);
             for (auto& k : modKnobs[sec])
+                k->setBounds (knobArea.removeFromLeft (90).reduced (2, 2));
+        }
+        // Effects ページ: LFO / Pitch EG ページと同じ高さの区画を上から
+        auto fxArea = r.withHeight (6 * kRowH);
+        for (size_t sec = 0; sec < kFxSections; ++sec)
+        {
+            auto box = fxArea.removeFromTop (secH).withTrimmedBottom (4);
+            fxSectionBounds[sec] = box;
+            auto knobArea = box.withTrimmedTop (22).withTrimmedLeft (10).withSizeKeepingCentre (box.getWidth() - 10, kRowH - 4);
+            knobArea.setY (box.getY() + 24);
+            for (auto& k : fxKnobs[sec])
                 k->setBounds (knobArea.removeFromLeft (90).reduced (2, 2));
         }
     }

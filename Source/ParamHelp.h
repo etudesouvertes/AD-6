@@ -139,6 +139,32 @@ inline juce::String text (const juce::String& paramIdIn)
                        "Glide Mode" "\n" "Always: glide on every note / Fingered: only when notes overlap" },
         { "masterTune", "Master Tune" "\n" "A4 の高さ（415〜466 Hz、初期値 440 Hz）。全体の音程をずらす。音色には保存しない",
                         "Master Tune" "\n" "Pitch of A4 (415–466 Hz, default 440 Hz). Shifts the whole instrument, not saved with the voice" },
+
+        // エフェクト
+        { "fxEnable", "FX" "\n" "エフェクト全体の On / Off。Off にすると、どの音色でもエフェクトをかけない（後段に自分のエフェクトを掛けるとき）。音色には保存しない",
+                      "FX" "\n" "Turns all effects on or off. When Off, no voice uses its effects (for using your own effects after Diapason). Not saved with the voice" },
+        { "chorusOn", "Chorus" "\n" "コーラスを使う",
+                      "Chorus" "\n" "Turns the chorus on" },
+        { "chorusRate", "Chorus Rate" "\n" "コーラスの揺れの速さ（Hz）",
+                        "Chorus Rate" "\n" "Speed of the chorus modulation (Hz)" },
+        { "chorusDepth", "Chorus Depth" "\n" "コーラスの揺れの深さ",
+                         "Chorus Depth" "\n" "Depth of the chorus modulation" },
+        { "chorusMix", "Chorus Mix" "\n" "コーラスをかけた音の割合（50% で元の音と半々）",
+                       "Chorus Mix" "\n" "Amount of chorused sound (50% is an even blend)" },
+        { "delayOn", "Delay" "\n" "ディレイを使う",
+                     "Delay" "\n" "Turns the delay on" },
+        { "delayTime", "Delay Time" "\n" "返りが来るまでの時間（ms）。Sync が Off のときに使う",
+                       "Delay Time" "\n" "Time until the echo (ms), used when Sync is Off" },
+        { "delaySync", "Delay Sync" "\n" "DAW のテンポに合わせた長さ（D = 付点、T = 3 連）。テンポが分からないときは 120 BPM",
+                       "Delay Sync" "\n" "Echo time in note values of the DAW tempo (D = dotted, T = triplet). 120 BPM when the tempo is unknown" },
+        { "delayFeedback", "Delay Feedback" "\n" "返りが繰り返す量。上げるほど長く続く",
+                           "Delay Feedback" "\n" "How much of the echo repeats. Higher values last longer" },
+        { "delayTone", "Delay Tone" "\n" "返りの高音を削る（Hz）。下げるほど返りがこもる",
+                       "Delay Tone" "\n" "Cuts the highs of the echoes (Hz). Lower values give darker echoes" },
+        { "delayPingPong", "Ping-Pong" "\n" "返りを左右に交互に振る",
+                           "Ping-Pong" "\n" "Echoes alternate between left and right" },
+        { "delayMix", "Delay Mix" "\n" "返りの音の割合",
+                      "Delay Mix" "\n" "Amount of echo in the output" },
     };
     for (const auto& e : entries)
         if (id == e.id)

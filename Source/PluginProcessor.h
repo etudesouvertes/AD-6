@@ -8,6 +8,7 @@
 #include "SysexBank.h"
 #include "AudioTap.h"
 #include "VoiceFile.h"
+#include "Effects.h"
 
 class DiapasonProcessor final : public juce::AudioProcessor,
                                 private juce::AudioProcessorParameter::Listener,
@@ -30,7 +31,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
+    double getTailLengthSeconds() const override;  // ディレイの余韻
 
     // DAW のプログラム一覧: 0 = Init、1〜 = 同梱の音色（埋め込んだもの。カテゴリー順・名前順）
     //   今と同じ番号を選んだときは何もしない（プロジェクトを開いたときに調整した音を上書きしない）。
@@ -209,7 +210,23 @@ private:
 
     VoiceParams voiceParams;
     FMSynth synth { voiceParams };
-    juce::SmoothedValue<float> gainSmoothed;
+    juce::SmoothedValue<float> gainSmoothed;                  // エフェクトを通さないとき: Volume と Master をまとめて
+    juce::SmoothedValue<float> volumeSmoothed, masterSmoothed;  // エフェクトを通すとき: Volume → エフェクト → Master
+    Fx::Chain fxChain;
+    Fx::Params fxParams() const;
+    double hostBpm = 120.0;
+    std::atomic<float>* fxEnableRaw {};
+    std::atomic<float>* chorusOnRaw {};
+    std::atomic<float>* chorusRateRaw {};
+    std::atomic<float>* chorusDepthRaw {};
+    std::atomic<float>* chorusMixRaw {};
+    std::atomic<float>* delayOnRaw {};
+    std::atomic<float>* delayTimeRaw {};
+    std::atomic<float>* delaySyncRaw {};
+    std::atomic<float>* delayFeedbackRaw {};
+    std::atomic<float>* delayToneRaw {};
+    std::atomic<float>* delayPingPongRaw {};
+    std::atomic<float>* delayMixRaw {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DiapasonProcessor)
 };
