@@ -50,6 +50,11 @@ struct VoiceParams
     // LFO
     int lfoSpeed = 35, lfoDelay = 0, lfoPmd = 0, lfoAmd = 0, lfoWave = 0, pms = 3;
     double lfoHz = 0.0;  // 0 より大きければ Speed の代わりにこの周波数（テンポに合わせるとき）
+
+    // MPE: チャンネル 1 = 全体用、2〜16 = 1 音ずつ用（ピッチベンド・プレッシャー・スライド）
+    bool mpe = false;
+    int mpeBend = 48;   // 1 音ずつのピッチベンドの幅（半音）
+    int mpeSlide = 0;   // スライド（CC74）でモジュレーターの音量を上げ下げする深さ（0〜99）。MPE Off でも CC74 で効く
     bool lfoSync = true;
 
     // ピッチエンベロープ
@@ -88,6 +93,10 @@ struct VoiceState
     double lfoDelayState = 0.0;  // LFOディレイの進み（0〜1、発音ごとにリセット）
     double glideOct = 0.0, glideStep = 0.0;  // グライド: 目標の音程からのずれ（オクターブ）と1サンプルの変化量
     int unisonIndex = 0, unisonCount = 1;    // ユニゾン: 何番目か / 何個重ねたか（発音時に決まる）
+    // MPE: 1 音ずつ用のチャンネルで鳴らした音の表情
+    bool member = false;      // MPE の 1 音ずつ用チャンネル（2〜16）で鳴らしている
+    int noteWheel = 8192;     // その音だけのピッチベンド
+    float notePressure = 0.0f, noteSlide = 0.0f;  // スライドは −1〜+1（0 が中立）
 };
 
 // 6オペレーターのFMボイス
@@ -103,6 +112,14 @@ public:
     void controllerMoved (int, int) override {}
     void renderNextBlock (juce::AudioBuffer<float>&, int startSample, int numSamples) override;
     void setCurrentPlaybackSampleRate (double sr) override;
+
+    // 次の発音・レガートで移る先のチャンネル（startVoice / legatoTo の直前に呼ぶ）
+    void setNoteChannel (int ch) { nextChannel = ch; }
+    int getNoteChannel() const { return noteChannel; }
+    // MPE: チャンネルのピッチベンド・プレッシャー・スライドが動いた
+    void channelWheel (int ch, int value);
+    void channelPressure (int ch, float value);
+    void channelSlide (int ch, float value);
 
     // 次の発音をユニゾンの何番目として鳴らすか（startVoice の直前に呼ぶ）
     void setUnison (int index, int count) { nextUnisonIndex = index; nextUnisonCount = count; }
@@ -135,6 +152,8 @@ private:
     VoiceState state;
     int nextUnisonIndex = 0, nextUnisonCount = 1;
     int soundingNote = -1;
+    int nextChannel = 1, noteChannel = 1;
+    void startExpression (VoiceState& s, int wheel);  // MPE: 鳴らし始めにチャンネルの表情を写す
 
     // 差し替え・強制停止された音のフェードアウト（続けて止めても切れないよう2つ）
     struct Fade { VoiceState state; int remaining = 0; };
@@ -163,13 +182,48 @@ public:
             feed.modWheel = (float) value / 127.0f;
         else if (controller == 2)
             feed.breath = (float) value / 127.0f;
+        else if (controller == 74)  // スライド（MPE の Timbre）
+        {
+            // 64 を中立（0）に −1〜+1
+            const float v = value >= 64 ? (float) (value - 64) / 63.0f : (float) (value - 64) / 64.0f;
+            if (params.mpe && channel != 1 && juce::isPositiveAndBelow (channel, 17))
+            {
+                feed.chSlide[(size_t) channel] = v;
+                forEachVoice ([&] (FMVoice& fv) { fv.channelSlide (channel, v); });
+            }
+            else
+                feed.slide = v;
+        }
         juce::Synthesiser::handleController (channel, controller, value);
     }
 
     void handleChannelPressure (int channel, int value) override
     {
-        feed.aftertouch = (float) value / 127.0f;
+        const float v = (float) value / 127.0f;
+        if (params.mpe && channel != 1 && juce::isPositiveAndBelow (channel, 17))
+        {
+            feed.chPressure[(size_t) channel] = v;
+            forEachVoice ([&] (FMVoice& fv) { fv.channelPressure (channel, v); });
+        }
+        else
+            feed.aftertouch = v;
         juce::Synthesiser::handleChannelPressure (channel, value);
+    }
+
+    void handlePitchWheel (int channel, int value) override
+    {
+        if (juce::isPositiveAndBelow (channel, 17))
+            feed.chWheel[(size_t) channel] = value;
+        if (! params.mpe)
+        {
+            juce::Synthesiser::handlePitchWheel (channel, value);
+            return;
+        }
+        // MPE: 全体用（1）は全部の音、1 音ずつ用（2〜16）はそのチャンネルの音だけ
+        const juce::ScopedLock sl (lock);
+        if (juce::isPositiveAndNotGreaterThan (channel, 16) && channel > 0)
+            lastPitchWheelValues[channel - 1] = value;
+        forEachVoice ([&] (FMVoice& fv) { fv.channelWheel (channel, value); });
     }
 
 protected:
@@ -192,6 +246,13 @@ public:
     }
 
 private:
+    template <typename F>
+    void forEachVoice (F&& f)
+    {
+        for (int i = 0; i < getNumVoices(); ++i)
+            if (auto* v = dynamic_cast<FMVoice*> (getVoice (i)))
+                f (*v);
+    }
     bool isMono() const { return params.playMode != VoiceParams::PlayMode::Poly; }
     int activeVoiceCount() const
     {

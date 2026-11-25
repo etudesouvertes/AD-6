@@ -103,6 +103,14 @@ inline juce::String text (const juce::String& paramIdIn)
                      "LFO Wave" "\n" "LFO waveform. S&H = random steps" },
         { "lfoSpeed", "LFO Speed" "\n" "LFO の速さ（Tempo が Off のとき）",
                       "LFO Speed" "\n" "LFO rate (when Tempo is Off)" },
+        { "mpe", "MPE" "\n" "On: チャンネル 1 を全体用、2〜16 を 1 音ずつ用として、音ごとにピッチベンド・プレッシャー・スライドを掛ける。"
+                 "MPE の設定のメッセージ（MCM）を受けると自動で切り替わる。プロジェクトに保存（音色には入らない）",
+                 "MPE" "\n" "On: channel 1 is global and channels 2-16 carry one note each, so pitch bend, pressure and slide apply per note. "
+                 "Switches automatically on an MPE Configuration Message. Saved with the project, not in voices" },
+        { "mpeBend", "MPE Bend" "\n" "1 音ずつのピッチベンドの幅（半音、標準 48）。全体用チャンネルのベンドは Bend Range",
+                     "MPE Bend" "\n" "Per-note pitch bend range (semitones, 48 by default). Bend on the global channel uses Bend Range" },
+        { "mpeSlide", "Slide" "\n" "スライド（CC74）でモジュレーターの音量を上げ下げして明るさを変える深さ。64 で変化なし。MPE では 1 音ずつ",
+                      "Slide" "\n" "How much slide (CC74) raises or lowers the modulator levels to change brightness. 64 leaves it unchanged; per note with MPE" },
         { "lfoTempo", "LFO Tempo" "\n" "DAW のテンポに合わせた 1 周の長さ（D = 付点、T = 3 連）。Off なら Speed で決める。"
                       "Sync が Off なら、再生中は曲の拍の位置に揺れを合わせる。テンポが分からないときは 120 BPM",
                       "LFO Tempo" "\n" "One cycle in note values of the DAW tempo (D = dotted, T = triplet); Off uses Speed. "

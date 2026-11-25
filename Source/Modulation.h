@@ -239,6 +239,18 @@ struct ModFeed
     float modWheel = 0.0f;         // 0〜1
     float aftertouch = 0.0f;       // 0〜1（チャンネルプレッシャー）
     float breath = 0.0f;           // 0〜1（CC2）
+    float slide = 0.0f;            // CC74 を −1〜+1 にしたもの（64 = 0 が中立）。MPE では全体用チャンネルの値
+    // MPE: チャンネルごとの最後の値（1 音ずつ用チャンネルで次に鳴らす音の始まりに使う）
+    std::array<int, 17> chWheel = makeFilled<int, 17> (8192);
+    std::array<float, 17> chPressure {};
+    std::array<float, 17> chSlide {};
+    template <typename T, size_t N>
+    static std::array<T, N> makeFilled (T v)
+    {
+        std::array<T, N> a;
+        a.fill (v);
+        return a;
+    }
 
     // グライド: 次に発音する音の出発点（トランスポーズ後のノート番号、NaNならグライドしない）
     double glideFrom = std::numeric_limits<double>::quiet_NaN();

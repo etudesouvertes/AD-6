@@ -41,7 +41,7 @@ public:
     void setCurrentProgram (int index) override;
     const juce::String getProgramName (int index) override;
     void changeProgramName (int, const juce::String&) override {}
-    void applyPendingProgram() { handleUpdateNowIfNeeded(); }  // 検査用: 後回しにした切り替えをすぐ行う
+    void applyPendingProgram() { handleUpdateNowIfNeeded(); }  // 検査用: 後回しにした切り替え（プログラム・MCM の MPE）をすぐ行う
 
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
@@ -168,6 +168,9 @@ private:
     std::atomic<float>* lfoSyncRaw {};
     std::atomic<float>* lfoWaveRaw {};
     std::atomic<float>* lfoTempoRaw {};
+    std::atomic<float>* mpeRaw {};
+    std::atomic<float>* mpeBendRaw {};
+    std::atomic<float>* mpeSlideRaw {};
     std::atomic<float>* pmsRaw {};
     std::atomic<float>* mwPitchRaw {};
     std::atomic<float>* mwAmpRaw {};
@@ -206,6 +209,8 @@ private:
     };
     std::vector<FactoryProgram> factoryPrograms;
     std::atomic<int> currentProgram { 0 }, pendingProgram { -1 };
+    std::atomic<int> pendingMpe { -1 };  // MPE の設定のメッセージ（MCM）を受けた: 1 = On、0 = Off（メッセージスレッドで反映）
+    std::array<int, 17> rpnMsb {}, rpnLsb {};  // チャンネルごとに選んでいる RPN（MCM を見分ける）
     void loadFactoryPrograms();
     void applyProgram (int index);
     void handleAsyncUpdate() override;

@@ -32,6 +32,9 @@ DiapasonProcessor::DiapasonProcessor()
     lfoSyncRaw       = apvts.getRawParameterValue ("lfoSync");
     lfoWaveRaw       = apvts.getRawParameterValue ("lfoWave");
     lfoTempoRaw      = apvts.getRawParameterValue ("lfoTempo");
+    mpeRaw           = apvts.getRawParameterValue ("mpe");
+    mpeBendRaw       = apvts.getRawParameterValue ("mpeBend");
+    mpeSlideRaw      = apvts.getRawParameterValue ("mpeSlide");
     pmsRaw           = apvts.getRawParameterValue ("pms");
     mwPitchRaw       = apvts.getRawParameterValue ("mwPitch");
     mwAmpRaw         = apvts.getRawParameterValue ("mwAmp");
@@ -126,6 +129,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout DiapasonProcessor::createLay
     global->addChild (makeInt ("bendRange", "Pitch Bend Range", 0, 12, 2));  // 半音（音色に保存）
     global->addChild (makeInt ("mwPitch", "Mod Wheel Pitch", 0, 99, 50));
     global->addChild (makeInt ("mwAmp", "Mod Wheel Amp", 0, 99, 0));
+    global->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "mpe", 1 }, "MPE", StringArray { "Off", "On" }, 0));  // プロジェクトに保存（音色には入れない）
+    global->addChild (makeInt ("mpeBend", "MPE Bend Range", 1, 96, 48));    // 1 音ずつのベンドの幅（半音）。プロジェクトに保存
+    global->addChild (makeInt ("mpeSlide", "Slide Depth", 0, 99, 0));       // CC74 で明るさを変える深さ（音色に保存）
     global->addChild (makeInt ("atPitch", "Aftertouch Pitch", 0, 99, 0));
     global->addChild (makeInt ("atAmp", "Aftertouch Amp", 0, 99, 0));
     global->addChild (makeInt ("bcPitch", "Breath Pitch", 0, 99, 0));
@@ -280,6 +286,9 @@ void DiapasonProcessor::updateVoiceParams()
     voiceParams.lfoAmd        = geti (lfoAmdRaw);
     voiceParams.lfoWave       = geti (lfoWaveRaw);
     voiceParams.lfoSync       = lfoSyncRaw->load() > 0.5f;
+    voiceParams.mpe           = mpeRaw->load() > 0.5f;
+    voiceParams.mpeBend       = geti (mpeBendRaw);
+    voiceParams.mpeSlide      = geti (mpeSlideRaw);
     {
         const int tempo = geti (lfoTempoRaw);
         voiceParams.lfoHz = tempo > 0 ? hostBpm.load() / 60.0 / LfoTempo::beats (tempo) : 0.0;
@@ -320,7 +329,7 @@ void DiapasonProcessor::resetToDefaults()
 {
     for (auto* p : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
-            if (! juce::StringArray { "masterGain", "masterTune", "fxEnable", "voices", "playMode", "glideTime", "glideMode" }
+            if (! juce::StringArray { "masterGain", "masterTune", "fxEnable", "voices", "playMode", "glideTime", "glideMode", "mpe", "mpeBend" }
                       .contains (rp->getParameterID())) // 演奏環境の設定は残す
                 rp->setValueNotifyingHost (rp->getDefaultValue());
 }
@@ -621,6 +630,8 @@ void DiapasonProcessor::setCurrentProgram (int index)
 
 void DiapasonProcessor::handleAsyncUpdate()
 {
+    if (const int mpe = pendingMpe.exchange (-1); mpe >= 0)
+        setParam ("mpe", (float) mpe);
     const int index = pendingProgram.exchange (-1);
     if (juce::isPositiveAndBelow (index, getNumPrograms()) && index != currentProgram.load())
         applyProgram (index);
@@ -725,7 +736,7 @@ std::vector<std::pair<juce::String, float>> DiapasonProcessor::syxVoiceValues (c
     setParam ("fbMode", 0.0f);
     setParam ("volume", 0.0f);  // DX7 には無い。前の音色の音量を残さない
     setParam ("bendRange", 2.0f);
-    for (auto* c : { "atPitch", "atAmp", "bcPitch", "bcAmp", "tremoloOn", "chorusOn", "delayOn", "reverbOn", "lfoTempo" })  // DX7 の音色データには無い
+    for (auto* c : { "atPitch", "atAmp", "bcPitch", "bcAmp", "tremoloOn", "chorusOn", "delayOn", "reverbOn", "lfoTempo", "mpeSlide" })  // DX7 の音色データには無い
         setParam (c, 0.0f);
 
     setParam ("lfoSpeed", at (Off::lfoSpeed, 99));
@@ -855,11 +866,28 @@ void DiapasonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     buffer.clear();
     // MIDI のプログラムチェンジ: 読み込みはメッセージスレッドで
     for (const auto meta : midi)
+    {
         if (meta.numBytes >= 2 && (meta.data[0] & 0xf0) == 0xc0 && (int) meta.data[1] < getNumPrograms())
         {
             pendingProgram = (int) meta.data[1];
             triggerAsyncUpdate();
         }
+        // MPE の設定のメッセージ（MCM）: チャンネル 1 の RPN 6 のデータ。1 音ずつ用チャンネルの数が 0 なら Off、それ以外は On
+        if (meta.numBytes >= 3 && (meta.data[0] & 0xf0) == 0xb0)
+        {
+            const auto ch = (size_t) (meta.data[0] & 0x0f) + 1;
+            const int cc = meta.data[1], value = meta.data[2];
+            if (cc == 101)
+                rpnMsb[ch] = value;
+            else if (cc == 100)
+                rpnLsb[ch] = value;
+            else if (cc == 6 && ch == 1 && rpnMsb[ch] == 0 && rpnLsb[ch] == 6)
+            {
+                pendingMpe = value > 0 ? 1 : 0;
+                triggerAsyncUpdate();
+            }
+        }
+    }
     keyboardState.processNextMidiBuffer (midi, 0, buffer.getNumSamples(), true);
     // DAW のテンポと再生位置（LFO・エフェクトのテンポ合わせ）。音を作る前に読む
     hostPpq = -1.0;

@@ -75,9 +75,59 @@ void FMVoice::startGlide (VoiceState& s, double fromPitch) const
     s.glideStep = s.glideOct / (params.glideTime * getSampleRate());
 }
 
+void FMVoice::startExpression (VoiceState& s, int wheel)
+{
+    noteChannel = nextChannel;
+    s.member = params.mpe && noteChannel != 1;
+    const auto ch = (size_t) juce::jlimit (0, 16, noteChannel);
+    if (s.member)
+    {
+        s.noteWheel = wheel;
+        s.pitchWheel = feed.chWheel[1];  // 全体用チャンネルのベンド
+        s.notePressure = feed.chPressure[ch];
+        s.noteSlide = feed.chSlide[ch];
+    }
+    else
+    {
+        s.pitchWheel = wheel;
+        s.noteWheel = 8192;
+        s.notePressure = 0.0f;
+        s.noteSlide = 0.0f;
+    }
+}
+
+void FMVoice::channelWheel (int ch, int value)
+{
+    if (! isVoiceActive())
+        return;
+    if (state.member)
+    {
+        if (ch == 1)
+            state.pitchWheel = value;
+        else if (ch == noteChannel)
+            state.noteWheel = value;
+    }
+    else if (ch == noteChannel)
+        state.pitchWheel = value;
+}
+
+void FMVoice::channelPressure (int ch, float value)
+{
+    if (isVoiceActive() && state.member && ch == noteChannel)
+        state.notePressure = value;
+}
+
+void FMVoice::channelSlide (int ch, float value)
+{
+    if (isVoiceActive() && state.member && ch == noteChannel)
+        state.noteSlide = value;
+}
+
 void FMVoice::legatoTo (int midiNote, bool glide)
 {
     const double from = currentPitch();
+    if (params.mpe && nextChannel != noteChannel)  // MPE: 移った先の音のチャンネルの表情に
+        startExpression (state, feed.chWheel[(size_t) juce::jlimit (0, 16, nextChannel)]);
     soundingNote = midiNote;
     setNoteScaling (state, juce::jlimit (0, 127, midiNote + params.transpose));
     startGlide (state, glide ? from : std::numeric_limits<double>::quiet_NaN());
@@ -97,7 +147,7 @@ void FMVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, int p
     feed.glideFrom = std::numeric_limits<double>::quiet_NaN();
     feed.lastPitch = pitchOf (s.playedNote);
     const int midiVelocity = juce::jlimit (0, 127, juce::roundToInt (vel * 127.0f));
-    s.pitchWheel = pitchWheel;
+    startExpression (s, pitchWheel);
     s.fbHist[0] = s.fbHist[1] = 0.0f;
     s.lfoDelayState = 0.0;
     feed.lfo.keyDown();
@@ -137,7 +187,8 @@ void FMVoice::stopNote (float, bool allowTailOff)
 
 void FMVoice::pitchWheelMoved (int value)
 {
-    state.pitchWheel = value;
+    if (! state.member)  // MPE の 1 音ずつ用チャンネルの音は channelWheel で受ける
+        state.pitchWheel = value;
 }
 
 void FMVoice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, int numSamples)
@@ -171,7 +222,9 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
     const double tuneRatio = p.masterTune / 440.0;  // 固定周波数のオペレーターも一緒にずらす
     const double noteHz = (p.tuning != nullptr ? p.tuning->hz[(size_t) juce::jlimit (0, 127, st.playedNote)]
                                                : juce::MidiMessage::getMidiNoteInHertz (st.playedNote)) * tuneRatio;
-    const double bendRatio = bendFromWheel (st.pitchWheel, juce::jlimit (0, 12, p.bendRange));
+    double bendRatio = bendFromWheel (st.pitchWheel, juce::jlimit (0, 12, p.bendRange));
+    if (st.member)  // MPE: その音だけのベンド
+        bendRatio *= bendFromWheel (st.noteWheel, juce::jlimit (1, 96, p.mpeBend));
 
     // ブロック中は固定の値
     std::array<double, 6> nominalHz {};
@@ -214,10 +267,11 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
     const double delayInc1 = delayRate1 * invSr, delayInc2 = delayRate2 * invSr;
     const double pitchSens = DX7Mod::pitchModSens (p.pms) * DX7Mod::kPitchModScale;
     // コントローラーの深さは DX7 と同じく足し合わせ、99 相当で頭打ち
+    const double pressure = st.member ? std::max ((double) feed.aftertouch, (double) st.notePressure) : (double) feed.aftertouch;
     const auto ctrlDepth = [&] (int mw, int at, int bc)
     {
         const double sum = DX7Mod::modDepth (mw) * (double) feed.modWheel
-                         + DX7Mod::modDepth (at) * (double) feed.aftertouch
+                         + DX7Mod::modDepth (at) * pressure
                          + DX7Mod::modDepth (bc) * (double) feed.breath;
         return std::min (sum, (double) DX7Mod::modDepth (99));
     };
@@ -226,6 +280,13 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
     std::array<double, 6> ampSens {};
     for (size_t i = 0; i < 6; ++i)
         ampSens[i] = DX7Mod::ampModSens (p.ops[i].ams) / 255.0 * DX7Mod::kAmpModMaxOctaves;
+    // スライド（CC74）: モジュレーターの音量を、64 を中立に ±24 段（±18 dB）まで上げ下げして明るさを変える
+    float slideGain = 1.0f;
+    {
+        const float sl = st.member ? st.noteSlide : feed.slide;
+        if (p.mpeSlide > 0 && sl != 0.0f)
+            slideGain = (float) std::pow (10.0, sl * p.mpeSlide / 99.0 * 24.0 * 0.752575 / 20.0);
+    }
 
     for (int n = 0; n < numSamples; ++n)
     {
@@ -279,6 +340,8 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
             float amp = st.envs[ui].next();
             if (ampSens[ui] > 0.0 && ampMod > 0.0)
                 amp *= (float) std::exp2 (-ampMod * ampSens[ui]);
+            if (slideGain != 1.0f && ((alg.carrierMask >> ui) & 1u) == 0)
+                amp *= slideGain;
 
             // Off のオペレーターはオシレーターを回さない（エンベロープは進めておく）
             float y = 0.0f;
@@ -424,6 +487,7 @@ void FMSynth::noteOn (int midiChannel, int midiNoteNumber, float velocity)
             if (auto* v = dynamic_cast<FMVoice*> (findFreeVoice (sound, midiChannel, midiNoteNumber, isNoteStealingEnabled())))
             {
                 v->setUnison (u, count);
+                v->setNoteChannel (midiChannel);
                 feed.glideFrom = glideFrom;
                 startVoice (v, sound, midiChannel, midiNoteNumber, velocity);
             }
@@ -439,7 +503,10 @@ void FMSynth::noteOn (int midiChannel, int midiNoteNumber, float velocity)
     {
         for (int u = 0; u < activeVoiceCount(); ++u)
             if (auto* uv = monoVoice (u); uv != nullptr && uv->isVoiceActive())
+            {
+                uv->setNoteChannel (midiChannel);
                 uv->legatoTo (midiNoteNumber, shouldGlide (true));
+            }
     }
     else
     {
@@ -462,6 +529,7 @@ void FMSynth::monoRetrigger (int midiChannel, int note, float velocity, bool pla
         if (auto* uv = monoVoice (u))
         {
             uv->setUnison (u, count);
+            uv->setNoteChannel (midiChannel);
             feed.glideFrom = glideFrom;
             startVoice (uv, sound, midiChannel, note, velocity);
         }

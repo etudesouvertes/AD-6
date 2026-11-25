@@ -2937,6 +2937,242 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         fm.editorPage = 0;
     }
 
+    // 8r) MPE（チャンネル 1 = 全体用、2〜16 = 1 音ずつ用）
+    {
+        // events: {ブロック番号, メッセージ}。seconds 秒ぶんの左チャンネル。最後に全部の音を止める
+        auto renderEvents = [&] (double seconds, std::vector<std::pair<int, juce::MidiMessage>> events)
+        {
+            renderNotes (fm, {}, 0.0, 0.2);
+            std::vector<float> x;
+            juce::MidiBuffer midi;
+            juce::AudioBuffer<float> buf (2, kBlock);
+            const int blocks = (int) (seconds * kSr / kBlock);
+            for (int b = 0; b < blocks; ++b)
+            {
+                midi.clear();
+                for (auto& [blk, m] : events)  // 同じブロックのものはブロックの頭に、並べた順で
+                    if (blk == b)
+                        midi.addEvent (m, 0);
+                buf.clear();
+                fm.processBlock (buf, midi);
+                for (int i = 0; i < kBlock; ++i)
+                    x.push_back (buf.getSample (0, i));
+            }
+            juce::MidiBuffer off;
+            for (int ch = 1; ch <= 16; ++ch)
+            {
+                off.addEvent (juce::MidiMessage::allNotesOff (ch), 0);
+                off.addEvent (juce::MidiMessage::pitchWheel (ch, 8192), 0);
+                off.addEvent (juce::MidiMessage::channelPressureChange (ch, 0), 0);
+                off.addEvent (juce::MidiMessage::controllerEvent (ch, 74, 64), 0);
+            }
+            juce::AudioBuffer<float> b2 (2, kBlock);
+            b2.clear();
+            fm.processBlock (b2, off);
+            renderNotes (fm, {}, 0.0, 0.3);
+            return x;
+        };
+        auto freqOf = [] (const std::vector<float>& x)
+        {
+            float peak = 0.0f;
+            for (auto v : x)
+                peak = std::max (peak, std::abs (v));
+            double first = -1.0, last = -1.0;
+            int count = 0;
+            bool armed = false;
+            for (size_t i = (size_t) (0.1 * kSr); i < x.size() - (size_t) (0.05 * kSr); ++i)
+            {
+                if (x[i] < -0.3f * peak)
+                    armed = true;
+                if (armed && x[i - 1] < 0.0f && x[i] >= 0.0f)
+                {
+                    armed = false;
+                    const double t = ((double) i - 1.0 + x[i - 1] / (x[i - 1] - x[i])) / kSr;
+                    if (first < 0.0)
+                        first = t;
+                    else
+                        ++count;
+                    last = t;
+                }
+            }
+            return count > 0 ? count / (last - first) : 0.0;
+        };
+        auto rmsOf = [] (const std::vector<float>& x)
+        {
+            double e = 0.0;
+            for (size_t i = (size_t) (0.1 * kSr); i < x.size(); ++i)
+                e += (double) x[i] * x[i];
+            return std::sqrt (e / (double) (x.size() - (size_t) (0.1 * kSr)));
+        };
+        auto brightness = [] (const std::vector<float>& x)
+        {
+            double e = 0.0, d = 0.0;
+            for (size_t i = (size_t) (0.1 * kSr) + 1; i < x.size(); ++i)
+            {
+                e += (double) x[i] * x[i];
+                d += (double) (x[i] - x[i - 1]) * (x[i] - x[i - 1]);
+            }
+            return e > 0.0 ? std::sqrt (d / e) : 0.0;
+        };
+        using M = juce::MidiMessage;
+        const auto on = [] (int ch) { return M::noteOn (ch, 69, (juce::uint8) 100); };
+
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "feedback", 0.0f);
+        setParamValue (fm, "op1_osc", 1.0f);
+        for (const char* off : { "op2_on", "op3_on", "op4_on", "op5_on", "op6_on" })
+            setParamValue (fm, off, 0.0f);
+
+        // ピッチベンド
+        setParamValue (fm, "mpe", 1.0f);
+        const int wheel = 8192 + 341;  // 1 音ずつの幅 48 半音で約 +2 半音
+        const double expectNote = 440.0 * std::exp2 ((wheel - 8192) / 8192.0 * 48.0 / 12.0);
+        const double fOther = freqOf (renderEvents (0.8, { { 0, M::pitchWheel (3, wheel) }, { 0, on (2) } }));
+        const double fOwn = freqOf (renderEvents (0.8, { { 0, M::pitchWheel (2, wheel) }, { 0, on (2) } }));
+        const double fMaster = freqOf (renderEvents (0.8, { { 0, on (2) }, { 2, M::pitchWheel (1, 16383) } }));
+        const double expectMaster = 440.0 * std::exp2 (8191.0 / 8192.0 * 2.0 / 12.0);
+        report (U ("MPE のベンド: 別のチャンネルのベンドは掛からず、その音のチャンネルは 48 半音の幅、全体用（1）は Bend Range の幅で掛かる"),
+                std::abs (fOther / 440.0 - 1.0) < 0.001 && std::abs (fOwn / expectNote - 1.0) < 0.001 && std::abs (fMaster / expectMaster - 1.0) < 0.001,
+                juce::String (fOther, 2) + " / " + juce::String (fOwn, 2) + " (" + juce::String (expectNote, 2) + ") / " + juce::String (fMaster, 2) + " ("
+                    + juce::String (expectMaster, 2) + ") Hz");
+        // 2 音を同時に: A3（ch2）だけをベンドすると、A3 だけ約 2 半音上がり、A4（ch3）はそのまま
+        {
+            auto power = [] (const std::vector<float>& x, double hz)
+            {
+                const double w = juce::MathConstants<double>::twoPi * hz / kSr;
+                double re = 0.0, im = 0.0;
+                for (size_t i = (size_t) (0.1 * kSr); i < x.size(); ++i)
+                {
+                    re += x[i] * std::cos (w * (double) i);
+                    im += x[i] * std::sin (w * (double) i);
+                }
+                return std::sqrt (re * re + im * im);
+            };
+            const auto two = renderEvents (0.8, { { 0, M::pitchWheel (2, wheel) }, { 0, M::noteOn (2, 57, (juce::uint8) 100) }, { 0, on (3) } });
+            const double bent = 220.0 * std::exp2 ((wheel - 8192) / 8192.0 * 48.0 / 12.0);
+            const double pBent = power (two, bent), p220 = power (two, 220.0), p440 = power (two, 440.0), p494 = power (two, 493.88);
+            report (U ("MPE: 2 音を同時に鳴らし、ch2 の音だけをベンドすると、その音だけ上がる（もう一方はそのまま）"),
+                    pBent > p220 * 20.0 && p440 > p494 * 20.0,
+                    juce::String (bent, 2) + " Hz: " + juce::String (pBent, 0) + " / 220 Hz: " + juce::String (p220, 0) + U ("、440 Hz: ") + juce::String (p440, 0)
+                        + " / 493.88 Hz: " + juce::String (p494, 0));
+        }
+        setParamValue (fm, "mpe", 0.0f);
+        const double fOff = freqOf (renderEvents (0.8, { { 0, M::pitchWheel (2, wheel) }, { 0, on (2) } }));
+        const double expectOff = 440.0 * std::exp2 ((wheel - 8192) / 8192.0 * 2.0 / 12.0);
+        report (U ("MPE Off: 今までどおり Bend Range（2 半音）の幅"), std::abs (fOff / expectOff - 1.0) < 0.001,
+                juce::String (fOff, 2) + " / " + juce::String (expectOff, 2) + " Hz");
+
+        // プレッシャー: AT Amp 99・AMS 3 で、その音のチャンネルのプレッシャーだけ音量が揺れて下がる
+        setParamValue (fm, "mpe", 1.0f);
+        setParamValue (fm, "op1_ams", 3.0f);
+        setParamValue (fm, "atAmp", 99.0f);
+        setParamValue (fm, "lfoWave", (float) DX7Lfo::square);
+        setParamValue (fm, "lfoSpeed", 70.0f);
+        const double rNone = rmsOf (renderEvents (0.8, { { 0, on (2) }, { 2, M::channelPressureChange (3, 127) } }));
+        const double rOwn = rmsOf (renderEvents (0.8, { { 0, on (2) }, { 2, M::channelPressureChange (2, 127) } }));
+        report (U ("MPE のプレッシャー: その音のチャンネルだけに掛かる（AT Amp、四角い LFO で半分の時間が消えて約 −3 dB）"), rOwn < rNone * 0.85,
+                juce::String (juce::Decibels::gainToDecibels (rOwn / rNone), 1) + " dB");
+        setParamValue (fm, "op1_ams", 0.0f);
+        setParamValue (fm, "atAmp", 0.0f);
+
+        // スライド: OP2 が OP1 を変調。Slide 99 で CC74 127 は明るく、0 は暗く、64 は変わらない
+        setParamValue (fm, "op2_on", 1.0f);
+        setParamValue (fm, "op2_osc", 1.0f);
+        setParamValue (fm, "op2_level", 70.0f);
+        setParamValue (fm, "mpeSlide", 99.0f);
+        const auto base = renderEvents (0.6, { { 0, on (2) } });
+        const auto neutral = renderEvents (0.6, { { 0, M::controllerEvent (2, 74, 64) }, { 0, on (2) } });
+        const auto otherCh = renderEvents (0.6, { { 0, M::controllerEvent (3, 74, 127) }, { 0, on (2) } });
+        const auto bright = renderEvents (0.6, { { 0, M::controllerEvent (2, 74, 127) }, { 0, on (2) } });
+        const auto dark = renderEvents (0.6, { { 0, M::controllerEvent (2, 74, 0) }, { 0, on (2) } });
+        float dN = 0.0f, dO = 0.0f;
+        for (size_t i = 0; i < base.size(); ++i)
+        {
+            dN = std::max (dN, std::abs (base[i] - neutral[i]));
+            dO = std::max (dO, std::abs (base[i] - otherCh[i]));
+        }
+        const bool same = dN == 0.0f && dO == 0.0f;
+        report (U ("MPE のスライド: その音のチャンネルの CC74 で 127 は明るく、0 は暗く、64・別のチャンネルは変わらない"),
+                same && brightness (bright) > brightness (base) * 1.2 && brightness (dark) < brightness (base) * 0.9,
+                juce::String (brightness (dark), 3) + " / " + juce::String (brightness (base), 3) + " / " + juce::String (brightness (bright), 3));
+        setParamValue (fm, "mpe", 0.0f);
+        const auto offBright = renderEvents (0.6, { { 0, M::controllerEvent (5, 74, 127) }, { 0, on (1) } });
+        report (U ("MPE Off でも CC74 で Slide が効く（どのチャンネルでも全部の音に）"), brightness (offBright) > brightness (base) * 1.2, "");
+        setParamValue (fm, "mpeSlide", 0.0f);
+
+        // MCM（チャンネル 1 の RPN 6）で自動で On / Off
+        auto sendMcm = [&] (int members)
+        {
+            juce::MidiBuffer m;
+            m.addEvent (M::controllerEvent (1, 101, 0), 0);
+            m.addEvent (M::controllerEvent (1, 100, 6), 1);
+            m.addEvent (M::controllerEvent (1, 6, members), 2);
+            juce::AudioBuffer<float> b (2, kBlock);
+            b.clear();
+            fm.processBlock (b, m);
+            fm.applyPendingProgram();  // 後回しにした処理（MCM の反映も）をすぐ行う
+            return fm.apvts.getRawParameterValue ("mpe")->load();
+        };
+        const float afterOn = sendMcm (15), afterOff = sendMcm (0);
+        report (U ("MPE の設定のメッセージ（MCM）を受けると自動で On、0 で Off"), afterOn == 1.0f && afterOff == 0.0f, "");
+
+        // 保存: MPE と MPE Bend はプロジェクト（音色に入れない、Init で変わらない）、Slide は音色
+        setParamValue (fm, "mpe", 1.0f);
+        setParamValue (fm, "mpeBend", 24.0f);
+        setParamValue (fm, "mpeSlide", 40.0f);
+        juce::String msg;
+        const auto mf = outDir.getChildFile ("test_mpe.hfm");
+        VoiceFile::Info mi;
+        mi.name = "Mpe";
+        fm.saveVoice (mf, mi, msg);
+        const auto json = mf.loadFileAsString();
+        fm.initVoice();
+        const bool initKeeps = fm.apvts.getRawParameterValue ("mpe")->load() == 1.0f && fm.apvts.getRawParameterValue ("mpeBend")->load() == 24.0f
+                               && fm.apvts.getRawParameterValue ("mpeSlide")->load() == 0.0f;
+        fm.loadVoice (mf, msg);
+        report (U ("MPE と MPE Bend は音色に入らず Init でも変わらない。Slide は音色に保存"),
+                ! json.contains ("\"mpe\"") && ! json.contains ("mpeBend") && json.contains ("mpeSlide") && initKeeps
+                    && fm.apvts.getRawParameterValue ("mpeSlide")->load() == 40.0f,
+                "");
+
+        // 画面
+        std::unique_ptr<juce::AudioProcessorEditor> ed { fm.createEditorIfNeeded() };
+        if (auto* e = dynamic_cast<DiapasonEditor*> (ed.get()))
+        {
+            e->setPage (2);
+            e->refreshForTest();
+            juce::StringArray ids;
+            bool clear = true;
+            Knob* bend = nullptr;
+            for (auto* c : e->getContent().getChildren())
+                if (auto* k = dynamic_cast<Knob*> (c); k != nullptr && k->isVisible())
+                {
+                    if (k->getParamId().startsWith ("mpe"))
+                        ids.add (k->getParamId());
+                    if (k->getParamId() == "mpeBend")
+                        bend = k;
+                    for (auto* c2 : e->getContent().getChildren())
+                        if (c2 != c && dynamic_cast<Knob*> (c2) != nullptr && c2->isVisible() && c2->getBounds().intersects (c->getBounds()))
+                            clear = false;
+                }
+            const bool brightWhenOn = bend != nullptr && bend->getAlpha() > 0.9f;
+            setParamValue (fm, "mpe", 0.0f);
+            e->refreshForTest();
+            report (U ("CONTROLLERS の段に MPE・MPE Bend・Slide。重ならず、MPE が Off なら MPE Bend は薄い"),
+                    ids.size() == 3 && clear && brightWhenOn && bend->getAlpha() < 0.5f, ids.joinIntoString (", "));
+        }
+        fm.editorBeingDeleted (ed.get());
+        ed.reset();
+        setParamValue (fm, "mpe", 1.0f);
+        snapshot (fm, outDir, "voice_mpe", 2);
+        setParamValue (fm, "mpe", 0.0f);
+        setParamValue (fm, "mpeBend", 48.0f);
+        fm.editorPage = 0;
+        fm.initVoice();
+        fm.clearHistory();
+    }
+
     // 9) 元に戻す / やり直し
     {
         fm.initVoice();

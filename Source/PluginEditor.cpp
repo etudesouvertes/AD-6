@@ -36,7 +36,8 @@ const ModSection kModPage[] = {
     { "PITCH EG", { { "peg_r1", "R1" }, { "peg_r2", "R2" }, { "peg_r3", "R3" }, { "peg_r4", "R4" },
                     { "peg_l1", "L1" }, { "peg_l2", "L2" }, { "peg_l3", "L3" }, { "peg_l4", "L4" } } },
     { "CONTROLLERS", { { "bendRange", "Bend Range" }, { "mwPitch", "MW Pitch" }, { "mwAmp", "MW Amp" },
-                       { "atPitch", "AT Pitch" }, { "atAmp", "AT Amp" }, { "bcPitch", "BC Pitch" }, { "bcAmp", "BC Amp" } } },
+                       { "atPitch", "AT Pitch" }, { "atAmp", "AT Amp" }, { "bcPitch", "BC Pitch" }, { "bcAmp", "BC Amp" },
+                       { "mpe", "MPE" }, { "mpeBend", "MPE Bend" }, { "mpeSlide", "Slide" } } },
     { "PLAY", { { "playMode", "Mode" }, { "glideTime", "Glide Time" }, { "glideMode", "Glide Mode" }, { "masterTune", "Master Tune" } } },
 };
 // Effects ページ
@@ -1103,6 +1104,10 @@ void DiapasonEditor::updateEnvelopeViews()
     lfo.sync = geti ("lfoSync") != 0;
     lfo.tempo = geti ("lfoTempo");
     lfo.bpm = processor.getHostBpm();
+    // MPE が Off の間は MPE Bend は効かないので薄く
+    for (auto& k : modKnobs[2])
+        if (k->getParamId() == "mpeBend")
+            k->setAlpha (geti ("mpe") != 0 ? 1.0f : 0.35f);
     // Tempo を使っている間は Speed は効かないので薄く
     for (auto& k : modKnobs[0])
         if (k->getParamId() == "lfoSpeed")
