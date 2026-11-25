@@ -1755,6 +1755,103 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         fm.clearHistory();
     }
 
+    // 8i) Keyboard / Osc ページのキーボードスケーリングの図
+    {
+        using KS = KeyScalingView;
+        KS::Settings flat;
+        bool isFlat = true;
+        for (int n = KS::kLowNote; n <= KS::kHighNote; ++n)
+            isFlat = isFlat && KS::levelDb (flat, n) == 0.0f;
+        KS::Settings left = flat;
+        left.leftDepth = 99;
+        left.leftCurve = 0;  // -LIN
+        const bool lowerQuieter = KS::levelDb (left, 36) < KS::levelDb (left, 48) && KS::levelDb (left, 48) < KS::levelDb (left, 56)
+                               && KS::levelDb (left, 84) == 0.0f;
+        report (U ("スケーリングの図: Depth 0 は平ら、Left -LIN 99 はブレークポイントより低い鍵ほど小さい"), isFlat && lowerQuieter,
+                juce::String (KS::levelDb (left, 36), 1) + " / " + juce::String (KS::levelDb (left, 48), 1) + " / " + juce::String (KS::levelDb (left, 56), 1));
+        KS::Settings up = flat;
+        up.rightDepth = 99;
+        up.rightCurve = 2;  // +EXP
+        report (U ("スケーリングの図: Level 99 で +EXP の側は上限で頭打ち（0 dB）"), KS::levelDb (up, 100) == 0.0f, "");
+        report (U ("Break Point の線は DX7 の表記の位置（39 → C3、つまみの表示と同じ）"),
+                KS::breakPointNote (39) == 60 && KS::noteName (KS::breakPointNote (39)) == "C3" && KS::breakPointNote (0) == 21,
+                KS::noteName (KS::breakPointNote (39)));
+
+        // 図の大きさの差が、実際の音の大きさの差と合う（OP1 のサイン波だけ、C2 と C5）
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "op1_osc", 1.0f);
+        setParamValue (fm, "feedback", 0.0f);
+        for (const char* off : { "op2_on", "op3_on", "op4_on", "op5_on", "op6_on" })
+            setParamValue (fm, off, 0.0f);
+        setParamValue (fm, "op1_leftDepth", 99.0f);
+        setParamValue (fm, "op1_leftCurve", 0.0f);
+        auto noteRms = [&] (int note)
+        {
+            renderNotes (fm, {}, 0.0, 0.2);
+            juce::MidiBuffer midi;
+            juce::AudioBuffer<float> buf (2, kBlock);
+            double e = 0.0;
+            int count = 0;
+            const int blocks = (int) (0.6 * kSr / kBlock);
+            for (int b = 0; b < blocks; ++b)
+            {
+                midi.clear();
+                if (b == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 100), 0);
+                if (b == blocks - 1)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, note), 0);
+                buf.clear();
+                fm.processBlock (buf, midi);
+                if (b > blocks / 2 && b < blocks - 1)
+                    for (int i = 0; i < kBlock; ++i)
+                    {
+                        e += (double) buf.getSample (0, i) * buf.getSample (0, i);
+                        ++count;
+                    }
+            }
+            return std::sqrt (e / juce::jmax (1, count));
+        };
+        const double measured = juce::Decibels::gainToDecibels (noteRms (36) / noteRms (72));
+        const double drawn = KS::levelDb (left, 36) - KS::levelDb (left, 72);
+        report (U ("図の大きさの差が実際の音と合う（C2 と C5、±1 dB）"), std::abs (measured - drawn) < 1.0,
+                juce::String (drawn, 1) + " dB / " + juce::String (measured, 1) + " dB");
+
+        std::unique_ptr<juce::AudioProcessorEditor> ed { fm.createEditorIfNeeded() };
+        if (auto* e = dynamic_cast<DiapasonEditor*> (ed.get()))
+        {
+            e->setPage (1);
+            auto& v = e->getKeyScaleView (0);
+            bool clear = v.isVisible() && v.getWidth() > 200;
+            for (int op = 0; op < 6; ++op)
+                for (auto* c : e->getContent().getChildren())
+                    if (dynamic_cast<Knob*> (c) != nullptr && c->isVisible() && c->getBounds().intersects (e->getKeyScaleView (op).getBounds()))
+                        clear = false;
+            report (U ("スケーリングの図は Keyboard / Osc ページに出て、つまみと重ならない"),
+                    clear && v.getSettings().leftDepth == 99 && ! e->getKeyScaleView (1).isVisible() == false, v.getBounds().toString());
+            e->setPage (0);
+            report (U ("スケーリングの図はほかのページでは隠れる"), ! v.isVisible(), "");
+        }
+        fm.editorBeingDeleted (ed.get());
+        ed.reset();
+        // 画像用: いくつかのオペレーターに違う形を付ける
+        fm.initVoice();
+        setParamValue (fm, "op1_leftDepth", 60.0f);
+        setParamValue (fm, "op1_rightDepth", 40.0f);
+        setParamValue (fm, "op1_rightCurve", 1.0f);
+        setParamValue (fm, "op2_level", 80.0f);
+        setParamValue (fm, "op2_breakPoint", 50.0f);
+        setParamValue (fm, "op2_rightDepth", 99.0f);
+        setParamValue (fm, "op2_rightCurve", 2.0f);
+        setParamValue (fm, "op2_rateScale", 5.0f);
+        setParamValue (fm, "op3_leftDepth", 99.0f);
+        setParamValue (fm, "op3_leftCurve", 1.0f);
+        snapshot (fm, outDir, "voice_keyscale", 1);
+        fm.editorPage = 0;
+        fm.initVoice();
+        fm.clearHistory();
+    }
+
     // 9) 元に戻す / やり直し
     {
         fm.initVoice();

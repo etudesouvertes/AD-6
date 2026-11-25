@@ -570,6 +570,161 @@ private:
 // エンベロープ（R1〜R4 / L1〜L4）の形。実際の音と同じ DX7Envelope を動かして描く。
 // 縦軸は dB（0〜-75dB。DX7のレベルとほぼ比例）、横軸は時間の平方根（短いアタックも長い減衰も見えるように）。
 // 左が押鍵中（Level 3 に着くまで）、短い保持の区間をはさんで右が離鍵後。
+// キーボードスケーリングの図: 鍵ごとの出力レベル（Level とスケーリングを合わせた実際の大きさ）。
+//   ブレークポイントに縦線、Rate Scaling は点線（高い鍵ほど EG が速い度合い）。マウスを乗せた鍵の大きさを出す
+class KeyScalingView final : public juce::Component
+{
+public:
+    struct Settings
+    {
+        int level = 99, breakPoint = 39, leftDepth = 0, rightDepth = 0, leftCurve = 0, rightCurve = 0, rateScale = 0;
+        bool operator== (const Settings& o) const
+        {
+            return level == o.level && breakPoint == o.breakPoint && leftDepth == o.leftDepth && rightDepth == o.rightDepth
+                && leftCurve == o.leftCurve && rightCurve == o.rightCurve && rateScale == o.rateScale;
+        }
+        bool operator!= (const Settings& o) const { return ! (*this == o); }
+    };
+    static constexpr int kLowNote = 21, kHighNote = 108;  // A0〜C8
+    static constexpr float kFloorDb = -60.0f;
+
+    // 鍵ごとの出力レベル（dB、最大が 0）。音を出すときと同じ計算（1 目盛り 0.75 dB）
+    static float levelDb (const Settings& s, int note)
+    {
+        const int lv = std::min (127, DX7::scaleOutLevel (s.level)
+                                          + DX7::scaleLevel (note, s.breakPoint, s.leftDepth, s.rightDepth, s.leftCurve, s.rightCurve));
+        if (lv <= 0)
+            return kFloorDb;
+        return juce::jmax (kFloorDb, (float) (lv - 127) * 0.752575f);
+    }
+    // Break Point の線は DX7 の表記の位置（0 = A-1、39 = C3。つまみの表示と同じ）。
+    //   音を出す計算（DX7 と同じ式）では、線はこれより 4 半音低いところから折れ曲がる
+    static int breakPointNote (int breakPoint) { return breakPoint + 21; }
+    static juce::String noteName (int note) { return juce::MidiMessage::getMidiNoteName (note, true, true, 3); }
+
+    KeyScalingView() { setRepaintsOnMouseActivity (true); }
+    void mouseMove (const juce::MouseEvent&) override { repaint(); }
+
+    void setSettings (const Settings& s)
+    {
+        if (s != settings)
+        {
+            settings = s;
+            repaint();
+        }
+    }
+    const Settings& getSettings() const { return settings; }
+    void setAccent (juce::Colour c)
+    {
+        if (c != accent)
+        {
+            accent = c;
+            repaint();
+        }
+    }
+
+    juce::Rectangle<float> plotArea() const
+    {
+        auto area = getLocalBounds().toFloat().reduced (2.0f, 1.0f);
+        area.removeFromBottom (11.0f);  // 音名
+        area.removeFromTop (12.0f);     // マウスを乗せた鍵の大きさ
+        return area.reduced (4.0f, 2.0f);
+    }
+    float xOf (float note) const
+    {
+        const auto r = plotArea();
+        return r.getX() + (note - (float) kLowNote) / (float) (kHighNote - kLowNote) * r.getWidth();
+    }
+    float yOf (float db) const
+    {
+        const auto r = plotArea();
+        return r.getY() + juce::jlimit (0.0f, 1.0f, db / kFloorDb) * r.getHeight();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto box = getLocalBounds().toFloat().reduced (2.0f, 1.0f);
+        g.setColour (UIColours::background);
+        g.fillRoundedRectangle (box, 4.0f);
+        const auto r = plotArea();
+
+        // 目盛り: −20 / −40 dB と C1〜C7
+        g.setColour (UIColours::track.withAlpha (0.5f));
+        for (const float db : { -20.0f, -40.0f })
+            g.drawHorizontalLine ((int) std::round (yOf (db)), r.getX(), r.getRight());
+        g.setFont (juce::FontOptions (9.0f));
+        for (int c = 24; c <= 96; c += 12)
+        {
+            const float x = xOf ((float) c);
+            g.setColour (UIColours::track.withAlpha (0.5f));
+            g.drawVerticalLine ((int) std::round (x), r.getY(), r.getBottom());
+            g.setColour (UIColours::textDim);
+            g.drawText (noteName (c), juce::Rectangle<float> (x - 14.0f, r.getBottom() + 1.0f, 28.0f, 10.0f), juce::Justification::centred);
+        }
+
+        // ブレークポイント
+        const int bp = breakPointNote (settings.breakPoint);
+        const float xBp = xOf ((float) bp);
+        g.setColour (accent.withAlpha (0.6f));
+        g.drawVerticalLine ((int) std::round (xBp), r.getY(), r.getBottom());
+        g.setColour (UIColours::textDim);
+        g.drawText (noteName (bp), juce::Rectangle<float> (xBp + 3.0f, box.getY(), 40.0f, 12.0f), juce::Justification::centredLeft);
+
+        // Rate Scaling（0 なら描かない）。上端 = いちばん速くなる量
+        if (settings.rateScale > 0)
+        {
+            juce::Path rate;
+            for (int n = kLowNote; n <= kHighNote; ++n)
+            {
+                const float y = r.getBottom() - (float) DX7::scaleRate (n, settings.rateScale) / 27.0f * r.getHeight();
+                n == kLowNote ? rate.startNewSubPath (xOf ((float) n), y) : rate.lineTo (xOf ((float) n), y);
+            }
+            juce::Path dashed;
+            const float dashes[] = { 3.0f, 3.0f };
+            juce::PathStrokeType (1.0f).createDashedStroke (dashed, rate, dashes, 2);
+            g.setColour (UIColours::textDim);
+            g.fillPath (dashed);
+        }
+
+        // 出力レベル
+        juce::Path curve;
+        for (int n = kLowNote; n <= kHighNote; ++n)
+        {
+            const float x = xOf ((float) n), y = yOf (levelDb (settings, n));
+            n == kLowNote ? curve.startNewSubPath (x, y) : curve.lineTo (x, y);
+        }
+        juce::Path fill (curve);
+        fill.lineTo (xOf ((float) kHighNote), r.getBottom());
+        fill.lineTo (xOf ((float) kLowNote), r.getBottom());
+        fill.closeSubPath();
+        g.setColour (accent.withAlpha (0.15f));
+        g.fillPath (fill);
+        g.setColour (accent);
+        g.strokePath (curve, juce::PathStrokeType (1.5f));
+
+        // マウスを乗せた鍵
+        if (isMouseOverOrDragging())
+        {
+            const auto pos = getMouseXYRelative().toFloat();
+            const int note = juce::jlimit (kLowNote, kHighNote,
+                                           juce::roundToInt ((float) kLowNote + (pos.x - r.getX()) / r.getWidth() * (float) (kHighNote - kLowNote)));
+            const float x = xOf ((float) note);
+            g.setColour (UIColours::text.withAlpha (0.5f));
+            g.drawVerticalLine ((int) std::round (x), r.getY(), r.getBottom());
+            const float db = levelDb (settings, note);
+            juce::String txt = noteName (note) + ": " + (db <= kFloorDb ? juce::String ("-inf") : juce::String (db, 1)) + " dB";
+            if (settings.rateScale > 0)
+                txt << "  Rate +" << DX7::scaleRate (note, settings.rateScale);
+            g.setColour (UIColours::text);
+            g.drawText (txt, juce::Rectangle<float> (box.getRight() - 150.0f, box.getY(), 146.0f, 12.0f), juce::Justification::centredRight);
+        }
+    }
+
+private:
+    Settings settings;
+    juce::Colour accent { UIColours::modulator };
+};
+
 class EnvelopeView final : public juce::Component,
                            public juce::SettableTooltipClient
 {

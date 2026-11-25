@@ -239,6 +239,10 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     egZoom.onClose = [this] { closeEgZoom(); };
     content.addChildComponent (egZoom);
 
+    // Keyboard / Osc ページ: キーボードスケーリングの図
+    for (auto& v : keyScaleViews)
+        content.addChildComponent (v);
+
     // LFO / Pitch EG ページ: ピッチ EG の形
     pitchEnvView.setPitch (true);
     pitchEnvView.setAccent (UIColours::pitchEg);
@@ -562,6 +566,8 @@ void DiapasonEditor::setPage (int newPage)
     for (auto& v : envViews)
         v.setVisible (page == 0);
     pitchEnvView.setVisible (page == 2);
+    for (auto& v : keyScaleViews)
+        v.setVisible (page == 1);
     mainPageButton.setToggleState (page == 0, juce::dontSendNotification);
     scalingPageButton.setToggleState (page == 1, juce::dontSendNotification);
     modPageButton.setToggleState (page == 2, juce::dontSendNotification);
@@ -875,6 +881,16 @@ void DiapasonEditor::updateEnvelopeViews()
             levels[i] = juce::roundToInt (state.getRawParameterValue (id (op, levelIdx[i]))->load());
         }
         envViews[(size_t) op].setEnvelope (rates, levels);
+        auto get = [&] (Index i) { return juce::roundToInt (state.getRawParameterValue (id (op, i))->load()); };
+        KeyScalingView::Settings ks;
+        ks.level = get (level);
+        ks.breakPoint = get (breakPoint);
+        ks.leftDepth = get (leftDepth);
+        ks.rightDepth = get (rightDepth);
+        ks.leftCurve = get (leftCurve);
+        ks.rightCurve = get (rightCurve);
+        ks.rateScale = get (rateScale);
+        keyScaleViews[(size_t) op].setSettings (ks);
     }
     std::array<int, 4> pegRates {}, pegLevels {};
     for (size_t i = 0; i < 4; ++i)
@@ -892,6 +908,8 @@ void DiapasonEditor::updateOperatorColours()
         const bool isCarrier = (shownCarrierMask >> op) & 1u;
         envViews[op].setAccent (isCarrier ? UIColours::carrier : UIColours::modulator);
         envViews[op].setAlpha (((shownEnabledMask >> op) & 1u) ? 1.0f : 0.35f);
+        keyScaleViews[op].setAccent (isCarrier ? UIColours::carrier : UIColours::modulator);
+        keyScaleViews[op].setAlpha (((shownEnabledMask >> op) & 1u) ? 1.0f : 0.35f);
     }
     egZoom.setOperatorState (shownCarrierMask, shownEnabledMask);
 
@@ -1174,6 +1192,8 @@ void DiapasonEditor::layoutContent()
                     envViews[op].setBounds (rr.removeFromLeft (kEnvViewW).reduced (2, 3));
                 opKnobs[pg][op][i]->setBounds (rr.removeFromLeft (w).reduced (2, 2));
             }
+            if (pg == 1)  // Keyboard / Osc ページは AMS の右にキーボードスケーリングの図
+                keyScaleViews[op].setBounds (rr.withTrimmedLeft (16).withWidth (juce::jmin (420, rr.getWidth() - 22)).reduced (2, 3));
         }
     }
 
