@@ -31,7 +31,7 @@ struct ModSection
     std::vector<std::pair<const char*, const char*>> knobs; // {パラメーターID, 表示名}
 };
 const ModSection kModPage[] = {
-    { "LFO", { { "lfoWave", "Wave" }, { "lfoSpeed", "Speed" }, { "lfoDelay", "Delay" }, { "lfoPmd", "PMD" },
+    { "LFO", { { "lfoWave", "Wave" }, { "lfoSpeed", "Speed" }, { "lfoTempo", "Tempo" }, { "lfoDelay", "Delay" }, { "lfoPmd", "PMD" },
                { "lfoAmd", "AMD" }, { "lfoSync", "Sync" }, { "pms", "Pitch Sens" } } },
     { "PITCH EG", { { "peg_r1", "R1" }, { "peg_r2", "R2" }, { "peg_r3", "R3" }, { "peg_r4", "R4" },
                     { "peg_l1", "L1" }, { "peg_l2", "L2" }, { "peg_l3", "L3" }, { "peg_l4", "L4" } } },
@@ -944,6 +944,12 @@ void DiapasonEditor::updateEnvelopeViews()
     lfo.delay = geti ("lfoDelay");
     lfo.wave = geti ("lfoWave");
     lfo.sync = geti ("lfoSync") != 0;
+    lfo.tempo = geti ("lfoTempo");
+    lfo.bpm = processor.getHostBpm();
+    // Tempo を使っている間は Speed は効かないので薄く
+    for (auto& k : modKnobs[0])
+        if (k->getParamId() == "lfoSpeed")
+            k->setAlpha (lfo.tempo > 0 ? 0.35f : 1.0f);
     lfo.active = false;
     for (auto* pid : { "lfoPmd", "lfoAmd" })
         lfo.active = lfo.active || geti (pid) > 0;

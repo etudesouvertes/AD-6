@@ -761,11 +761,13 @@ class LfoView final : public juce::Component
 public:
     struct Settings
     {
-        int speed = 35, delay = 0, wave = 0;
+        int speed = 35, delay = 0, wave = 0, tempo = 0;  // tempo: LfoTempo の番号（0 = Off）
+        double bpm = 120.0;
         bool sync = true, active = false;  // active: PMD か AMD があって、ホイールなどを使わなくても LFO が効いている
         bool operator== (const Settings& o) const
         {
-            return speed == o.speed && delay == o.delay && wave == o.wave && sync == o.sync && active == o.active;
+            return speed == o.speed && delay == o.delay && wave == o.wave && tempo == o.tempo && bpm == o.bpm && sync == o.sync
+                && active == o.active;
         }
         bool operator!= (const Settings& o) const { return ! (*this == o); }
     };
@@ -778,10 +780,15 @@ public:
         const double t1 = 0.5 / r1;
         return { t1, t1 + 0.5 / r2 };
     }
+    // LFO の周波数（Tempo が Off なら Speed から、そうでなければテンポから。音と同じ）
+    static double hzOf (const Settings& s)
+    {
+        return s.tempo > 0 ? s.bpm / 60.0 / LfoTempo::beats (s.tempo) : DX7Mod::lfoHz (s.speed);
+    }
     // 図に入れる時間: Delay が終わってから 2 周期ぶん、少なくとも 3 周期。0.5〜10 秒
     static double spanSeconds (const Settings& s)
     {
-        const double period = 1.0 / DX7Mod::lfoHz (s.speed);
+        const double period = 1.0 / hzOf (s);
         return juce::jlimit (0.5, 10.0, juce::jmax (delayTimes (s.delay).second + 2.0 * period, 3.0 * period));
     }
     // Delay の深さ（0〜1）。音を出すときと同じ進め方
@@ -797,7 +804,7 @@ public:
     {
         DX7Lfo lfo;
         lfo.setSampleRate ((double) kPoints / span);
-        lfo.setParameters (s.speed, s.wave, true);
+        lfo.setRate (hzOf (s), s.wave, true);
         if (s.sync)
             lfo.keyDown();
         std::vector<float> v ((size_t) kPoints + 1);
@@ -899,14 +906,16 @@ public:
         g.strokePath (wave, juce::PathStrokeType (1.5f));
 
         // 周波数と Delay の長さ
-        const double hz = DX7Mod::lfoHz (settings.speed);
-        juce::String txt = juce::String (hz, hz < 1.0 ? 2 : 1) + " Hz";
+        const double hz = hzOf (settings);
+        juce::String txt = settings.tempo > 0 ? juce::String (LfoTempo::names()[(size_t) settings.tempo]) + "  " + juce::String (hz, 2) + " Hz ("
+                                                    + juce::String (juce::roundToInt (settings.bpm)) + " BPM)"
+                                              : juce::String (hz, hz < 1.0 ? 2 : 1) + " Hz";
         if (t2 > 0.001)
             txt << "  Delay " << juce::String (t2, 2) << " s";
         if (! settings.sync)
             txt << "  Free";
         g.setColour (UIColours::text.withAlpha (alpha));
-        g.drawText (txt, juce::Rectangle<float> (box.getRight() - 200.0f, box.getY(), 196.0f, 12.0f), juce::Justification::centredRight);
+        g.drawText (txt, juce::Rectangle<float> (box.getRight() - 300.0f, box.getY(), 296.0f, 12.0f), juce::Justification::centredRight);
     }
 
     void setAccent (juce::Colour c)

@@ -349,7 +349,10 @@ void FMSynth::renderVoices (juce::AudioBuffer<float>& buffer, int startSample, i
     if ((int) feed.lfoValues.size() < numSamples)
         feed.lfoValues.resize ((size_t) numSamples); // 通常は起きない（prepareModulationで確保済み）
 
-    feed.lfo.setParameters (params.lfoSpeed, params.lfoWave, params.lfoSync);
+    if (params.lfoHz > 0.0)
+        feed.lfo.setRate (params.lfoHz, params.lfoWave, params.lfoSync);
+    else
+        feed.lfo.setParameters (params.lfoSpeed, params.lfoWave, params.lfoSync);
     for (int i = 0; i < numSamples; ++i)
         feed.lfoValues[(size_t) i] = feed.lfo.next();
 

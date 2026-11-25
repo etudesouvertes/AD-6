@@ -31,6 +31,7 @@ DiapasonProcessor::DiapasonProcessor()
     lfoAmdRaw        = apvts.getRawParameterValue ("lfoAmd");
     lfoSyncRaw       = apvts.getRawParameterValue ("lfoSync");
     lfoWaveRaw       = apvts.getRawParameterValue ("lfoWave");
+    lfoTempoRaw      = apvts.getRawParameterValue ("lfoTempo");
     pmsRaw           = apvts.getRawParameterValue ("pms");
     mwPitchRaw       = apvts.getRawParameterValue ("mwPitch");
     mwAmpRaw         = apvts.getRawParameterValue ("mwAmp");
@@ -135,6 +136,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout DiapasonProcessor::createLay
     lfo->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "lfoWave", 1 }, "LFO Wave",
                                                            StringArray { "Triangle", "Saw Down", "Saw Up", "Square", "Sine", "S&H" }, 0));
     lfo->addChild (makeInt ("lfoSpeed", "LFO Speed", 0, 99, 35));
+    {
+        juce::StringArray tempoNames;
+        for (auto* n : LfoTempo::names())
+            tempoNames.add (n);
+        lfo->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "lfoTempo", 1 }, "LFO Tempo", tempoNames, 0));
+    }
     lfo->addChild (makeInt ("lfoDelay", "LFO Delay", 0, 99, 0));
     lfo->addChild (makeInt ("lfoPmd", "LFO Pitch Mod Depth", 0, 99, 0));
     lfo->addChild (makeInt ("lfoAmd", "LFO Amp Mod Depth", 0, 99, 0));
@@ -272,6 +279,10 @@ void DiapasonProcessor::updateVoiceParams()
     voiceParams.lfoAmd        = geti (lfoAmdRaw);
     voiceParams.lfoWave       = geti (lfoWaveRaw);
     voiceParams.lfoSync       = lfoSyncRaw->load() > 0.5f;
+    {
+        const int tempo = geti (lfoTempoRaw);
+        voiceParams.lfoHz = tempo > 0 ? hostBpm.load() / 60.0 / LfoTempo::beats (tempo) : 0.0;
+    }
     voiceParams.pms           = geti (pmsRaw);
     voiceParams.mwPitch       = geti (mwPitchRaw);
     voiceParams.mwAmp         = geti (mwAmpRaw);
@@ -698,7 +709,7 @@ std::vector<std::pair<juce::String, float>> DiapasonProcessor::syxVoiceValues (c
     setParam ("fbMode", 0.0f);
     setParam ("volume", 0.0f);  // DX7 には無い。前の音色の音量を残さない
     setParam ("bendRange", 2.0f);
-    for (auto* c : { "atPitch", "atAmp", "bcPitch", "bcAmp", "tremoloOn", "chorusOn", "delayOn", "reverbOn" })  // DX7 の音色データには無い
+    for (auto* c : { "atPitch", "atAmp", "bcPitch", "bcAmp", "tremoloOn", "chorusOn", "delayOn", "reverbOn", "lfoTempo" })  // DX7 の音色データには無い
         setParam (c, 0.0f);
 
     setParam ("lfoSpeed", at (Off::lfoSpeed, 99));
@@ -834,11 +845,24 @@ void DiapasonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             triggerAsyncUpdate();
         }
     keyboardState.processNextMidiBuffer (midi, 0, buffer.getNumSamples(), true);
+    // DAW のテンポと再生位置（LFO・エフェクトのテンポ合わせ）。音を作る前に読む
+    hostPpq = -1.0;
+    if (auto* ph = getPlayHead())
+        if (const auto pos = ph->getPosition())
+        {
+            if (const auto bpm = pos->getBpm(); bpm.hasValue() && *bpm > 0.0)
+                hostBpm = *bpm;
+            if (const auto ppq = pos->getPpqPosition(); ppq.hasValue() && pos->getIsPlaying() && *ppq >= 0.0)
+                hostPpq = *ppq;
+        }
     for (const auto meta : midi)  // 画面の鍵盤・PC キーボードの音も含めて、直前のベロシティを覚える
         if (meta.numBytes >= 3 && (meta.data[0] & 0xf0) == 0x90 && meta.data[2] > 0)
             lastVelocity.store ((int) meta.data[2], std::memory_order_relaxed);
 
     updateVoiceParams();
+    // テンポに合わせた LFO: Key Sync が Off なら、再生中は曲の拍の位置に揺れを合わせる（小節の頭 = 押鍵したときの位置）
+    if (const int tempo = (int) std::lround (lfoTempoRaw->load()); tempo > 0 && ! voiceParams.lfoSync && hostPpq >= 0.0)
+        synth.setLfoPhase (hostPpq / LfoTempo::beats (tempo) + 0.5);
 
     // ホストが prepareToPlay より大きいブロックを渡してきても処理できるよう分割する
     juce::dsp::AudioBlock<float> whole (buffer);
@@ -853,15 +877,6 @@ void DiapasonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     gainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (gainRaw->load() + volumeRaw->load()));
     volumeSmoothed.setTargetValue (juce::Decibels::decibelsToGain (volumeRaw->load()));
     masterSmoothed.setTargetValue (juce::Decibels::decibelsToGain (gainRaw->load()));
-    hostPpq = -1.0;
-    if (auto* ph = getPlayHead())
-        if (const auto pos = ph->getPosition())
-        {
-            if (const auto bpm = pos->getBpm(); bpm.hasValue() && *bpm > 0.0)
-                hostBpm = *bpm;
-            if (const auto ppq = pos->getPpqPosition(); ppq.hasValue() && pos->getIsPlaying() && *ppq >= 0.0)
-                hostPpq = *ppq;
-        }
     fxChain.set (fxParams());
 
     if (fxChain.idle())

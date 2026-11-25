@@ -65,6 +65,7 @@ public:
     bool getSyxOscDigital() const { return syxOscDigital; }
     void setSyxOscDigital (bool digital);
     void toggleOperator (int op);
+    double getHostBpm() const { return hostBpm.load(); }  // DAW のテンポ（分からなければ 120）
     // オペレーターのコピー＆ペースト。コピーは文字（JSON）にして、クリップボードに入れる（別の Diapason にも貼れる）
     juce::String copyOperator (int op) const;
     static bool isOperatorClipboard (const juce::String& text);
@@ -160,6 +161,7 @@ private:
     std::atomic<float>* lfoAmdRaw {};
     std::atomic<float>* lfoSyncRaw {};
     std::atomic<float>* lfoWaveRaw {};
+    std::atomic<float>* lfoTempoRaw {};
     std::atomic<float>* pmsRaw {};
     std::atomic<float>* mwPitchRaw {};
     std::atomic<float>* mwAmpRaw {};
@@ -222,7 +224,7 @@ private:
     juce::SmoothedValue<float> volumeSmoothed, masterSmoothed;  // エフェクトを通すとき: Volume → エフェクト → Master
     Fx::Chain fxChain;
     Fx::Params fxParams() const;
-    double hostBpm = 120.0;
+    std::atomic<double> hostBpm { 120.0 };  // 画面の LFO の図からも読む
     double hostPpq = -1.0;  // 再生中の曲の位置（拍）。止まっている・分からないときは -1
     std::atomic<float>* fxEnableRaw {};
     std::atomic<float>* tremoloOnRaw {};

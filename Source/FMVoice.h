@@ -47,6 +47,7 @@ struct VoiceParams
 
     // LFO
     int lfoSpeed = 35, lfoDelay = 0, lfoPmd = 0, lfoAmd = 0, lfoWave = 0, pms = 3;
+    double lfoHz = 0.0;  // 0 より大きければ Speed の代わりにこの周波数（テンポに合わせるとき）
     bool lfoSync = true;
 
     // ピッチエンベロープ
@@ -142,6 +143,7 @@ class FMSynth final : public juce::Synthesiser
 {
 public:
     explicit FMSynth (const VoiceParams& p) : params (p) {}
+    void setLfoPhase (double p) { feed.lfo.setPhase (p); }  // 曲の拍の位置に合わせる
 
     ModFeed& getFeed() { return feed; }
 

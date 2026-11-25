@@ -58,6 +58,22 @@ constexpr double kPitchModScale = 1.0 / 32768.0;
 constexpr double kAmpModMaxOctaves = 10.0;
 } // namespace DX7Mod
 
+// テンポに合わせた LFO の 1 周の長さ（拍）。0 番は Off（Speed で決める）
+namespace LfoTempo
+{
+inline const std::vector<const char*>& names()
+{
+    static const std::vector<const char*> n { "Off", "4/1", "2/1", "1/1", "1/2", "1/4 D", "1/4", "1/4 T",
+                                              "1/8 D", "1/8", "1/8 T", "1/16 D", "1/16", "1/16 T", "1/32" };
+    return n;
+}
+inline double beats (int index)
+{
+    static constexpr double b[] = { 0.0, 16.0, 8.0, 4.0, 2.0, 1.5, 1.0, 2.0 / 3.0, 0.75, 0.5, 1.0 / 3.0, 0.375, 0.25, 1.0 / 6.0, 0.125 };
+    return b[std::clamp (index, 0, (int) std::size (b) - 1)];
+}
+} // namespace LfoTempo
+
 // DX7のLFO（全ボイス共通で1つ）。出力は0〜1
 class DX7Lfo
 {
@@ -66,12 +82,18 @@ public:
 
     void setSampleRate (double sr) { invSr = 1.0 / sr; }
 
-    void setParameters (int speed, int wave, bool sync)
+    void setParameters (int speed, int wave, bool sync) { setRate (DX7Mod::lfoHz (speed), wave, sync); }
+
+    // 周波数を直に決める（テンポに合わせるとき）
+    void setRate (double hz, int wave, bool sync)
     {
-        inc = DX7Mod::lfoHz (speed) * invSr;
+        inc = hz * invSr;
         waveform = std::clamp (wave, 0, 5);
         syncOn = sync;
     }
+
+    // 位相を合わせる（曲の拍の位置に合わせるとき。0.5 が押鍵したときの位置）
+    void setPhase (double p) { phase = p - std::floor (p); }
 
     // 押鍵時。Syncオンなら位相をリセット（MSFAと同じく半周期の位置から）
     void keyDown()

@@ -101,8 +101,12 @@ inline juce::String text (const juce::String& paramIdIn)
         // LFO
         { "lfoWave", "LFO Wave" "\n" "LFO の波形。S&H はランダムな階段状",
                      "LFO Wave" "\n" "LFO waveform. S&H = random steps" },
-        { "lfoSpeed", "LFO Speed" "\n" "LFO の速さ",
-                      "LFO Speed" "\n" "LFO rate" },
+        { "lfoSpeed", "LFO Speed" "\n" "LFO の速さ（Tempo が Off のとき）",
+                      "LFO Speed" "\n" "LFO rate (when Tempo is Off)" },
+        { "lfoTempo", "LFO Tempo" "\n" "DAW のテンポに合わせた 1 周の長さ（D = 付点、T = 3 連）。Off なら Speed で決める。"
+                      "Sync が Off なら、再生中は曲の拍の位置に揺れを合わせる。テンポが分からないときは 120 BPM",
+                      "LFO Tempo" "\n" "One cycle in note values of the DAW tempo (D = dotted, T = triplet); Off uses Speed. "
+                      "With Sync off, the LFO is locked to the beat while playing. 120 BPM when the tempo is unknown" },
         { "lfoDelay", "LFO Delay" "\n" "弾いてから LFO がかかり始めるまでの時間（だんだん深くなる）",
                       "LFO Delay" "\n" "Time after a note starts before the LFO fades in" },
         { "lfoPmd", "LFO Pitch Mod Depth" "\n" "LFO で音程を揺らす深さ（ビブラート）。Pitch Sens と掛け合わせる",

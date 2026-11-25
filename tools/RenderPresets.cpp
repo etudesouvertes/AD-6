@@ -560,6 +560,7 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         setParamValue (fm, "lfoWave", 0.0f);
         setParamValue (fm, "keySync", 1.0f);  // 位相をそろえる
         setParamValue (fm, "lfoSync", 1.0f);
+        setParamValue (fm, "glideTime", 0.0f);  // グライドは直前に弾いた音から始まるので、比べる間は止める
         setParamValue (fm, "unison", 1.0f);   // ユニゾンの音は位相が乱数
     };
     auto maxDiff = [] (const std::vector<float>& a, const std::vector<float>& b, size_t& at)
@@ -2452,6 +2453,193 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         fm.editorBeingDeleted (ed.get());
         ed.reset();
         juce::SystemClipboard::copyTextToClipboard (clipBefore);
+        fm.initVoice();
+        fm.clearHistory();
+    }
+
+    // 8o) テンポに合わせた LFO
+    {
+        struct TempoHead final : public juce::AudioPlayHead
+        {
+            double bpm = 120.0, ppq = 0.0;
+            bool playing = false;
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo info;
+                info.setBpm (bpm);
+                info.setPpqPosition (ppq);
+                info.setIsPlaying (playing);
+                return info;
+            }
+        } head;
+        // OP1 だけ（Digital のサイン波、A4）を PMD 99・Pitch Sens 7 の三角波で揺らし、音程（440 Hz との比）の時間変化を測る
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "feedback", 0.0f);
+        setParamValue (fm, "op1_osc", 1.0f);
+        for (const char* off : { "op2_on", "op3_on", "op4_on", "op5_on", "op6_on" })
+            setParamValue (fm, off, 0.0f);
+        setParamValue (fm, "lfoWave", (float) DX7Lfo::triangle);
+        setParamValue (fm, "lfoPmd", 99.0f);
+        setParamValue (fm, "pms", 7.0f);
+        setParamValue (fm, "lfoDelay", 0.0f);
+        auto pitchTrack = [&] (double seconds, bool useHead)
+        {
+            renderNotes (fm, {}, 0.0, 0.3);
+            if (useHead)
+                fm.setPlayHead (&head);
+            std::vector<float> x;
+            juce::MidiBuffer midi;
+            juce::AudioBuffer<float> buf (2, kBlock);
+            const int blocks = (int) (seconds * kSr / kBlock);
+            for (int b = 0; b < blocks; ++b)
+            {
+                midi.clear();
+                if (b == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 69, (juce::uint8) 100), 0);
+                if (b == blocks - 1)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, 69), 0);
+                buf.clear();
+                fm.processBlock (buf, midi);
+                if (head.playing)
+                    head.ppq += kBlock / kSr * head.bpm / 60.0;
+                for (int i = 0; i < kBlock; ++i)
+                    x.push_back (buf.getSample (0, i));
+            }
+            fm.setPlayHead (nullptr);
+            renderNotes (fm, {}, 0.0, 0.3);
+            // 上向きに 0 を横切る間隔 → その時刻の周波数
+            std::vector<std::pair<double, double>> f;
+            double prev = -1.0;
+            for (size_t i = 1; i < x.size(); ++i)
+                if (x[i - 1] < 0.0f && x[i] >= 0.0f)
+                {
+                    const double t = ((double) i - 1.0 + x[i - 1] / (x[i - 1] - x[i])) / kSr;
+                    if (prev > 0.0)
+                        f.push_back ({ 0.5 * (t + prev), 1.0 / (t - prev) });
+                    prev = t;
+                }
+            return f;
+        };
+        // 音程の揺れの速さ: 440 Hz を上向きに横切る間隔の平均（0.2 秒から）
+        auto wobbleRate = [] (const std::vector<std::pair<double, double>>& f)
+        {
+            double first = -1.0, last = -1.0;
+            int n = 0;
+            bool armed = false;
+            for (const auto& [t, hz] : f)
+            {
+                if (t < 0.2 || hz > 2000.0)  // 出だしと、離鍵した後の終わり（音が消えて 0 付近を細かく横切る）は除く
+                    continue;
+                if (hz < 440.0 * 0.9)
+                    armed = true;
+                if (armed && hz > 440.0)
+                {
+                    armed = false;
+                    if (first < 0.0)
+                        first = t;
+                    else
+                        ++n;
+                    last = t;
+                }
+            }
+            return n > 0 ? n / (last - first) : 0.0;
+        };
+        // いちばん高い音程の時刻（from〜to 秒）
+        auto peakTime = [] (const std::vector<std::pair<double, double>>& f, double from, double to)
+        {
+            double best = 0.0, bt = -1.0;
+            for (const auto& [t, hz] : f)
+                if (t >= from && t <= to && hz > best)
+                {
+                    best = hz;
+                    bt = t;
+                }
+            return bt;
+        };
+
+        const int quarter = (int) std::distance (LfoTempo::names().begin(),
+                                                 std::find_if (LfoTempo::names().begin(), LfoTempo::names().end(),
+                                                               [] (const char* n) { return juce::String (n) == "1/4"; }));
+        setParamValue (fm, "lfoTempo", (float) quarter);
+        const double r120 = wobbleRate (pitchTrack (3.0, false));  // DAW なし = 120 BPM
+        head.bpm = 90.0;
+        head.playing = false;
+        const double r90 = wobbleRate (pitchTrack (3.0, true));
+        report (U ("LFO Tempo 1/4: 120 BPM で 2 Hz、90 BPM で 1.5 Hz（±3%）"),
+                std::abs (r120 / 2.0 - 1.0) < 0.03 && std::abs (r90 / 1.5 - 1.0) < 0.03,
+                juce::String (r120, 3) + " Hz / " + juce::String (r90, 3) + " Hz");
+        setParamValue (fm, "lfoTempo", 0.0f);
+        setParamValue (fm, "lfoSpeed", 50.0f);
+        const double rOff = wobbleRate (pitchTrack (3.0, false));
+        report (U ("LFO Tempo Off: 今までどおり Speed の速さ"), std::abs (rOff / DX7Mod::lfoHz (50) - 1.0) < 0.03,
+                juce::String (rOff, 3) + " / " + juce::String (DX7Mod::lfoHz (50), 3) + " Hz");
+
+        // 拍の位置: 120 BPM・1/4、3.3 拍から再生。Sync Off なら音程の山は拍の頭（0.35 + 0.5k 秒）、Sync On なら押した時から（0.5k 秒）
+        setParamValue (fm, "lfoTempo", (float) quarter);
+        head.bpm = 120.0;
+        head.playing = true;
+        head.ppq = 3.3;
+        setParamValue (fm, "lfoSync", 0.0f);
+        const double tLocked = peakTime (pitchTrack (1.5, true), 0.6, 1.1);
+        head.ppq = 3.3;
+        setParamValue (fm, "lfoSync", 1.0f);
+        const double tKey = peakTime (pitchTrack (1.5, true), 0.6, 1.1);
+        head.playing = false;
+        report (U ("Sync Off・再生中は拍の頭に揺れの頭がそろい、Sync On は押した時から"),
+                std::abs (tLocked - 0.85) < 0.02 && std::abs (tKey - 1.0) < 0.02,
+                juce::String (tLocked, 3) + U (" 秒（拍の頭 0.85）/ ") + juce::String (tKey, 3) + U (" 秒（押してから 1.0）"));
+
+        // 保存・古いファイル・Init
+        juce::String msg;
+        setParamValue (fm, "lfoTempo", 9.0f);
+        const auto tf = outDir.getChildFile ("test_lfotempo.hfm");
+        VoiceFile::Info ti;
+        ti.name = "Tempo";
+        fm.saveVoice (tf, ti, msg);
+        fm.initVoice();
+        const bool initOff = fm.apvts.getRawParameterValue ("lfoTempo")->load() == 0.0f;
+        fm.loadVoice (tf, msg);
+        const bool loaded = std::abs (fm.apvts.getRawParameterValue ("lfoTempo")->load() - 9.0f) < 0.01f;
+        auto parsed = juce::JSON::parse (tf.loadFileAsString());
+        parsed.getProperty ("params", {}).getDynamicObject()->removeProperty ("lfoTempo");
+        const auto old = outDir.getChildFile ("test_lfotempo_old.hfm");
+        old.replaceWithText (juce::JSON::toString (parsed));
+        fm.loadVoice (old, msg);
+        report (U ("LFO Tempo は音色に保存され、Init と値の無い古いファイルは Off（足りない値として知らせない）"),
+                initOff && loaded && fm.apvts.getRawParameterValue ("lfoTempo")->load() == 0.0f && ! msg.contains (U ("足りない")), msg);
+
+        // 画面: Tempo のつまみ、Speed は薄く、図はテンポから
+        fm.initVoice();
+        setParamValue (fm, "lfoTempo", (float) quarter);
+        std::unique_ptr<juce::AudioProcessorEditor> ed { fm.createEditorIfNeeded() };
+        if (auto* e = dynamic_cast<DiapasonEditor*> (ed.get()))
+        {
+            e->setPage (2);
+            e->refreshForTest();
+            Knob* tempoKnob = nullptr;
+            Knob* speedKnob = nullptr;
+            for (auto* c : e->getContent().getChildren())
+                if (auto* k = dynamic_cast<Knob*> (c); k != nullptr && k->isVisible())
+                {
+                    if (k->getParamId() == "lfoTempo")
+                        tempoKnob = k;
+                    if (k->getParamId() == "lfoSpeed")
+                        speedKnob = k;
+                }
+            const auto& v = e->getLfoView();
+            const bool viewOk = v.getSettings().tempo == quarter && std::abs (LfoView::hzOf (v.getSettings()) - fm.getHostBpm() / 60.0) < 1.0e-9;
+            report (U ("LFO の段に Tempo のつまみ、Tempo を使うと Speed は薄く、図はテンポの速さ"),
+                    tempoKnob != nullptr && speedKnob != nullptr && speedKnob->getAlpha() < 0.5f && viewOk
+                        && tempoKnob->getRight() <= v.getX(),
+                    tempoKnob != nullptr ? tempoKnob->getBounds().toString() + " / " + v.getBounds().toString() : juce::String());
+        }
+        fm.editorBeingDeleted (ed.get());
+        ed.reset();
+        setParamValue (fm, "lfoPmd", 40.0f);
+        setParamValue (fm, "lfoWave", (float) DX7Lfo::sine);
+        snapshot (fm, outDir, "voice_lfotempo", 2);
+        fm.editorPage = 0;
         fm.initVoice();
         fm.clearHistory();
     }

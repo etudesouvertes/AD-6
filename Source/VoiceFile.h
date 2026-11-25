@@ -84,7 +84,7 @@ inline bool isAddedLater (const juce::String& paramId)
     return paramId == "volume" || paramId == "bendRange"
         || paramId == "atPitch" || paramId == "atAmp" || paramId == "bcPitch" || paramId == "bcAmp"
         || paramId.startsWith ("tremolo") || paramId.startsWith ("chorus") || paramId.startsWith ("delay")
-        || paramId.startsWith ("reverb");
+        || paramId.startsWith ("reverb") || paramId == "lfoTempo";
 }
 
 // 確認用ツールで別のフォルダーを使うとき
