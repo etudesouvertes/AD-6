@@ -12,14 +12,18 @@ constexpr int kKeyboardH = 64;
 constexpr int kMiniScopeH = 120;
 constexpr int kMargin = 10;
 constexpr int kRowLabelW = 56;
-constexpr int kKnobSlots = 15;     // つまみの幅を決める数（以前の Main の 15 個。大きさを変えないため）
-constexpr int kKnobSlotsSpare = 150; // つまみの幅を決めるときに除く幅（以前の EG の図の幅）
-constexpr int kOscWaveW = 128;     // Keyboard / Osc ページの波形の図の幅
+constexpr int kKnobSlots = 15;     // つまみの大きさを決める数（以前の Main の 15 個。大きさを変えないため）
+constexpr int kKnobSlotsSpare = 150; // つまみの大きさを決めるときに除く幅（以前の EG の図の幅）
+constexpr int kOpKnobSlotW = 84;   // オペレーターの行のつまみ 1 個の幅（つまみは真ん中、残りは左右の間隔）
+constexpr int kViewGap = 10;       // Main の図の左右の余白
+constexpr int kOscWaveW = 128;     // Main ページの波形の図の幅
 constexpr int kVelViewW = 100;     // Main ページのベロシティの図の幅
 
 using namespace OpParam;
-const std::vector<Index> kMainPage { coarse, fine, detune, level, velSens, r1, r2, r3, r4, l1, l2, l3, l4 };
-const std::vector<Index> kScalingPage { osc, shape, drive, mode, rateScale, breakPoint, leftDepth, rightDepth, leftCurve, rightCurve, ams };
+const std::vector<Index> kMainPage { coarse, fine, detune, level, velSens, osc, shape, drive, mode };
+const std::vector<Index> kScalingPage { rateScale, breakPoint, leftDepth, rightDepth, leftCurve, rightCurve, ams };
+const std::vector<Index> kEgPageKnobs { r1, r2, r3, r4, l1, l2, l3, l4 };
+constexpr int kOpPageOf[] = { 0, 1, DiapasonEditor::kEgPage };  // opKnobs の並び → ページ番号
 
 struct ModSection
 {
@@ -228,9 +232,9 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
         globalKnobs.push_back (std::move (k));
     }
 
-    // オペレーターのノブ（2ページ）
-    const std::vector<Index>* pages[] = { &kMainPage, &kScalingPage };
-    for (size_t pg = 0; pg < 2; ++pg)
+    // オペレーターのノブ（Main・Key Scaling・EG の 3 ページ）
+    const std::vector<Index>* pages[] = { &kMainPage, &kScalingPage, &kEgPageKnobs };
+    for (size_t pg = 0; pg < 3; ++pg)
         for (int op = 0; op < 6; ++op)
             for (auto idx : *pages[pg])
             {
@@ -247,7 +251,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     egZoom.onClose = [this] { closeEgZoom(); };
     content.addChildComponent (egZoom);
 
-    // Keyboard / Osc ページ: キーボードスケーリングの図
+    // Key Scaling ページ: キーボードスケーリングの図
     for (auto& v : keyScaleViews)
         content.addChildComponent (v);
     for (auto& v : oscWaveViews)
@@ -283,7 +287,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
             fxKnobs[sec].push_back (std::move (k));
         }
 
-    for (auto* b : { &mainPageButton, &scalingPageButton, &modPageButton, &scopePageButton, &libraryPageButton, &fxPageButton })
+    for (auto* b : { &mainPageButton, &egPageButton, &scalingPageButton, &modPageButton, &scopePageButton, &libraryPageButton, &fxPageButton })
     {
         b->setClickingTogglesState (false);
         b->setColour (juce::TextButton::buttonColourId, UIColours::panel);
@@ -293,6 +297,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
         content.addAndMakeVisible (*b);
     }
     mainPageButton.onClick = [this] { setPage (0); };
+    egPageButton.onClick = [this] { setPage (kEgPage); };
     scalingPageButton.onClick = [this] { setPage (1); };
     modPageButton.onClick = [this] { setPage (2); };
     scopePageButton.onClick = [this] { setPage (3); };
@@ -564,14 +569,14 @@ void DiapasonEditor::undoOrRedo (bool redo)
 
 void DiapasonEditor::setPage (int newPage)
 {
-    page = juce::jlimit (0, 5, newPage);
+    page = juce::jlimit (0, kEgPage, newPage);
     processor.editorPage = page;
-    if (page != egZoomPage)  // 開いたページ（Main か LFO / Pitch EG）を離れたら閉じる
+    if (page != egZoomPage)  // 開いたページ（EG か LFO / Pitch EG）を離れたら閉じる
         closeEgZoom();
-    for (size_t pg = 0; pg < 2; ++pg)
+    for (size_t pg = 0; pg < opKnobs.size(); ++pg)
         for (auto& row : opKnobs[pg])
             for (auto& k : row)
-                k->setVisible ((int) pg == page);
+                k->setVisible (kOpPageOf[pg] == page);
     for (auto& sec : modKnobs)
         for (auto& k : sec)
             k->setVisible (page == 2);
@@ -579,16 +584,17 @@ void DiapasonEditor::setPage (int newPage)
         for (auto& k : sec)
             k->setVisible (page == 5);
     for (auto& v : envViews)
-        v.setVisible (page == 0);
+        v.setVisible (page == kEgPage);
     pitchEnvView.setVisible (page == 2);
     lfoView.setVisible (page == 2);
     for (auto& v : keyScaleViews)
         v.setVisible (page == 1);
     for (auto& v : oscWaveViews)
-        v.setVisible (page == 1);
+        v.setVisible (page == 0);
     for (auto& v : velViews)
         v.setVisible (page == 0);
     mainPageButton.setToggleState (page == 0, juce::dontSendNotification);
+    egPageButton.setToggleState (page == kEgPage, juce::dontSendNotification);
     scalingPageButton.setToggleState (page == 1, juce::dontSendNotification);
     modPageButton.setToggleState (page == 2, juce::dontSendNotification);
     scopePageButton.setToggleState (page == 3, juce::dontSendNotification);
@@ -970,7 +976,7 @@ void DiapasonEditor::updateOperatorColours()
             {
                 auto& k = opKnobs[pg][op][i];
                 // デジタルでは Sin-Tri / Drive は効かないので薄く
-                const bool analogOnly = pg == 1 && (kScalingPage[i] == shape || kScalingPage[i] == drive);
+                const bool analogOnly = pg == 0 && (kMainPage[i] == shape || kMainPage[i] == drive);
                 k->setAccent (isCarrier ? UIColours::carrier : UIColours::modulator);
                 k->setAlpha (on && ! (digital && analogOnly) ? 1.0f : 0.35f);
             }
@@ -1019,7 +1025,7 @@ void DiapasonEditor::paintContent (juce::Graphics& g)
         return;
     }
 
-    if (page >= 3)  // Scope / Library
+    if (page == 3 || page == 4)  // Scope / Library
         return;
 
     // LFO / Pitch EG ページ
@@ -1101,7 +1107,7 @@ juce::String DiapasonEditor::operatorTooltip (int op) const
 
 int DiapasonEditor::operatorLabelAt (juce::Point<int> pos) const
 {
-    if (page >= 2)
+    if (page != 0 && page != 1 && page != kEgPage)  // オペレーターの行があるページだけ
         return -1;
     for (int op = 0; op < 6; ++op)
         if (opRowBounds[(size_t) op].withWidth (kRowLabelW).contains (pos))
@@ -1214,6 +1220,8 @@ void DiapasonEditor::layoutContent()
     auto bar = r.removeFromTop (kPageBarH);
     mainPageButton.setBounds (bar.removeFromLeft (110));
     bar.removeFromLeft (4);
+    egPageButton.setBounds (bar.removeFromLeft (70));
+    bar.removeFromLeft (4);
     scalingPageButton.setBounds (bar.removeFromLeft (130));
     bar.removeFromLeft (4);
     modPageButton.setBounds (bar.removeFromLeft (130));
@@ -1273,8 +1281,12 @@ void DiapasonEditor::layoutContent()
         auto row = r.removeFromTop (kRowH).withTrimmedBottom (4);
         opRowBounds[op] = row;
         row.removeFromLeft (kRowLabelW);
-        const int w = juce::jmin (90, (row.getWidth() - kKnobSlotsSpare) / kKnobSlots);
-        for (size_t pg = 0; pg < 2; ++pg)
+        const int w = juce::jmin (90, (row.getWidth() - kKnobSlotsSpare) / kKnobSlots);  // つまみの大きさ
+        // Main の 2 つの図は、右の空き（端の余白 10 を残す）を半分ずつ足して広げる
+        const int mainSpare = juce::jmax (0, row.getWidth() - (int) kMainPage.size() * juce::jmax (w, kOpKnobSlotW)
+                                                 - 4 * kViewGap - kVelViewW - kOscWaveW - 10);
+        const int velW = kVelViewW + mainSpare / 2, waveW = kOscWaveW + mainSpare - mainSpare / 2;
+        for (size_t pg = 0; pg < opKnobs.size(); ++pg)
         {
             auto rr = row;
             for (size_t i = 0; i < opKnobs[pg][op].size(); ++i)
@@ -1282,22 +1294,23 @@ void DiapasonEditor::layoutContent()
                 // Main ページは Vel の右（R1 の前）にベロシティの図
                 if (pg == 0 && i > 0 && kMainPage[i - 1] == velSens)
                 {
-                    rr.removeFromLeft (4);
-                    velViews[op].setBounds (rr.removeFromLeft (kVelViewW).reduced (2, 3));
-                    rr.removeFromLeft (4);
+                    rr.removeFromLeft (kViewGap);
+                    velViews[op].setBounds (rr.removeFromLeft (velW).reduced (2, 3));
+                    rr.removeFromLeft (kViewGap);
                 }
-                // Keyboard / Osc ページは Drive の右（Mode の前）に波形の図
-                if (pg == 1 && i > 0 && kScalingPage[i - 1] == drive)
+                // Main ページは Drive の右（Mode の前）に波形の図
+                if (pg == 0 && i > 0 && kMainPage[i - 1] == drive)
                 {
-                    rr.removeFromLeft (4);
-                    oscWaveViews[op].setBounds (rr.removeFromLeft (kOscWaveW).reduced (2, 3));
-                    rr.removeFromLeft (4);
+                    rr.removeFromLeft (kViewGap);
+                    oscWaveViews[op].setBounds (rr.removeFromLeft (waveW).reduced (2, 3));
+                    rr.removeFromLeft (kViewGap);
                 }
-                opKnobs[pg][op][i]->setBounds (rr.removeFromLeft (w).reduced (2, 2));
+                const auto slot = rr.removeFromLeft (juce::jmax (w, kOpKnobSlotW));
+                opKnobs[pg][op][i]->setBounds (slot.withSizeKeepingCentre (w, slot.getHeight()).reduced (2, 2));
             }
-            if (pg == 0)  // Main ページは L4 の右（残り全部）にエンベロープの形
-                envViews[op].setBounds (rr.withTrimmedRight (4).reduced (2, 3));
-            if (pg == 1)  // Keyboard / Osc ページは AMS の右（残り全部）にキーボードスケーリングの図
+            if (pg == 2)  // EG ページは L4 の右（残り全部）にエンベロープの形
+                envViews[op].setBounds (rr.withTrimmedLeft (16).withTrimmedRight (4).reduced (2, 3));
+            if (pg == 1)  // Key Scaling ページは AMS の右（残り全部）にキーボードスケーリングの図
                 keyScaleViews[op].setBounds (rr.withTrimmedLeft (16).withTrimmedRight (4).reduced (2, 3));
         }
     }

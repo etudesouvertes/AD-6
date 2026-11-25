@@ -1961,7 +1961,7 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         fm.clearHistory();
     }
 
-    // 8k) Keyboard / Osc ページのオシレーターの波形の図（Shape・Drive はこのページへ移した）
+    // 8k) Main ページのオシレーターの波形の図と、Main / EG / Key Scaling のページ分け
     {
         using OW = OscWaveView;
         // 実際の音（OP1 だけ、Analog、A4）の 1 周期と図の形を比べる。位相と大きさは合わせてから
@@ -2050,32 +2050,36 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         std::unique_ptr<juce::AudioProcessorEditor> ed { fm.createEditorIfNeeded() };
         if (auto* e = dynamic_cast<DiapasonEditor*> (ed.get()))
         {
-            e->setPage (1);
-            bool clear = true;
-            for (int op = 0; op < 6; ++op)
+            // ページごとのつまみ（OP1）。Main / EG / Key Scaling に分けた
+            auto visibleOp1 = [&]
             {
-                const auto& v = e->getOscWaveView (op);
-                clear = clear && v.isVisible() && v.getWidth() > 100 && ! v.getBounds().intersects (e->getKeyScaleView (op).getBounds());
+                juce::StringArray ids;
                 for (auto* c : e->getContent().getChildren())
-                    if (dynamic_cast<Knob*> (c) != nullptr && c->isVisible()
-                        && (c->getBounds().intersects (v.getBounds()) || c->getBounds().intersects (e->getKeyScaleView (op).getBounds())))
-                        clear = false;
-            }
-            // Shape・Drive のつまみは Keyboard / Osc ページにあり、Main にはない
-            int shapeKnobs = 0, mainShape = 0;
-            for (auto* c : e->getContent().getChildren())
-                if (auto* k = dynamic_cast<Knob*> (c); k != nullptr && k->isVisible() && k->getParamId() == "op1_shape")
-                    ++shapeKnobs;
+                    if (auto* k = dynamic_cast<Knob*> (c); k != nullptr && k->isVisible() && k->getParamId().startsWith ("op1_"))
+                        ids.add (k->getParamId().fromFirstOccurrenceOf ("op1_", false, false));
+                return ids.joinIntoString (",");
+            };
+            // 見えているつまみと図が重ならず、図が中身に収まる
+            auto noOverlap = [&] (std::initializer_list<const juce::Component*> views)
+            {
+                for (auto* v : views)
+                {
+                    if (! v->isVisible() || ! e->getContent().getLocalBounds().reduced (8, 0).contains (v->getBounds()))
+                        return false;
+                    for (auto* c : e->getContent().getChildren())
+                        if (dynamic_cast<Knob*> (c) != nullptr && c->isVisible() && c->getBounds().intersects (v->getBounds()))
+                            return false;
+                }
+                return true;
+            };
+            bool clear = true;
             e->setPage (0);
-            for (auto* c : e->getContent().getChildren())
-                if (auto* k = dynamic_cast<Knob*> (c); k != nullptr && k->isVisible() && (k->getParamId() == "op1_shape" || k->getParamId() == "op1_drive"))
-                    ++mainShape;
-            const bool hidden = ! e->getOscWaveView (0).isVisible();
-            // 波形の図は Drive と Mode のつまみの間
+            const auto mainIds = visibleOp1();
+            for (int op = 0; op < 6; ++op)
+                clear = clear && noOverlap ({ &e->getOscWaveView (op), &e->getVelocityView (op) }) && ! e->getEnvView (op).isVisible();
             int driveRight = -1, modeLeft = -1;
-            e->setPage (1);
             for (auto* c : e->getContent().getChildren())
-                if (auto* k = dynamic_cast<Knob*> (c); k != nullptr)
+                if (auto* k = dynamic_cast<Knob*> (c); k != nullptr && k->isVisible())
                 {
                     if (k->getParamId() == "op1_drive")
                         driveRight = k->getRight();
@@ -2084,14 +2088,26 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
                 }
             const auto& wv = e->getOscWaveView (0);
             const bool between = wv.getX() >= driveRight && wv.getRight() <= modeLeft;
+            report (U ("Main: Coarse〜Vel・Osc・Sin-Tri・Drive・Mode、波形の図は Drive と Mode の間、EG の図は出ない"),
+                    mainIds == "coarse,fine,detune,level,velSens,osc,shape,drive,mode" && clear && between, mainIds + " / " + wv.getBounds().toString());
+
+            e->setPage (DiapasonEditor::kEgPage);
+            const auto egIds = visibleOp1();
+            bool egClear = true;
+            for (int op = 0; op < 6; ++op)
+                egClear = egClear && noOverlap ({ &e->getEnvView (op) }) && e->getEnvView (op).getWidth() > 400 && ! e->getOscWaveView (op).isVisible();
+            report (U ("EG: R1〜R4・L1〜L4 と大きな EG の図（幅 400 以上）、つまみと重ならない"),
+                    egIds == "r1,r2,r3,r4,l1,l2,l3,l4" && egClear, egIds + " / " + e->getEnvView (0).getBounds().toString());
+
+            e->setPage (1);
+            const auto ksIds = visibleOp1();
+            bool ksClear = true;
+            for (int op = 0; op < 6; ++op)
+                ksClear = ksClear && noOverlap ({ &e->getKeyScaleView (op) }) && e->getKeyScaleView (op).getWidth() > 500;
+            report (U ("Key Scaling: Rate Scl〜AMS と広いスケーリングの図（幅 500 以上）、つまみと重ならない"),
+                    ksIds == "rateScale,breakPoint,leftDepth,rightDepth,leftCurve,rightCurve,ams" && ksClear,
+                    ksIds + " / " + e->getKeyScaleView (0).getBounds().toString());
             e->setPage (0);
-            report (U ("波形の図は Keyboard / Osc ページの Drive と Mode の間に出て、つまみ・スケーリングの図と重ならず、ほかのページでは隠れる"),
-                    clear && hidden && between, e->getOscWaveView (0).getBounds().toString() + " / " + e->getKeyScaleView (0).getBounds().toString());
-            report (U ("Shape・Drive のつまみは Keyboard / Osc ページへ移り、Main にはない"), shapeKnobs == 1 && mainShape == 0, "");
-            // Main の EG の図は広がり、つまみの大きさは変わらない
-            report (U ("Main の EG の図は L4 の右の残りに広がり（ベロシティの図の分を除いて 170 前後）、右端からはみ出さない"),
-                    e->getEnvView (0).getWidth() > 160 && e->getEnvView (0).getRight() <= e->getContent().getWidth() - 10,
-                    e->getEnvView (0).getBounds().toString());
             report (U ("Digital のオペレーターの波形の図は Digital の扱い"), e->getOscWaveView (1).getSettings().digital && ! e->getOscWaveView (0).getSettings().digital, "");
         }
         fm.editorBeingDeleted (ed.get());
@@ -2104,7 +2120,14 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         setParamValue (fm, "op3_drive", 0.4f);
         setParamValue (fm, "op4_osc", 1.0f);
         setParamValue (fm, "op1_leftDepth", 60.0f);
-        snapshot (fm, outDir, "voice_oscwave", 1);
+        snapshot (fm, outDir, "voice_oscwave", 0);
+        setParamValue (fm, "op1_r1", 60.0f);
+        setParamValue (fm, "op1_r3", 30.0f);
+        setParamValue (fm, "op1_l3", 80.0f);
+        setParamValue (fm, "op1_r4", 40.0f);
+        setParamValue (fm, "op2_r2", 50.0f);
+        setParamValue (fm, "op2_l2", 70.0f);
+        snapshot (fm, outDir, "voice_eg", DiapasonEditor::kEgPage);
         fm.editorPage = 0;
         fm.initVoice();
         fm.clearHistory();
@@ -2173,17 +2196,17 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
                 if (auto* k = dynamic_cast<Knob*> (c); k != nullptr && k->isVisible())
                 {
                     for (int op = 0; op < 6; ++op)
-                        if (k->getBounds().intersects (e->getVelocityView (op).getBounds()) || k->getBounds().intersects (e->getEnvView (op).getBounds()))
+                        if (k->getBounds().intersects (e->getVelocityView (op).getBounds()))
                             ok = false;
                     if (k->getParamId() == "op1_velSens")
                         velRight = k->getRight();
-                    if (k->getParamId() == "op1_r1")
+                    if (k->getParamId() == "op1_osc")
                         r1Left = k->getX();
                 }
             const auto& vv = e->getVelocityView (0);
             const bool between = vv.isVisible() && vv.getX() >= velRight && vv.getRight() <= r1Left && vv.getWidth() >= 90;
-            const bool envOk = e->getEnvView (0).getWidth() > 150 && e->getEnvView (0).getRight() <= e->getContent().getWidth() - 10;
-            report (U ("ベロシティの図は Main の Vel と R1 の間に出て、つまみと重ならず、EG の図も収まる"), ok && between && envOk,
+            const bool envOk = ! e->getEnvView (0).isVisible();
+            report (U ("ベロシティの図は Main の Vel と Osc の間に出て、つまみと重ならない"), ok && between && envOk,
                     vv.getBounds().toString() + " / EG " + e->getEnvView (0).getBounds().toString());
             report (U ("ベロシティの図に直前のベロシティと Vel が渡る"), vv.getSettings().lastVelocity == 30 && vv.getSettings().sens == 0, "");
             e->setPage (1);

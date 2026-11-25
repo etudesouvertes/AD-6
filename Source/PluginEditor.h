@@ -22,7 +22,8 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
-    void setPage (int page);  // 0 = Main, 1 = Keyboard / Osc, 2 = LFO / Pitch EG, 3 = Scope, 4 = Library
+    void setPage (int page);  // 0 = Main, 1 = Key Scaling, 2 = LFO / Pitch EG, 3 = Scope, 4 = Library, 5 = Effects, 6 = EG（タブは Main の右）
+    static constexpr int kEgPage = 6;
     LibraryView& getLibrary() { return library; }
     void setPcKeyOctave (int octave);
     void openEgZoom (int target);  // 0〜5 = OP1〜6、6 = ピッチEG
@@ -119,7 +120,7 @@ private:
     VoiceFile::OscSummary shownOsc;
     AlgorithmView algorithmView;
 
-    juce::TextButton mainPageButton { "Main" }, scalingPageButton { "Keyboard / Osc" }, modPageButton { "LFO / Pitch EG" }, scopePageButton { "Scope" },
+    juce::TextButton mainPageButton { "Main" }, egPageButton { "EG" }, scalingPageButton { "Key Scaling" }, modPageButton { "LFO / Pitch EG" }, scopePageButton { "Scope" },
         libraryPageButton { "Library" }, fxPageButton { "Effects" };
     LibraryView library;       // Library ページ: 音色ファイルの一覧
     juce::File pendingLoad;    // 確認待ちの音色
@@ -131,13 +132,13 @@ private:
 
     std::vector<std::unique_ptr<Knob>> globalKnobs;
     // [ページ][オペレーター] のノブ
-    std::array<std::array<std::vector<std::unique_ptr<Knob>>, 6>, 2> opKnobs;
+    std::array<std::array<std::vector<std::unique_ptr<Knob>>, 6>, 3> opKnobs;  // Main・Key Scaling・EG の順
     std::array<juce::Rectangle<int>, 6> opRowBounds;
     std::array<EnvelopeView, 6> envViews;  // Main ページ: R1〜L4 の形
     std::array<juce::String, 6> shownFreqLabels;  // 行の左端に出している周波数（変わったら描き直す）
     std::array<VelocityView, 6> velViews;     // Main ページ: ベロシティと音量
-    std::array<OscWaveView, 6> oscWaveViews;   // Keyboard / Osc ページ: オシレーターの波形
-    std::array<KeyScalingView, 6> keyScaleViews;  // Keyboard / Osc ページ: 鍵ごとの出力レベル
+    std::array<OscWaveView, 6> oscWaveViews;   // Main ページ: オシレーターの波形
+    std::array<KeyScalingView, 6> keyScaleViews;  // Key Scaling ページ: 鍵ごとの出力レベル
     LfoView lfoView;                        // LFO / Pitch EG ページ: LFO の揺れ
     EnvelopeView pitchEnvView;              // LFO / Pitch EG ページ: ピッチ EG の形（クリックで拡大パネル）
     int egZoomPage = 0;                     // 拡大パネルを開いたページ（ほかのページに移ったら閉じる）
