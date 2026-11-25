@@ -12,11 +12,13 @@ constexpr int kKeyboardH = 64;
 constexpr int kMiniScopeH = 120;
 constexpr int kMargin = 10;
 constexpr int kRowLabelW = 56;
-constexpr int kEnvViewW = 150;
+constexpr int kKnobSlots = 15;     // つまみの幅を決める数（以前の Main の 15 個。大きさを変えないため）
+constexpr int kKnobSlotsSpare = 150; // つまみの幅を決めるときに除く幅（以前の EG の図の幅）
+constexpr int kOscWaveW = 128;     // Keyboard / Osc ページの波形の図の幅
 
 using namespace OpParam;
-const std::vector<Index> kMainPage { coarse, fine, detune, level, velSens, r1, r2, r3, r4, l1, l2, l3, l4, shape, drive };
-const std::vector<Index> kScalingPage { osc, mode, rateScale, breakPoint, leftDepth, rightDepth, leftCurve, rightCurve, ams };
+const std::vector<Index> kMainPage { coarse, fine, detune, level, velSens, r1, r2, r3, r4, l1, l2, l3, l4 };
+const std::vector<Index> kScalingPage { osc, shape, drive, mode, rateScale, breakPoint, leftDepth, rightDepth, leftCurve, rightCurve, ams };
 
 struct ModSection
 {
@@ -241,6 +243,8 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
 
     // Keyboard / Osc ページ: キーボードスケーリングの図
     for (auto& v : keyScaleViews)
+        content.addChildComponent (v);
+    for (auto& v : oscWaveViews)
         content.addChildComponent (v);
 
     // LFO / Pitch EG ページ: LFO の揺れ
@@ -572,6 +576,8 @@ void DiapasonEditor::setPage (int newPage)
     lfoView.setVisible (page == 2);
     for (auto& v : keyScaleViews)
         v.setVisible (page == 1);
+    for (auto& v : oscWaveViews)
+        v.setVisible (page == 1);
     mainPageButton.setToggleState (page == 0, juce::dontSendNotification);
     scalingPageButton.setToggleState (page == 1, juce::dontSendNotification);
     modPageButton.setToggleState (page == 2, juce::dontSendNotification);
@@ -895,6 +901,11 @@ void DiapasonEditor::updateEnvelopeViews()
         ks.rightCurve = get (rightCurve);
         ks.rateScale = get (rateScale);
         keyScaleViews[(size_t) op].setSettings (ks);
+        OscWaveView::Settings ow;
+        ow.shape = state.getRawParameterValue (id (op, shape))->load();
+        ow.drive = state.getRawParameterValue (id (op, drive))->load();
+        ow.digital = get (osc) != 0;
+        oscWaveViews[(size_t) op].setSettings (ow);
     }
     std::array<int, 4> pegRates {}, pegLevels {};
     for (size_t i = 0; i < 4; ++i)
@@ -925,6 +936,8 @@ void DiapasonEditor::updateOperatorColours()
         envViews[op].setAlpha (((shownEnabledMask >> op) & 1u) ? 1.0f : 0.35f);
         keyScaleViews[op].setAccent (isCarrier ? UIColours::carrier : UIColours::modulator);
         keyScaleViews[op].setAlpha (((shownEnabledMask >> op) & 1u) ? 1.0f : 0.35f);
+        oscWaveViews[op].setAccent (isCarrier ? UIColours::carrier : UIColours::modulator);
+        oscWaveViews[op].setAlpha (((shownEnabledMask >> op) & 1u) ? 1.0f : 0.35f);
     }
     egZoom.setOperatorState (shownCarrierMask, shownEnabledMask);
 
@@ -938,7 +951,7 @@ void DiapasonEditor::updateOperatorColours()
             {
                 auto& k = opKnobs[pg][op][i];
                 // デジタルでは Sin-Tri / Drive は効かないので薄く
-                const bool analogOnly = pg == 0 && (kMainPage[i] == shape || kMainPage[i] == drive);
+                const bool analogOnly = pg == 1 && (kScalingPage[i] == shape || kScalingPage[i] == drive);
                 k->setAccent (isCarrier ? UIColours::carrier : UIColours::modulator);
                 k->setAlpha (on && ! (digital && analogOnly) ? 1.0f : 0.35f);
             }
@@ -1202,19 +1215,25 @@ void DiapasonEditor::layoutContent()
         auto row = r.removeFromTop (kRowH).withTrimmedBottom (4);
         opRowBounds[op] = row;
         row.removeFromLeft (kRowLabelW);
-        const int w = juce::jmin (90, (row.getWidth() - kEnvViewW) / (int) kMainPage.size());
+        const int w = juce::jmin (90, (row.getWidth() - kKnobSlotsSpare) / kKnobSlots);
         for (size_t pg = 0; pg < 2; ++pg)
         {
             auto rr = row;
             for (size_t i = 0; i < opKnobs[pg][op].size(); ++i)
             {
-                // Main ページは L4 の右にエンベロープの形
-                if (pg == 0 && i > 0 && kMainPage[i - 1] == l4)
-                    envViews[op].setBounds (rr.removeFromLeft (kEnvViewW).reduced (2, 3));
+                // Keyboard / Osc ページは Drive の右（Mode の前）に波形の図
+                if (pg == 1 && i > 0 && kScalingPage[i - 1] == drive)
+                {
+                    rr.removeFromLeft (4);
+                    oscWaveViews[op].setBounds (rr.removeFromLeft (kOscWaveW).reduced (2, 3));
+                    rr.removeFromLeft (4);
+                }
                 opKnobs[pg][op][i]->setBounds (rr.removeFromLeft (w).reduced (2, 2));
             }
-            if (pg == 1)  // Keyboard / Osc ページは AMS の右にキーボードスケーリングの図
-                keyScaleViews[op].setBounds (rr.withTrimmedLeft (16).withWidth (juce::jmin (420, rr.getWidth() - 22)).reduced (2, 3));
+            if (pg == 0)  // Main ページは L4 の右（残り全部）にエンベロープの形
+                envViews[op].setBounds (rr.withTrimmedRight (4).reduced (2, 3));
+            if (pg == 1)  // Keyboard / Osc ページは AMS の右（残り全部）にキーボードスケーリングの図
+                keyScaleViews[op].setBounds (rr.withTrimmedLeft (16).withTrimmedRight (4).reduced (2, 3));
         }
     }
 

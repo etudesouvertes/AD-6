@@ -71,6 +71,12 @@ public:
             p -= std::floor (p);
         }
 
+        return waveAt (p, shape, drive);
+    }
+
+    // 位相 p（0〜1）での波形の値。音と画面の図で同じ計算を使う
+    static float waveAt (double p, float shape, float drive)
+    {
         const float s = (float) std::sin (juce::MathConstants<double>::twoPi * p);
         double tp = p + 0.75;
         tp -= std::floor (tp);

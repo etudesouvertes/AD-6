@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Algorithms.h"
+#include "AnalogOperator.h"
 #include "DX7Envelope.h"
 #include "Modulation.h"
 #include "ParamHelp.h"
@@ -306,6 +307,7 @@ public:
     }
 
     juce::Slider slider;
+    const juce::String& getParamId() const { return paramId; }
 
 private:
     juce::String paramId;
@@ -890,6 +892,122 @@ private:
     std::vector<float> values;
     double span = 1.0;
     juce::Colour accent { UIColours::carrier };
+};
+
+// オシレーターの波形（1 周期）と第 1〜8 倍音の大きさ。Analog の Shape・Drive の形を AnalogOperator と同じ計算で描く
+class OscWaveView final : public juce::Component
+{
+public:
+    struct Settings
+    {
+        float shape = 0.0f, drive = 0.0f;
+        bool digital = false;
+        bool operator== (const Settings& o) const { return shape == o.shape && drive == o.drive && digital == o.digital; }
+        bool operator!= (const Settings& o) const { return ! (*this == o); }
+    };
+    static constexpr int kSamples = 256, kHarmonics = 8;
+    static constexpr float kFloorDb = -60.0f;
+
+    // 位相 p での値（Digital はサイン波）
+    static float valueAt (const Settings& s, double p)
+    {
+        return s.digital ? (float) std::sin (juce::MathConstants<double>::twoPi * p) : AnalogOperator::waveAt (p, s.shape, s.drive);
+    }
+    // 第 n 倍音の大きさ（基音との比、dB）。1 周期を kSamples 点で DFT
+    static std::array<float, kHarmonics> harmonicsDb (const Settings& s)
+    {
+        std::array<double, kHarmonics> mag {};
+        for (int h = 1; h <= kHarmonics; ++h)
+        {
+            double re = 0.0, im = 0.0;
+            for (int i = 0; i < kSamples; ++i)
+            {
+                const double p = (double) i / kSamples, v = valueAt (s, p);
+                re += v * std::cos (juce::MathConstants<double>::twoPi * h * p);
+                im += v * std::sin (juce::MathConstants<double>::twoPi * h * p);
+            }
+            mag[(size_t) h - 1] = std::sqrt (re * re + im * im);
+        }
+        std::array<float, kHarmonics> db {};
+        for (size_t i = 0; i < db.size(); ++i)
+            db[i] = mag[0] > 0.0 ? juce::jmax (kFloorDb, (float) juce::Decibels::gainToDecibels (mag[i] / mag[0], -200.0)) : kFloorDb;
+        return db;
+    }
+
+    void setSettings (const Settings& s)
+    {
+        if (s != settings || ! ready)
+        {
+            settings = s;
+            harmonics = harmonicsDb (s);
+            ready = true;
+            repaint();
+        }
+    }
+    const Settings& getSettings() const { return settings; }
+    void setAccent (juce::Colour c)
+    {
+        if (c != accent)
+        {
+            accent = c;
+            repaint();
+        }
+    }
+
+    juce::Rectangle<float> waveArea() const
+    {
+        auto r = getLocalBounds().toFloat().reduced (2.0f, 1.0f).reduced (5.0f, 3.0f);
+        r.removeFromBottom (16.0f);  // 倍音
+        return r;
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto box = getLocalBounds().toFloat().reduced (2.0f, 1.0f);
+        g.setColour (UIColours::background);
+        g.fillRoundedRectangle (box, 4.0f);
+        const float alpha = settings.digital ? 0.45f : 1.0f;
+
+        // 波形
+        const auto w = waveArea();
+        g.setColour (UIColours::track.withAlpha (0.5f));
+        g.drawHorizontalLine ((int) std::round (w.getCentreY()), w.getX(), w.getRight());
+        juce::Path wave;
+        for (int i = 0; i <= kSamples; ++i)
+        {
+            const float x = w.getX() + w.getWidth() * (float) i / kSamples;
+            const float y = w.getCentreY() - valueAt (settings, (double) i / kSamples) * w.getHeight() * 0.5f;
+            i == 0 ? wave.startNewSubPath (x, y) : wave.lineTo (x, y);
+        }
+        g.setColour (accent.withAlpha (alpha));
+        g.strokePath (wave, juce::PathStrokeType (1.5f));
+
+        // 倍音（下の帯、上端 = 基音と同じ大きさ、下端 = −60 dB）
+        auto bars = box.reduced (5.0f, 3.0f).removeFromBottom (13.0f);
+        const float bw = bars.getWidth() / kHarmonics;
+        for (size_t i = 0; i < harmonics.size(); ++i)
+        {
+            const float h = (harmonics[i] - kFloorDb) / -kFloorDb * bars.getHeight();
+            const auto bar = juce::Rectangle<float> (bars.getX() + bw * (float) i + 1.0f, bars.getBottom() - h, bw - 2.0f, h);
+            g.setColour (UIColours::track.withAlpha (0.5f));
+            g.fillRect (bar.withY (bars.getY()).withHeight (bars.getHeight()));
+            g.setColour (accent.withAlpha (alpha * (i == 0 ? 1.0f : 0.8f)));
+            g.fillRect (bar);
+        }
+
+        if (settings.digital)
+        {
+            g.setColour (UIColours::textDim);
+            g.setFont (juce::FontOptions (9.0f));
+            g.drawText ("Digital", box.reduced (5.0f, 2.0f).removeFromTop (11.0f), juce::Justification::topRight);
+        }
+    }
+
+private:
+    Settings settings;
+    std::array<float, kHarmonics> harmonics {};
+    bool ready = false;
+    juce::Colour accent { UIColours::modulator };
 };
 
 class EnvelopeView final : public juce::Component,

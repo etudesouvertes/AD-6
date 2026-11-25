@@ -1961,6 +1961,155 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         fm.clearHistory();
     }
 
+    // 8k) Keyboard / Osc ページのオシレーターの波形の図（Shape・Drive はこのページへ移した）
+    {
+        using OW = OscWaveView;
+        // 実際の音（OP1 だけ、Analog、A4）の 1 周期と図の形を比べる。位相と大きさは合わせてから
+        auto measure = [&] (float shapeV, float driveV)
+        {
+            fm.initVoice();
+            setParamValue (fm, "drift", 0.0f);
+            setParamValue (fm, "feedback", 0.0f);
+            setParamValue (fm, "op1_osc", 0.0f);
+            setParamValue (fm, "op1_shape", shapeV);
+            setParamValue (fm, "op1_drive", driveV);
+            for (const char* off : { "op2_on", "op3_on", "op4_on", "op5_on", "op6_on" })
+                setParamValue (fm, off, 0.0f);
+            renderNotes (fm, {}, 0.0, 0.2);
+            std::vector<float> x;
+            juce::MidiBuffer midi;
+            juce::AudioBuffer<float> buf (2, kBlock);
+            const int blocks = (int) (0.5 * kSr / kBlock);
+            for (int b = 0; b < blocks; ++b)
+            {
+                midi.clear();
+                if (b == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 69, (juce::uint8) 100), 0);
+                if (b == blocks - 1)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, 69), 0);
+                buf.clear();
+                fm.processBlock (buf, midi);
+                for (int i = 0; i < kBlock; ++i)
+                    x.push_back (buf.getSample (0, i));
+            }
+            renderNotes (fm, {}, 0.0, 0.3);
+            // 0.3 s から 1 周期ぶん（440 Hz、48 kHz）を、位相を 1/2000 ずつずらして最小二乗で合わせる
+            OW::Settings st;
+            st.shape = shapeV;
+            st.drive = driveV;
+            const int start = (int) (0.3 * kSr), len = (int) std::ceil (kSr / 440.0) * 3;
+            double best = 1.0e9;
+            for (int k = 0; k < 2000; ++k)
+            {
+                const double ph = k / 2000.0;
+                double xy = 0.0, yy = 0.0;
+                std::vector<double> m ((size_t) len);
+                for (int i = 0; i < len; ++i)
+                {
+                    double q = ph + i * 440.0 / kSr;
+                    q -= std::floor (q);
+                    m[(size_t) i] = OW::valueAt (st, q);
+                    xy += m[(size_t) i] * x[(size_t) (start + i)];
+                    yy += m[(size_t) i] * m[(size_t) i];
+                }
+                const double a = xy / yy;
+                double err = 0.0, peak = 0.0;
+                for (int i = 0; i < len; ++i)
+                {
+                    err = std::max (err, std::abs (x[(size_t) (start + i)] - a * m[(size_t) i]));
+                    peak = std::max (peak, std::abs ((double) x[(size_t) (start + i)]));
+                }
+                best = std::min (best, peak > 0.0 ? err / peak : 1.0e9);
+            }
+            return best;
+        };
+        juce::String detail;
+        bool allMatch = true;
+        for (const auto [sh, dr] : { std::pair<float, float> { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.5f, 0.6f } })
+        {
+            const double e = measure (sh, dr);
+            allMatch = allMatch && e < 0.02;
+            detail << "S" << sh << "/D" << dr << ": " << juce::String (e * 100.0, 2) << "%  ";
+        }
+        report (U ("波形の図の形が実際の音（Analog）の 1 周期と合う（ずれ 2% 未満）"), allMatch, detail);
+
+        OW::Settings sine, driven, digital;
+        driven.drive = 1.0f;
+        digital.digital = true;
+        digital.drive = 1.0f;
+        digital.shape = 1.0f;
+        const auto hs = OW::harmonicsDb (sine), hd = OW::harmonicsDb (driven), hdig = OW::harmonicsDb (digital);
+        report (U ("Drive を上げると倍音の棒が伸びる（第 3 倍音）、サイン波は倍音なし"),
+                hd[2] > -20.0f && hs[2] <= OW::kFloorDb && hs[1] <= OW::kFloorDb,
+                juce::String (hs[2], 1) + " -> " + juce::String (hd[2], 1) + " dB");
+        report (U ("Digital は Shape・Drive によらずサイン波"),
+                hdig[2] <= OW::kFloorDb && std::abs (OW::valueAt (digital, 0.25) - 1.0f) < 1.0e-6f, "");
+
+        fm.initVoice();
+        setParamValue (fm, "op2_osc", 1.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> ed { fm.createEditorIfNeeded() };
+        if (auto* e = dynamic_cast<DiapasonEditor*> (ed.get()))
+        {
+            e->setPage (1);
+            bool clear = true;
+            for (int op = 0; op < 6; ++op)
+            {
+                const auto& v = e->getOscWaveView (op);
+                clear = clear && v.isVisible() && v.getWidth() > 100 && ! v.getBounds().intersects (e->getKeyScaleView (op).getBounds());
+                for (auto* c : e->getContent().getChildren())
+                    if (dynamic_cast<Knob*> (c) != nullptr && c->isVisible()
+                        && (c->getBounds().intersects (v.getBounds()) || c->getBounds().intersects (e->getKeyScaleView (op).getBounds())))
+                        clear = false;
+            }
+            // Shape・Drive のつまみは Keyboard / Osc ページにあり、Main にはない
+            int shapeKnobs = 0, mainShape = 0;
+            for (auto* c : e->getContent().getChildren())
+                if (auto* k = dynamic_cast<Knob*> (c); k != nullptr && k->isVisible() && k->getParamId() == "op1_shape")
+                    ++shapeKnobs;
+            e->setPage (0);
+            for (auto* c : e->getContent().getChildren())
+                if (auto* k = dynamic_cast<Knob*> (c); k != nullptr && k->isVisible() && (k->getParamId() == "op1_shape" || k->getParamId() == "op1_drive"))
+                    ++mainShape;
+            const bool hidden = ! e->getOscWaveView (0).isVisible();
+            // 波形の図は Drive と Mode のつまみの間
+            int driveRight = -1, modeLeft = -1;
+            e->setPage (1);
+            for (auto* c : e->getContent().getChildren())
+                if (auto* k = dynamic_cast<Knob*> (c); k != nullptr)
+                {
+                    if (k->getParamId() == "op1_drive")
+                        driveRight = k->getRight();
+                    if (k->getParamId() == "op1_mode")
+                        modeLeft = k->getX();
+                }
+            const auto& wv = e->getOscWaveView (0);
+            const bool between = wv.getX() >= driveRight && wv.getRight() <= modeLeft;
+            e->setPage (0);
+            report (U ("波形の図は Keyboard / Osc ページの Drive と Mode の間に出て、つまみ・スケーリングの図と重ならず、ほかのページでは隠れる"),
+                    clear && hidden && between, e->getOscWaveView (0).getBounds().toString() + " / " + e->getKeyScaleView (0).getBounds().toString());
+            report (U ("Shape・Drive のつまみは Keyboard / Osc ページへ移り、Main にはない"), shapeKnobs == 1 && mainShape == 0, "");
+            // Main の EG の図は広がり、つまみの大きさは変わらない
+            report (U ("Main の EG の図は広がり（280 前後）、右端からはみ出さない"),
+                    e->getEnvView (0).getWidth() > 250 && e->getEnvView (0).getRight() <= e->getContent().getWidth() - 10,
+                    e->getEnvView (0).getBounds().toString());
+            report (U ("Digital のオペレーターの波形の図は Digital の扱い"), e->getOscWaveView (1).getSettings().digital && ! e->getOscWaveView (0).getSettings().digital, "");
+        }
+        fm.editorBeingDeleted (ed.get());
+        ed.reset();
+        // 画像用
+        fm.initVoice();
+        setParamValue (fm, "op1_shape", 1.0f);
+        setParamValue (fm, "op2_drive", 0.7f);
+        setParamValue (fm, "op3_shape", 0.5f);
+        setParamValue (fm, "op3_drive", 0.4f);
+        setParamValue (fm, "op4_osc", 1.0f);
+        setParamValue (fm, "op1_leftDepth", 60.0f);
+        snapshot (fm, outDir, "voice_oscwave", 1);
+        fm.editorPage = 0;
+        fm.initVoice();
+        fm.clearHistory();
+    }
+
     // 9) 元に戻す / やり直し
     {
         fm.initVoice();
