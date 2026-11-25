@@ -65,6 +65,11 @@ public:
     bool getSyxOscDigital() const { return syxOscDigital; }
     void setSyxOscDigital (bool digital);
     void toggleOperator (int op);
+    // オペレーターのコピー＆ペースト。コピーは文字（JSON）にして、クリップボードに入れる（別の Diapason にも貼れる）
+    juce::String copyOperator (int op) const;
+    static bool isOperatorClipboard (const juce::String& text);
+    static int operatorClipboardSource (const juce::String& text);  // コピー元の番号（0〜5、分からなければ -1）
+    bool pasteOperator (int op, const juce::String& text, OpParam::Group group);  // 元に戻すは 1 回分
 
     // PCキーボードの Z キーに割り当てるオクターブ（MIDIノート = 12 × この値）。画面の設定、状態に保存する
     std::atomic<int> pcKeyOctave { 5 }; // 5 → Z = C3 (ノート60)

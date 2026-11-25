@@ -56,4 +56,19 @@ inline constexpr std::array<Def, count> defs { {
 } };
 
 inline juce::String id (int op, Index p) { return "op" + juce::String (op + 1) + "_" + defs[(size_t) p].suffix; }
+
+// コピー＆ペーストの範囲（画面のページと同じ分け方）。On / Off はどれにも入れない
+enum class Group { all, main, eg, keyScaling };
+inline bool inGroup (Index i, Group g)
+{
+    switch (g)
+    {
+        case Group::main:       return i == coarse || i == fine || i == detune || i == level || i == velSens
+                                    || i == osc || i == shape || i == drive || i == mode;
+        case Group::eg:         return i >= r1 && i <= l4;
+        case Group::keyScaling: return i >= rateScale && i <= ams;
+        case Group::all:        return i != enabled && i != count;
+    }
+    return false;
+}
 } // namespace OpParam

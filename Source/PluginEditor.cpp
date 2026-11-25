@@ -1070,6 +1070,38 @@ void DiapasonEditor::paintContent (juce::Graphics& g)
     }
 }
 
+juce::PopupMenu DiapasonEditor::operatorMenu (int op) const
+{
+    using Lang::tr;
+    const auto name = "OP" + juce::String (op + 1);
+    const auto clip = juce::SystemClipboard::getTextFromClipboard();
+    const bool canPaste = DiapasonProcessor::isOperatorClipboard (clip);
+    const int src = DiapasonProcessor::operatorClipboardSource (clip);
+    const auto from = src >= 0 ? "OP" + juce::String (src + 1) + " -> " : juce::String();
+    juce::PopupMenu m;
+    m.addItem (kOpMenuCopy, name + tr (" をコピー", ": Copy"));
+    m.addSeparator();
+    m.addItem (kOpMenuPasteAll, from + name + tr (" に貼り付け（すべて）", ": Paste (all)"), canPaste);
+    m.addItem (kOpMenuPasteMain, from + name + tr (" に貼り付け（Main の分だけ）", ": Paste (Main only)"), canPaste);
+    m.addItem (kOpMenuPasteEg, from + name + tr (" に貼り付け（EG だけ）", ": Paste (EG only)"), canPaste);
+    m.addItem (kOpMenuPasteKeyScaling, from + name + tr (" に貼り付け（Key Scaling だけ）", ": Paste (Key Scaling only)"), canPaste);
+    return m;
+}
+
+void DiapasonEditor::runOperatorMenu (int op, int itemId)
+{
+    using G = OpParam::Group;
+    if (itemId == kOpMenuCopy)
+    {
+        juce::SystemClipboard::copyTextToClipboard (processor.copyOperator (op));
+        return;
+    }
+    const G group = itemId == kOpMenuPasteMain ? G::main
+                  : itemId == kOpMenuPasteEg ? G::eg
+                  : itemId == kOpMenuPasteKeyScaling ? G::keyScaling : G::all;
+    processor.pasteOperator (op, juce::SystemClipboard::getTextFromClipboard(), group);
+}
+
 juce::Rectangle<int> DiapasonEditor::operatorFreqArea (int op) const
 {
     // 帯（左の 4 px）を除いたラベルの幅、CARRIER / MOD の下
@@ -1096,7 +1128,7 @@ juce::String DiapasonEditor::operatorTooltip (int op) const
     auto fine = [] (double v) { return juce::String (v, 1) + " Hz"; };  // 説明文は小数 1 桁まで
     const juce::String noteHz = fine (juce::MidiMessage::getMidiNoteInHertz (60) * tune / 440.0);
     juce::String s = "OP" + juce::String (op + 1) + "\n";
-    s << tr ("クリックで On / Off", "Click to turn on / off") << "\n";
+    s << tr ("クリックで On / Off、右クリックでコピー / 貼り付け", "Click to turn on / off, right-click to copy / paste") << "\n";
     if (fixed)
         s << tr ("C3 で弾くと ", "Played at C3: ") << fine (hz) << tr ("（固定周波数、", " (fixed frequency, ");
     else
@@ -1148,7 +1180,21 @@ void DiapasonEditor::mouseDown (const juce::MouseEvent& e)
         return;
     }
     if (const int op = operatorLabelAt (e.getPosition()); op >= 0)
+    {
+        if (e.mods.isPopupMenu())  // 右クリック: コピー / 貼り付け
+        {
+            juce::Component::SafePointer<DiapasonEditor> safe (this);
+            operatorMenu (op).showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (
+                                                 content.localAreaToGlobal (opRowBounds[(size_t) op].withWidth (kRowLabelW))),
+                                             [safe, op] (int id)
+                                             {
+                                                 if (safe != nullptr && id > 0)
+                                                     safe->runOperatorMenu (op, id);
+                                             });
+            return;
+        }
         processor.toggleOperator (op);
+    }
 }
 
 void DiapasonEditor::mouseMove (const juce::MouseEvent& e)

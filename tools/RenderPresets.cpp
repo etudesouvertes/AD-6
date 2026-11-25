@@ -2346,6 +2346,116 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         fm.clearHistory();
     }
 
+    // 8n) オペレーターのコピー＆ペースト（クリップボードは試験の後で元に戻す）
+    {
+        const auto clipBefore = juce::SystemClipboard::getTextFromClipboard();
+        using namespace OpParam;
+        auto val = [&] (int op, Index i) { return fm.apvts.getRawParameterValue (id (op, i))->load(); };
+        auto sameGroup = [&] (int a, int b, Group g)
+        {
+            for (int i = 0; i < count; ++i)
+                if (inGroup ((Index) i, g) && std::abs (val (a, (Index) i) - val (b, (Index) i)) > 1.0e-6f)
+                    return false;
+            return true;
+        };
+        fm.initVoice();
+        fm.clearHistory();
+        // OP3 を全部の範囲で変える
+        for (const auto& [suffix, v] : std::initializer_list<std::pair<const char*, float>> {
+                 { "coarse", 3 }, { "fine", 25 }, { "detune", -4 }, { "level", 77 }, { "velSens", 5 }, { "osc", 1 }, { "shape", 0.4f },
+                 { "drive", 0.3f }, { "mode", 0 }, { "r1", 40 }, { "r2", 55 }, { "r3", 20 }, { "r4", 66 }, { "l1", 90 }, { "l2", 70 },
+                 { "l3", 50 }, { "l4", 10 }, { "rateScale", 4 }, { "breakPoint", 48 }, { "leftDepth", 30 }, { "rightDepth", 60 },
+                 { "leftCurve", 1 }, { "rightCurve", 2 }, { "ams", 2 } })
+            setParamValue (fm, (juce::String ("op3_") + suffix).toRawUTF8(), v);
+        setParamValue (fm, "op5_on", 0.0f);
+        fm.clearHistory();
+
+        const auto json = fm.copyOperator (2);
+        report (U ("コピーは Diapason のオペレーターの文字（JSON）になり、On / Off は含まない"),
+                DiapasonProcessor::isOperatorClipboard (json) && DiapasonProcessor::operatorClipboardSource (json) == 2 && ! json.contains ("\"on\""), "");
+
+        const bool pasted = fm.pasteOperator (4, json, Group::all);
+        report (U ("すべて貼り付け: OP3 の値が OP5 にそろい、OP5 の Off はそのまま"),
+                pasted && sameGroup (2, 4, Group::all) && val (4, enabled) < 0.5f, "");
+        fm.undo();
+        report (U ("貼り付けは元に戻す 1 回で戻る"), std::abs (val (4, coarse) - 1.0f) < 1.0e-6f && std::abs (val (4, r1) - 99.0f) < 1.0e-6f
+                                                       && ! fm.canUndo(), "");
+
+        fm.pasteOperator (5, json, Group::eg);
+        report (U ("EG だけ貼り付け: R1〜L4 だけそろい、ほかは変わらない"),
+                sameGroup (2, 5, Group::eg) && std::abs (val (5, coarse) - 1.0f) < 1.0e-6f && std::abs (val (5, breakPoint) - 39.0f) < 1.0e-6f, "");
+        fm.pasteOperator (5, json, Group::keyScaling);
+        fm.pasteOperator (1, json, Group::main);
+        report (U ("Key Scaling だけ・Main の分だけ貼り付け: その範囲だけそろう"),
+                sameGroup (2, 5, Group::keyScaling) && std::abs (val (5, level) - 0.0f) < 1.0e-6f
+                    && sameGroup (2, 1, Group::main) && std::abs (val (1, r1) - 99.0f) < 1.0e-6f && std::abs (val (1, rateScale)) < 1.0e-6f, "");
+        report (U ("Diapason のデータでない文字は貼り付けない"),
+                ! fm.pasteOperator (0, "hello", Group::all) && ! fm.pasteOperator (0, "{\"params\":{\"coarse\":5}}", Group::all)
+                    && std::abs (val (0, coarse) - 1.0f) < 1.0e-6f, "");
+
+        // 音: OP1 だけの音と、OP1 を OP3 に貼って OP3 だけ鳴らした音が同じ（アルゴリズム 1 の OP3 は OP4 が Off ならサイン波のキャリア）
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "feedback", 0.0f);
+        for (const char* off : { "op2_on", "op3_on", "op4_on", "op5_on", "op6_on" })
+            setParamValue (fm, off, 0.0f);
+        setParamValue (fm, "op1_osc", 1.0f);
+        setParamValue (fm, "op1_coarse", 2.0f);
+        setParamValue (fm, "op1_fine", 50.0f);
+        setParamValue (fm, "op1_r1", 50.0f);
+        setParamValue (fm, "op1_l2", 70.0f);
+        setParamValue (fm, "op1_velSens", 4.0f);
+        const auto a = renderNotes (fm, { 57, 64 }, 0.5, 0.5);
+        fm.pasteOperator (2, fm.copyOperator (0), Group::all);
+        setParamValue (fm, "op1_on", 0.0f);
+        setParamValue (fm, "op3_on", 1.0f);
+        const auto b = renderNotes (fm, { 57, 64 }, 0.5, 0.5);
+        float maxDiffAB = 0.0f;
+        for (int ch = 0; ch < a.getNumChannels(); ++ch)
+            for (int i = 0; i < juce::jmin (a.getNumSamples(), b.getNumSamples()); ++i)
+                maxDiffAB = juce::jmax (maxDiffAB, std::abs (a.getSample (ch, i) - b.getSample (ch, i)));
+        report (U ("貼り付けたオペレーターは元と同じ音になる"), maxDiffAB < 1.0e-4f && a.getMagnitude (0, a.getNumSamples()) > 0.01f,
+                juce::String (maxDiffAB));
+
+        // 画面のメニュー
+        fm.initVoice();
+        std::unique_ptr<juce::AudioProcessorEditor> ed { fm.createEditorIfNeeded() };
+        if (auto* e = dynamic_cast<DiapasonEditor*> (ed.get()))
+        {
+            auto items = [] (const juce::PopupMenu& m)
+            {
+                juce::StringArray names;
+                int enabledCount = 0;
+                for (juce::PopupMenu::MenuItemIterator it (m); it.next();)
+                    if (! it.getItem().isSeparator)
+                    {
+                        names.add (it.getItem().text);
+                        enabledCount += it.getItem().isEnabled ? 1 : 0;
+                    }
+                return std::pair<juce::StringArray, int> { names, enabledCount };
+            };
+            juce::SystemClipboard::copyTextToClipboard ("not diapason");
+            const auto before = items (e->operatorMenu (1));
+            e->runOperatorMenu (3, DiapasonEditor::kOpMenuCopy);
+            setParamValue (fm, "op4_l1", 33.0f);
+            const auto after = items (e->operatorMenu (1));
+            e->runOperatorMenu (1, DiapasonEditor::kOpMenuPasteEg);
+            report (U ("メニュー: コピーするまで貼り付けは押せず、コピー後は OP4 -> OP2 と出て EG だけ貼れる"),
+                    before.first.size() == 5 && before.second == 1 && after.second == 5 && after.first[2].startsWith ("OP4 -> OP2")
+                        && std::abs (val (1, l1) - 99.0f) < 1.0e-6f,
+                    after.first.joinIntoString (" | "));
+            Lang::set (Lang::Id::en, false);
+            const auto en = items (e->operatorMenu (1));
+            Lang::set (Lang::Id::ja, false);
+            report (U ("メニューは英語にも切り替わる"), en.first[0] == "OP2: Copy" && en.first[3].endsWith ("Paste (EG only)"), en.first.joinIntoString (" | "));
+        }
+        fm.editorBeingDeleted (ed.get());
+        ed.reset();
+        juce::SystemClipboard::copyTextToClipboard (clipBefore);
+        fm.initVoice();
+        fm.clearHistory();
+    }
+
     // 9) 元に戻す / やり直し
     {
         fm.initVoice();

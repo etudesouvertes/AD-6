@@ -313,6 +313,57 @@ void DiapasonProcessor::resetToDefaults()
                 rp->setValueNotifyingHost (rp->getDefaultValue());
 }
 
+juce::String DiapasonProcessor::copyOperator (int op) const
+{
+    auto params = std::make_unique<juce::DynamicObject>();
+    for (int i = 0; i < OpParam::count; ++i)
+    {
+        const auto idx = (OpParam::Index) i;
+        if (! OpParam::inGroup (idx, OpParam::Group::all))
+            continue;
+        if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (apvts.getParameter (OpParam::id (op, idx))))
+            params->setProperty (OpParam::defs[(size_t) i].suffix, p->convertFrom0to1 (p->getValue()));
+    }
+    auto root = std::make_unique<juce::DynamicObject>();
+    root->setProperty ("diapasonOperator", 1);
+    root->setProperty ("source", op + 1);
+    root->setProperty ("params", juce::var (params.release()));
+    return juce::JSON::toString (juce::var (root.release()), true);
+}
+
+bool DiapasonProcessor::isOperatorClipboard (const juce::String& text)
+{
+    if (! text.trimStart().startsWith ("{"))
+        return false;
+    const auto v = juce::JSON::parse (text);
+    return (int) v.getProperty ("diapasonOperator", 0) == 1 && v.getProperty ("params", {}).getDynamicObject() != nullptr;
+}
+
+int DiapasonProcessor::operatorClipboardSource (const juce::String& text)
+{
+    if (! isOperatorClipboard (text))
+        return -1;
+    const int n = (int) juce::JSON::parse (text).getProperty ("source", 0);
+    return n >= 1 && n <= 6 ? n - 1 : -1;
+}
+
+bool DiapasonProcessor::pasteOperator (int op, const juce::String& text, OpParam::Group group)
+{
+    if (! isOperatorClipboard (text) || op < 0 || op >= 6)
+        return false;
+    const auto params = juce::JSON::parse (text).getProperty ("params", {});
+    beginStep (false);
+    for (int i = 0; i < OpParam::count; ++i)
+    {
+        const auto idx = (OpParam::Index) i;
+        const juce::Identifier key (OpParam::defs[(size_t) i].suffix);
+        if (OpParam::inGroup (idx, group) && params.hasProperty (key))
+            setParam (OpParam::id (op, idx), (float) params.getProperty (key, 0.0));
+    }
+    endStep();
+    return true;
+}
+
 void DiapasonProcessor::toggleOperator (int op)
 {
     if (auto* p = apvts.getParameter (OpParam::id (op, OpParam::enabled)))

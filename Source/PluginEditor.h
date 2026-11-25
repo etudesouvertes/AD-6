@@ -50,6 +50,10 @@ public:
     VelocityView& getVelocityView (int op) { return velViews[(size_t) op]; }    // 確認用ツール向け
     juce::String operatorFreqLabel (int op) const;    // 行の左端の周波数（×1.41 / 1000 Hz）
     juce::String operatorTooltip (int op) const;      // オペレーター名にマウスを乗せたときの説明
+    // オペレーター名の右クリックのメニュー（コピー / 貼り付け）。番号は kOpMenu…
+    enum { kOpMenuCopy = 1, kOpMenuPasteAll, kOpMenuPasteMain, kOpMenuPasteEg, kOpMenuPasteKeyScaling };
+    juce::PopupMenu operatorMenu (int op) const;
+    void runOperatorMenu (int op, int itemId);
     juce::Rectangle<int> operatorFreqArea (int op) const;  // 周波数の文字の場所（確認用ツール向け）
     void refreshForTest() { updateEnvelopeViews(); }  // 確認用ツール向け: 図をつまみの値に合わせる
     EGZoomPanel& getEgZoom() { return egZoom; }               // 確認用ツール向け
