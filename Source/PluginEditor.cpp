@@ -39,6 +39,8 @@ const ModSection kFxPage[] = {
     { "CHORUS", { { "chorusOn", "On" }, { "chorusRate", "Rate" }, { "chorusDepth", "Depth" }, { "chorusMix", "Mix" } } },
     { "DELAY", { { "delayOn", "On" }, { "delayTime", "Time" }, { "delaySync", "Sync" }, { "delayFeedback", "Feedback" },
                  { "delayTone", "Tone" }, { "delayPingPong", "Ping-Pong" }, { "delayMix", "Mix" } } },
+    { "REVERB", { { "reverbOn", "On" }, { "reverbPreDelay", "Pre-Delay" }, { "reverbSize", "Size" }, { "reverbDecay", "Decay" },
+                  { "reverbDamping", "Damping" }, { "reverbLowCut", "Low Cut" }, { "reverbWidth", "Width" }, { "reverbMix", "Mix" } } },
 };
 } // namespace
 

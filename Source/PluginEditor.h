@@ -97,7 +97,7 @@ private:
     std::array<std::vector<std::unique_ptr<Knob>>, kModSections> modKnobs;
     std::array<juce::Rectangle<int>, kModSections> modSectionBounds;
     // Effects ページ: [区画] のノブ
-    static constexpr int kFxSections = 3;
+    static constexpr int kFxSections = 4;
     std::array<std::vector<std::unique_ptr<Knob>>, kFxSections> fxKnobs;
     std::array<juce::Rectangle<int>, kFxSections> fxSectionBounds;
     EGZoomPanel egZoom;   // Main ページ: EG の拡大パネル

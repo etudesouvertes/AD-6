@@ -52,6 +52,14 @@ DiapasonProcessor::DiapasonProcessor()
     delayToneRaw     = apvts.getRawParameterValue ("delayTone");
     delayPingPongRaw = apvts.getRawParameterValue ("delayPingPong");
     delayMixRaw      = apvts.getRawParameterValue ("delayMix");
+    reverbOnRaw = apvts.getRawParameterValue ("reverbOn");
+    reverbPreDelayRaw = apvts.getRawParameterValue ("reverbPreDelay");
+    reverbSizeRaw = apvts.getRawParameterValue ("reverbSize");
+    reverbDecayRaw = apvts.getRawParameterValue ("reverbDecay");
+    reverbDampingRaw = apvts.getRawParameterValue ("reverbDamping");
+    reverbLowCutRaw = apvts.getRawParameterValue ("reverbLowCut");
+    reverbWidthRaw = apvts.getRawParameterValue ("reverbWidth");
+    reverbMixRaw = apvts.getRawParameterValue ("reverbMix");
     atPitchRaw       = apvts.getRawParameterValue ("atPitch");
     atAmpRaw         = apvts.getRawParameterValue ("atAmp");
     bcPitchRaw       = apvts.getRawParameterValue ("bcPitch");
@@ -160,6 +168,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout DiapasonProcessor::createLay
     fx->addChild (makeFloat ("delayTone", "Delay Tone", { 500.0f, 20000.0f, 1.0f, 0.3f }, 8000.0f, "Hz"));
     fx->addChild (makeSwitch ("delayPingPong", "Delay Ping-Pong", 0));
     fx->addChild (makeFloat ("delayMix", "Delay Mix", { 0.0f, 100.0f, 0.1f }, 30.0f, "%"));
+    fx->addChild (makeSwitch ("reverbOn", "Reverb On", 0));
+    fx->addChild (makeFloat ("reverbPreDelay", "Reverb Pre-Delay", { 0.0f, 200.0f, 0.1f }, 20.0f, "ms"));
+    fx->addChild (makeFloat ("reverbSize", "Reverb Size", { 0.0f, 100.0f, 0.1f }, 50.0f, "%"));
+    fx->addChild (makeFloat ("reverbDecay", "Reverb Decay", { 0.2f, 20.0f, 0.01f, 0.4f }, 2.5f, "s"));
+    fx->addChild (makeFloat ("reverbDamping", "Reverb Damping", { 1000.0f, 20000.0f, 1.0f, 0.3f }, 6000.0f, "Hz"));
+    fx->addChild (makeFloat ("reverbLowCut", "Reverb Low Cut", { 20.0f, 1000.0f, 1.0f, 0.4f }, 150.0f, "Hz"));
+    fx->addChild (makeFloat ("reverbWidth", "Reverb Width", { 0.0f, 100.0f, 0.1f }, 100.0f, "%"));
+    fx->addChild (makeFloat ("reverbMix", "Reverb Mix", { 0.0f, 100.0f, 0.1f }, 25.0f, "%"));
     layout.add (std::move (fx));
 
     auto peg = std::make_unique<AudioProcessorParameterGroup> ("peg", "Pitch EG", "|");
@@ -631,7 +647,7 @@ std::vector<std::pair<juce::String, float>> DiapasonProcessor::syxVoiceValues (c
     setParam ("fbMode", 0.0f);
     setParam ("volume", 0.0f);  // DX7 には無い。前の音色の音量を残さない
     setParam ("bendRange", 2.0f);
-    for (auto* c : { "atPitch", "atAmp", "bcPitch", "bcAmp", "tremoloOn", "chorusOn", "delayOn" })  // DX7 の音色データには無い
+    for (auto* c : { "atPitch", "atAmp", "bcPitch", "bcAmp", "tremoloOn", "chorusOn", "delayOn", "reverbOn" })  // DX7 の音色データには無い
         setParam (c, 0.0f);
 
     setParam ("lfoSpeed", at (Off::lfoSpeed, 99));
@@ -721,17 +737,32 @@ Fx::Params DiapasonProcessor::fxParams() const
     p.delayTone = delayToneRaw->load();
     p.delayPingPong = delayPingPongRaw->load() > 0.5f;
     p.delayMix = delayMixRaw->load() * 0.01f;
+    p.reverbOn = reverbOnRaw->load() > 0.5f;
+    p.reverbPreDelay = reverbPreDelayRaw->load() * 0.001f;
+    p.reverbSize = reverbSizeRaw->load() * 0.01f;
+    p.reverbDecay = reverbDecayRaw->load();
+    p.reverbDamping = reverbDampingRaw->load();
+    p.reverbLowCut = reverbLowCutRaw->load();
+    p.reverbWidth = reverbWidthRaw->load() * 0.01f;
+    p.reverbMix = reverbMixRaw->load() * 0.01f;
     return p;
 }
 
 double DiapasonProcessor::getTailLengthSeconds() const
 {
     const auto p = fxParams();
-    if (! p.enabled || ! p.delayOn || p.delayMix <= 0.0f)
+    if (! p.enabled)
         return 0.0;
-    // 返りが -60 dB になるまで
-    const double fb = juce::jlimit (0.001, 0.95, (double) p.delayFeedback);
-    return juce::jmin (30.0, p.delaySeconds * (1.0 + std::log (0.001) / std::log (fb)));
+    double tail = 0.0;
+    if (p.delayOn && p.delayMix > 0.0f)
+    {
+        // 返りが -60 dB になるまで
+        const double fb = juce::jlimit (0.001, 0.95, (double) p.delayFeedback);
+        tail += p.delaySeconds * (1.0 + std::log (0.001) / std::log (fb));
+    }
+    if (p.reverbOn && p.reverbMix > 0.0f)
+        tail += p.reverbPreDelay + p.reverbDecay;
+    return juce::jmin (40.0, tail);
 }
 
 bool DiapasonProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const

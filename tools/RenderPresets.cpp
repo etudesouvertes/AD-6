@@ -1392,6 +1392,207 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         renderNotes (fm, {}, 0.0, 0.3);
     }
 
+    // 8f) リバーブ
+    {
+        // note を 50 ms 鳴らして離し、seconds 秒ぶんの左右を集める
+        auto play = [&] (int note, double seconds)
+        {
+            // 前の残響を消す（FX を一度止めると、次に使うとき中身を空にする）
+            const float fxWas = raw ("fxEnable");
+            setParamValue (fm, "fxEnable", 0.0f);
+            renderNotes (fm, {}, 0.0, 0.1);
+            setParamValue (fm, "fxEnable", fxWas);
+            std::vector<float> L, R;
+            juce::MidiBuffer midi;
+            juce::AudioBuffer<float> buf (2, kBlock);
+            const int blocks = (int) (seconds * kSr / kBlock), offBlock = (int) (0.05 * kSr / kBlock);
+            for (int b = 0; b < blocks; ++b)
+            {
+                midi.clear();
+                if (b == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 100), 0);
+                if (b == offBlock)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, note), 0);
+                buf.clear();
+                fm.processBlock (buf, midi);
+                for (int i = 0; i < kBlock; ++i)
+                {
+                    L.push_back (buf.getSample (0, i));
+                    R.push_back (buf.getSample (1, i));
+                }
+            }
+            return std::pair<std::vector<float>, std::vector<float>> { L, R };
+        };
+        auto rms = [&] (const std::vector<float>& x, double from, double to)
+        {
+            const auto a = (size_t) (from * kSr), b = std::min (x.size(), (size_t) (to * kSr));
+            double e = 0.0;
+            for (size_t i = a; i < b; ++i)
+                e += (double) x[i] * x[i];
+            return b > a ? std::sqrt (e / (double) (b - a)) : 0.0;
+        };
+        // −5 dB から −35 dB まで減る時間の 2 倍（= −60 dB までの時間）。
+        //   単音の残響は揺らぎが大きいので、後ろから積み上げたエネルギー（Schroeder の方法）で測る
+        auto rt60 = [&] (const std::vector<float>& x)
+        {
+            std::vector<double> edc (x.size() + 1, 0.0);
+            for (size_t i = x.size(); i-- > 0;)
+                edc[i] = edc[i + 1] + (double) x[i] * x[i];
+            size_t peak = 0;  // 残響が立ち上がりきったところ（短い区間の大きさが最大のところ）から
+            double best = -1.0;
+            for (size_t i = 0; i + 960 < x.size(); i += 480)
+                if (const double e = edc[i] - edc[i + 960]; e > best)
+                {
+                    best = e;
+                    peak = i;
+                }
+            const double ref = edc[peak];
+            double t5 = -1.0, t35 = -1.0;
+            for (size_t i = peak; i < x.size() && ref > 0.0; ++i)
+            {
+                const double db = 10.0 * std::log10 (edc[i] / ref + 1.0e-30);
+                if (t5 < 0.0 && db < -5.0)
+                    t5 = (double) i / kSr;
+                if (t35 < 0.0 && db < -35.0)
+                {
+                    t35 = (double) i / kSr;
+                    break;
+                }
+            }
+            return (t5 >= 0.0 && t35 > t5) ? 2.0 * (t35 - t5) : -1.0;
+        };
+        auto maxAbsDiff = [] (const std::vector<float>& a, const std::vector<float>& b)
+        {
+            float d = 0.0f;
+            for (size_t i = 0; i < std::min (a.size(), b.size()); ++i)
+                d = std::max (d, std::abs (a[i] - b[i]));
+            return d;
+        };
+        auto hasNan = [] (const std::vector<float>& x)
+        {
+            return std::any_of (x.begin(), x.end(), [] (float v) { return ! std::isfinite (v); });
+        };
+
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "fxEnable", 1.0f);
+        const auto dry = play (69, 2.0);
+
+        // Decay: 1 s と 5 s（Mix 100%、高音・低音は削らない）
+        setParamValue (fm, "reverbOn", 1.0f);
+        setParamValue (fm, "reverbMix", 100.0f);
+        setParamValue (fm, "reverbDamping", 20000.0f);
+        setParamValue (fm, "reverbLowCut", 20.0f);
+        setParamValue (fm, "reverbPreDelay", 0.0f);
+        setParamValue (fm, "reverbDecay", 1.0f);
+        const auto r1 = play (69, 2.5);
+        setParamValue (fm, "reverbDecay", 5.0f);
+        const auto r5 = play (69, 9.0);  // 後ろから積み上げるので、−60 dB を過ぎるまで鳴らす
+        const double rt1 = rt60 (r1.first), rt5 = rt60 (r5.first);
+        report (U ("Reverb Decay: −60 dB までの時間が設定の ±20%（1 s と 5 s）"),
+                std::abs (rt1 - 1.0) < 0.2 && std::abs (rt5 - 5.0) < 1.0, juce::String (rt1, 2) + " s / " + juce::String (rt5, 2) + " s");
+        const double dryPeak = rms (dry.first, 0.0, 0.05), wetPeak = rms (r5.first, 0.05, 0.3);
+        report (U ("Reverb の残響の大きさ（Mix 100%、Decay 5 s、元の音との比）"), wetPeak > dryPeak * 0.1 && wetPeak < dryPeak * 2.0,
+                juce::String (juce::Decibels::gainToDecibels (wetPeak / dryPeak), 1) + " dB");
+
+        // Size: 反射の間隔が変わる（音が変わり、Decay はそのまま）
+        setParamValue (fm, "reverbDecay", 1.0f);
+        setParamValue (fm, "reverbSize", 0.0f);
+        const auto rs0 = play (69, 2.0);
+        setParamValue (fm, "reverbSize", 100.0f);
+        const auto rs1 = play (69, 2.0);
+        setParamValue (fm, "reverbSize", 50.0f);
+        report (U ("Reverb Size: 音は変わり、Decay は保たれる"),
+                maxAbsDiff (rs0.first, rs1.first) > 0.01f && std::abs (rt60 (rs0.first) - 1.0) < 0.25 && std::abs (rt60 (rs1.first) - 1.0) < 0.25,
+                juce::String (rt60 (rs0.first), 2) + " / " + juce::String (rt60 (rs1.first), 2));
+
+        // Pre-Delay 100 ms: その前には残響が出ない
+        setParamValue (fm, "reverbPreDelay", 100.0f);
+        const auto rp = play (69, 1.0);
+        // 頭の 20 ms は On のフェード中で元の音が少し混ざるので、30 ms から見る
+        report (U ("Reverb Pre-Delay 100 ms: 残響はその後に始まる"), rms (rp.first, 0.03, 0.095) < rms (rp.first, 0.1, 0.5) * 0.01,
+                juce::String (rms (rp.first, 0.03, 0.095), 6) + " / " + juce::String (rms (rp.first, 0.1, 0.5), 4));
+        setParamValue (fm, "reverbPreDelay", 0.0f);
+
+        // Damping 1500 Hz: 高い音（C7）の残響は大きく減り、低い音（A3）はあまり減らない
+        auto tailDrop = [&] (int note)
+        {
+            setParamValue (fm, "reverbDamping", 20000.0f);
+            const double open = rms (play (note, 1.2).first, 0.3, 1.0);
+            setParamValue (fm, "reverbDamping", 1500.0f);
+            const double damped = rms (play (note, 1.2).first, 0.3, 1.0);
+            setParamValue (fm, "reverbDamping", 20000.0f);
+            return juce::Decibels::gainToDecibels (damped / open);
+        };
+        const double dropHigh = tailDrop (96), dropLow = tailDrop (57);
+        report (U ("Reverb Damping: 下げると高い音の残響が減る（低い音はあまり減らない）"), dropHigh < -10.0 && dropLow > -6.0,
+                juce::String (dropHigh, 1) + " dB / " + juce::String (dropLow, 1) + " dB");
+
+        // Low Cut: 上げると低い音の残響が減る（C2 のサイン波）
+        const auto lowOpen = play (36, 1.5);
+        setParamValue (fm, "reverbLowCut", 1000.0f);
+        const auto lowCut = play (36, 1.5);
+        const double l0 = rms (lowOpen.first, 0.2, 1.0), l1 = rms (lowCut.first, 0.2, 1.0);
+        report (U ("Reverb Low Cut: 上げると低い音の残響が減る（10 dB 以上）"), l1 < l0 * 0.316,
+                juce::String (juce::Decibels::gainToDecibels (l1 / l0), 1) + " dB");
+        setParamValue (fm, "reverbLowCut", 20.0f);
+
+        // Width 0: 左右が同じ。100% では左右が違う
+        const auto wide = play (69, 1.0);
+        setParamValue (fm, "reverbWidth", 0.0f);
+        const auto mono = play (69, 1.0);
+        setParamValue (fm, "reverbWidth", 100.0f);
+        report (U ("Reverb Width: 0% で左右が同じ、100% で左右が違う"),
+                maxAbsDiff (mono.first, mono.second) == 0.0f && maxAbsDiff (wide.first, wide.second) > 0.01f,
+                juce::String (maxAbsDiff (wide.first, wide.second), 4));
+
+        // Mix 0: 元の音のまま
+        setParamValue (fm, "reverbMix", 0.0f);
+        const auto m0 = play (69, 2.0);
+        report (U ("Reverb Mix 0: 元の音のまま"), maxAbsDiff (m0.first, dry.first) < 1.0e-5f, juce::String (maxAbsDiff (m0.first, dry.first)));
+        setParamValue (fm, "reverbMix", 100.0f);
+
+        // 安定性: Decay 20 s、Size 100% で 30 秒
+        setParamValue (fm, "reverbDecay", 20.0f);
+        setParamValue (fm, "reverbSize", 100.0f);
+        const auto longTail = play (69, 30.0);
+        const double peakLong = rms (longTail.first, 0.05, 0.5), lateLong = rms (longTail.first, 29.0, 30.0);
+        report (U ("Reverb の安定性: Decay 20 s で 30 秒鳴らしても発散せず、NaN も出ない"),
+                ! hasNan (longTail.first) && ! hasNan (longTail.second) && lateLong < peakLong * 0.1,
+                juce::String (juce::Decibels::gainToDecibels (lateLong / peakLong), 1) + " dB");
+        report (U ("DAW に知らせる余韻の長さに Reverb を含む"), fm.getTailLengthSeconds() >= 20.0, juce::String (fm.getTailLengthSeconds(), 2));
+
+        // FX Off: 素通し
+        setParamValue (fm, "fxEnable", 0.0f);
+        const auto off = play (69, 2.0);
+        report (U ("FX Off ならリバーブも止まる（エフェクトなしと一致）"),
+                maxAbsDiff (off.first, dry.first) == 0.0f && maxAbsDiff (off.second, dry.second) == 0.0f, "");
+        setParamValue (fm, "fxEnable", 1.0f);
+
+        // 保存・古いファイル・Init
+        setParamValue (fm, "reverbDecay", 3.3f);
+        const auto rf = outDir.getChildFile ("test_reverb.hfm");
+        VoiceFile::Info ri;
+        ri.name = "Rev";
+        fm.saveVoice (rf, ri, msg);
+        fm.initVoice();
+        report (U ("Init でリバーブは Off"), raw ("reverbOn") == 0.0f, "");
+        fm.loadVoice (rf, msg);
+        report (U ("リバーブを音色に保存"),
+                raw ("reverbOn") == 1.0f && std::abs (raw ("reverbDecay") - 3.3f) < 0.01f && std::abs (raw ("reverbSize") - 100.0f) < 0.01f, "");
+        auto parsed = juce::JSON::parse (rf.loadFileAsString());
+        for (auto* id : { "reverbOn", "reverbPreDelay", "reverbSize", "reverbDecay", "reverbDamping", "reverbLowCut", "reverbWidth", "reverbMix" })
+            parsed.getProperty ("params", {}).getDynamicObject()->removeProperty (id);
+        const auto old = outDir.getChildFile ("test_reverb_old.hfm");
+        old.replaceWithText (juce::JSON::toString (parsed));
+        fm.loadVoice (old, msg);
+        report (U ("リバーブの値の無い古いファイルは Off、足りない値として知らせない"),
+                raw ("reverbOn") == 0.0f && ! msg.contains (U ("足りない")), msg);
+        fm.initVoice();
+        fm.clearHistory();
+        renderNotes (fm, {}, 0.0, 0.3);
+    }
+
     // 9) 元に戻す / やり直し
     {
         fm.initVoice();

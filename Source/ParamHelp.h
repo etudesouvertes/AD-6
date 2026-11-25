@@ -177,6 +177,22 @@ inline juce::String text (const juce::String& paramIdIn)
                            "Ping-Pong" "\n" "Echoes alternate between left and right" },
         { "delayMix", "Delay Mix" "\n" "返りの音の割合",
                       "Delay Mix" "\n" "Amount of echo in the output" },
+        { "reverbOn", "Reverb" "\n" "リバーブを使う",
+                      "Reverb" "\n" "Turns the reverb on" },
+        { "reverbPreDelay", "Reverb Pre-Delay" "\n" "元の音から残響が始まるまでの間（ms）",
+                            "Reverb Pre-Delay" "\n" "Gap before the reverb starts (ms)" },
+        { "reverbSize", "Reverb Size" "\n" "空間の大きさ（反射の間隔）。小さいと部屋、大きいとホール",
+                        "Reverb Size" "\n" "Size of the space (spacing of reflections). Small is a room, large is a hall" },
+        { "reverbDecay", "Reverb Decay" "\n" "残響が −60 dB まで減る時間（秒）",
+                         "Reverb Decay" "\n" "Time for the reverb to fall by 60 dB (seconds)" },
+        { "reverbDamping", "Reverb Damping" "\n" "残響の高音の減り方（Hz）。下げるほど暗く柔らかい響き",
+                           "Reverb Damping" "\n" "How fast the highs fade in the reverb (Hz). Lower values give a darker, softer sound" },
+        { "reverbLowCut", "Reverb Low Cut" "\n" "残響に入る低音を削る（Hz）。響きが濁らないように",
+                          "Reverb Low Cut" "\n" "Cuts lows going into the reverb (Hz) to keep it clear" },
+        { "reverbWidth", "Reverb Width" "\n" "残響の左右の広がり。0% でモノラル",
+                         "Reverb Width" "\n" "Stereo width of the reverb. 0% is mono" },
+        { "reverbMix", "Reverb Mix" "\n" "残響の割合",
+                       "Reverb Mix" "\n" "Amount of reverb in the output" },
     };
     for (const auto& e : entries)
         if (id == e.id)

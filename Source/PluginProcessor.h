@@ -234,6 +234,14 @@ private:
     std::atomic<float>* delayToneRaw {};
     std::atomic<float>* delayPingPongRaw {};
     std::atomic<float>* delayMixRaw {};
+    std::atomic<float>* reverbOnRaw {};
+    std::atomic<float>* reverbPreDelayRaw {};
+    std::atomic<float>* reverbSizeRaw {};
+    std::atomic<float>* reverbDecayRaw {};
+    std::atomic<float>* reverbDampingRaw {};
+    std::atomic<float>* reverbLowCutRaw {};
+    std::atomic<float>* reverbWidthRaw {};
+    std::atomic<float>* reverbMixRaw {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DiapasonProcessor)
 };

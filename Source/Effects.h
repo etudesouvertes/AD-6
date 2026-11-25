@@ -2,10 +2,11 @@
 
 #include <juce_core/juce_core.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
-// 出口のエフェクト（Tremolo → Chorus → Delay）。1 サンプルずつ左右を処理する。
+// 出口のエフェクト（Tremolo → Chorus → Delay → Reverb）。1 サンプルずつ左右を処理する。
 //   各エフェクトは On / Off を短いフェードでつなぐ。Off でフェードが終わっていれば処理を飛ばす（音は素通し）
 namespace Fx
 {
@@ -208,6 +209,158 @@ private:
     bool pingPong = false;
 };
 
+// オールパス（拡散用、長さは整数サンプル）
+class Allpass
+{
+public:
+    void prepare (int length)
+    {
+        buf.assign ((size_t) juce::jmax (1, length), 0.0f);
+        idx = 0;
+    }
+    void clear() { std::fill (buf.begin(), buf.end(), 0.0f); }
+    float process (float x)
+    {
+        const float d = buf[(size_t) idx];
+        const float y = d - g * x;
+        buf[(size_t) idx] = x + g * y;
+        if (++idx >= (int) buf.size())
+            idx = 0;
+        return y;
+    }
+
+private:
+    std::vector<float> buf { 0.0f };
+    int idx = 0;
+    float g = 0.6f;
+};
+
+// リバーブ（FDN）: Pre-Delay → Low Cut → 拡散 4 段 → 8 本の遅延線をアダマール行列で混ぜる。
+//   線ごとに Decay どおりに減る量と Damping の高音の減りをかけ、長さをごくわずかに揺らして金属的な響きを防ぐ
+class Reverb
+{
+public:
+    static constexpr int N = 8;
+
+    void prepare (double sampleRate)
+    {
+        fs = sampleRate;
+        preL.prepare ((int) (0.21 * fs));
+        preR.prepare ((int) (0.21 * fs));
+        for (auto& l : lines)
+            l.prepare ((int) (0.16 * fs));
+        static constexpr double apMsL[] = { 4.77, 3.59, 12.73, 9.31 }, apMsR[] = { 4.99, 3.73, 12.31, 9.69 };
+        for (size_t i = 0; i < 4; ++i)
+        {
+            apL[i].prepare ((int) (apMsL[i] * 0.001 * fs));
+            apR[i].prepare ((int) (apMsR[i] * 0.001 * fs));
+        }
+        modDepth = 0.00025 * fs;  // ±0.25 ms
+        for (size_t i = 0; i < (size_t) N; ++i)
+        {
+            const double rate = 0.11 + 0.093 * (double) i;  // 線ごとに違う速さ
+            const double w = juce::MathConstants<double>::twoPi * rate / fs;
+            rotC[i] = std::cos (w);
+            rotS[i] = std::sin (w);
+            const double start = juce::MathConstants<double>::twoPi * (double) i / N;
+            modC[i] = std::cos (start);
+            modS[i] = std::sin (start);
+        }
+        clear();
+    }
+    void clear()
+    {
+        preL.clear();
+        preR.clear();
+        for (auto& l : lines)
+            l.clear();
+        for (auto& a : apL)
+            a.clear();
+        for (auto& a : apR)
+            a.clear();
+        lp.fill (0.0f);
+        hpL = hpR = prevL = prevR = 0.0f;
+    }
+    void set (float preDelaySec, float size01, float decaySec, float dampHz, float lowCutHz, float width01, float mix01)
+    {
+        static constexpr double baseMs[N] = { 29.7, 37.1, 41.1, 43.7, 53.3, 59.9, 67.7, 73.1 };
+        preDelay = juce::jlimit (2.0, 0.2 * fs + 2.0, (double) preDelaySec * fs + 2.0);
+        const double scale = 0.4 + 1.2 * (double) size01;
+        const double decay = juce::jmax (0.05, (double) decaySec);
+        for (size_t i = 0; i < (size_t) N; ++i)
+        {
+            len[i] = baseMs[i] * 0.001 * fs * scale;
+            gain[i] = (float) std::pow (10.0, -3.0 * (len[i] + modDepth) / (decay * fs));  // 1 周ごとの減り（−60 dB / Decay）
+        }
+        damp = (float) (1.0 - std::exp (-juce::MathConstants<double>::twoPi * juce::jmin ((double) dampHz, 0.45 * fs) / fs));
+        hpA = (float) std::exp (-juce::MathConstants<double>::twoPi * lowCutHz / fs);
+        width = width01;
+        mix = mix01;
+    }
+    void process (float& L, float& R)
+    {
+        // Pre-Delay と Low Cut
+        float il = preL.read (preDelay), ir = preR.read (preDelay);
+        preL.push (L);
+        preR.push (R);
+        hpL = hpA * (hpL + il - prevL);
+        prevL = il;
+        hpR = hpA * (hpR + ir - prevR);
+        prevR = ir;
+        float dl = hpL, dr = hpR;
+        for (size_t i = 0; i < 4; ++i)
+        {
+            dl = apL[i].process (dl);
+            dr = apR[i].process (dr);
+        }
+
+        // 8 本の遅延線
+        std::array<float, N> s {}, v {};
+        for (size_t i = 0; i < (size_t) N; ++i)
+        {
+            // 揺れ（回転で sin を進める。大きさのずれは少しずつ戻す）
+            const double c = modC[i] * rotC[i] - modS[i] * rotS[i];
+            const double sn = modS[i] * rotC[i] + modC[i] * rotS[i];
+            const double k = 1.5 - 0.5 * (c * c + sn * sn);
+            modC[i] = c * k;
+            modS[i] = sn * k;
+            s[i] = lines[i].read (len[i] + modDepth * (1.0 + modS[i]));
+            lp[i] += (s[i] - lp[i]) * damp;
+            v[i] = lp[i] * gain[i];
+        }
+        // アダマール行列（8×8、大きさを保つ）
+        for (int h = 1; h < N; h <<= 1)
+            for (int i = 0; i < N; i += h << 1)
+                for (int j = i; j < i + h; ++j)
+                {
+                    const float a = v[(size_t) j], b = v[(size_t) (j + h)];
+                    v[(size_t) j] = a + b;
+                    v[(size_t) (j + h)] = a - b;
+                }
+        constexpr float norm = 0.35355339f;  // 1/√8
+        for (size_t i = 0; i < (size_t) N; ++i)
+            lines[i].push (v[i] * norm + ((i & 1) ? dr : dl));
+
+        // 左右は別の組み合わせで取り出す
+        const float outL = (s[0] - s[1] + s[2] - s[3] + s[4] - s[5] + s[6] - s[7]) * kOut;
+        const float outR = (s[0] + s[1] - s[2] - s[3] + s[4] + s[5] - s[6] - s[7]) * kOut;
+        const float mid = 0.5f * (outL + outR), side = 0.5f * (outL - outR) * width;
+        L += (mid + side - L) * mix;
+        R += (mid - side - R) * mix;
+    }
+
+private:
+    static constexpr float kOut = 0.25f;
+    DelayLine preL, preR;
+    std::array<DelayLine, N> lines;
+    std::array<Allpass, 4> apL, apR;
+    std::array<double, N> len {}, rotC {}, rotS {}, modC {}, modS {};
+    std::array<float, N> gain {}, lp {};
+    double fs = 44100.0, preDelay = 2.0, modDepth = 10.0;
+    float damp = 1.0f, hpA = 0.99f, width = 1.0f, mix = 0.25f;
+    float hpL = 0.0f, hpR = 0.0f, prevL = 0.0f, prevR = 0.0f;
+};
+
 // テンポに合わせたディレイの長さ（拍）。0 番は Off
 inline const juce::StringArray& delaySyncNames()
 {
@@ -245,6 +398,9 @@ struct Params
     double delaySeconds = 0.35;
     float delayFeedback = 0.35f, delayTone = 8000.0f, delayMix = 0.3f;
     bool delayPingPong = false;
+    bool reverbOn = false;
+    float reverbPreDelay = 0.02f, reverbSize = 0.5f, reverbDecay = 2.5f, reverbDamping = 6000.0f, reverbLowCut = 150.0f,
+          reverbWidth = 1.0f, reverbMix = 0.25f;
 };
 
 class Chain
@@ -255,7 +411,8 @@ public:
         tremolo.prepare (sampleRate);
         chorus.prepare (sampleRate);
         delay.prepare (sampleRate);
-        for (auto* f : { &tremoloFade, &chorusFade, &delayFade })
+        reverb.prepare (sampleRate);
+        for (auto* f : { &tremoloFade, &chorusFade, &delayFade, &reverbFade })
         {
             f->step = (float) (1.0 / (0.02 * sampleRate));  // 20 ms
             f->cur = f->target;  // 準備し直したときはフェードしない
@@ -271,13 +428,16 @@ public:
         setTarget (tremoloFade, p.enabled && p.tremoloOn, [] {});
         setTarget (chorusFade, p.enabled && p.chorusOn, [this] { chorus.clear(); });
         setTarget (delayFade, p.enabled && p.delayOn, [this] { delay.clear(); });
+        reverb.set (p.reverbPreDelay, p.reverbSize, p.reverbDecay, p.reverbDamping, p.reverbLowCut, p.reverbWidth, p.reverbMix);
+        setTarget (reverbFade, p.enabled && p.reverbOn, [this] { reverb.clear(); });
     }
-    bool idle() const { return tremoloFade.idle() && chorusFade.idle() && delayFade.idle(); }
+    bool idle() const { return tremoloFade.idle() && chorusFade.idle() && delayFade.idle() && reverbFade.idle(); }
     void process (float& L, float& R)
     {
         run (tremolo, tremoloFade, L, R);
         run (chorus, chorusFade, L, R);
         run (delay, delayFade, L, R);
+        run (reverb, reverbFade, L, R);
     }
 
 private:
@@ -303,6 +463,7 @@ private:
     Tremolo tremolo;
     Chorus chorus;
     Delay delay;
-    Fade tremoloFade, chorusFade, delayFade;
+    Reverb reverb;
+    Fade tremoloFade, chorusFade, delayFade, reverbFade;
 };
 } // namespace Fx
