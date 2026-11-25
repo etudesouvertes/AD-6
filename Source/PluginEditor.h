@@ -8,6 +8,7 @@
 #include "VoiceSaveDialog.h"
 #include "LibraryView.h"
 #include "VoiceConfirmDialog.h"
+#include "TuningKeyboard.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 class DiapasonEditor final : public juce::AudioProcessorEditor,
@@ -31,6 +32,9 @@ public:
     void setMiniScopeShown (bool shown);
     void setMiniKeyboardShown (bool shown);
     juce::Component& getKeyboard() { return keyboard; }  // 確認用ツール向け
+    TunedKeyboard& getTunedKeyboard() { return keyboard; }          // 確認用ツール向け
+    UniformKeyboard& getUniformKeyboard() { return *uniformKeyboard; }  // 確認用ツール向け
+    void refreshKeyboardForTest() { updateKeyboardTuning(); }
     // 編集中なら確認を出してから進める（Init / Open / .syx の音色）。テストからも呼ぶ
     void initVoiceWithConfirm();
     void openVoiceWithConfirm (const juce::File& file);
@@ -172,12 +176,32 @@ private:
     int operatorLabelAt (juce::Point<int> pos) const;  // オペレーター名の場所なら0〜5、それ以外は-1
     int shownBankVersion = -1, shownBankVoice = -2;
 
-    juce::MidiKeyboardComponent keyboard;
+    TunedKeyboard keyboard;                              // 今の鍵盤（音律のずれを色で）
+    std::unique_ptr<UniformKeyboard> uniformKeyboard;   // 12 音でない音律のとき、鍵盤の上に重ねる 1 列の鍵盤
+    int shownKeyboardTuning = -1, shownKeyboardTranspose = 0;
+    float shownKeyboardTune = 0.0f;
+    void updateKeyboardTuning();
     juce::Label pcKeyLabel;
     juce::TooltipWindow tooltipWindow { &content, 600 };
     LanguageSwitch languageSwitch;
     int shownLangVersion = -1;
     juce::ComboBox pcKeyBox;
+    // 音律（LFO / Pitch EG ページの PLAY の段の右）
+    juce::Label tuningTitle, tuningInfo;
+    juce::ComboBox tuningBox, tuningRootBox;
+    juce::TextButton sclButton, kbmButton, kbmClearButton;
+    int shownTuningVersion = -1;
+    void updateTuningControls();
+    void applyTuning (const Tuning::Settings& settings, const juce::String& what);
+    void chooseTuningFile (bool kbm);
+public:
+    // 確認用ツール向け
+    juce::ComboBox& getTuningBox() { return tuningBox; }
+    juce::ComboBox& getTuningRootBox() { return tuningRootBox; }
+    juce::Label& getTuningInfo() { return tuningInfo; }
+    juce::TextButton& getKbmClearButton() { return kbmClearButton; }
+    juce::Rectangle<int> getPlaySectionBounds() const { return modSectionBounds[3]; }
+private:
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DiapasonEditor)
 };

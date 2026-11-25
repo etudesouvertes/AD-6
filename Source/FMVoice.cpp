@@ -71,7 +71,7 @@ void FMVoice::startGlide (VoiceState& s, double fromPitch) const
     s.glideOct = s.glideStep = 0.0;
     if (params.glideTime <= 0.0f || std::isnan (fromPitch) || getSampleRate() <= 0.0)
         return;
-    s.glideOct = (fromPitch - s.playedNote) / 12.0;
+    s.glideOct = (fromPitch - pitchOf (s.playedNote)) / 12.0;
     s.glideStep = s.glideOct / (params.glideTime * getSampleRate());
 }
 
@@ -81,7 +81,7 @@ void FMVoice::legatoTo (int midiNote, bool glide)
     soundingNote = midiNote;
     setNoteScaling (state, juce::jlimit (0, 127, midiNote + params.transpose));
     startGlide (state, glide ? from : std::numeric_limits<double>::quiet_NaN());
-    feed.lastPitch = state.playedNote;
+    feed.lastPitch = pitchOf (state.playedNote);
 }
 
 void FMVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, int pitchWheel)
@@ -95,7 +95,7 @@ void FMVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, int p
     setNoteScaling (s, juce::jlimit (0, 127, midiNote + params.transpose));
     startGlide (s, feed.glideFrom);
     feed.glideFrom = std::numeric_limits<double>::quiet_NaN();
-    feed.lastPitch = s.playedNote;
+    feed.lastPitch = pitchOf (s.playedNote);
     const int midiVelocity = juce::jlimit (0, 127, juce::roundToInt (vel * 127.0f));
     s.pitchWheel = pitchWheel;
     s.fbHist[0] = s.fbHist[1] = 0.0f;
@@ -169,7 +169,8 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
     const auto& alg = AlgorithmTable::get()[(size_t) juce::jlimit (0, 31, p.algorithm)];
     const double invSr = 1.0 / getSampleRate();
     const double tuneRatio = p.masterTune / 440.0;  // 固定周波数のオペレーターも一緒にずらす
-    const double noteHz = juce::MidiMessage::getMidiNoteInHertz (st.playedNote) * tuneRatio;
+    const double noteHz = (p.tuning != nullptr ? p.tuning->hz[(size_t) juce::jlimit (0, 127, st.playedNote)]
+                                               : juce::MidiMessage::getMidiNoteInHertz (st.playedNote)) * tuneRatio;
     const double bendRatio = bendFromWheel (st.pitchWheel, juce::jlimit (0, 12, p.bendRange));
 
     // ブロック中は固定の値
@@ -397,6 +398,9 @@ juce::SynthesiserVoice* FMSynth::findVoiceToSteal (juce::SynthesiserSound* sound
 void FMSynth::noteOn (int midiChannel, int midiNoteNumber, float velocity)
 {
     const juce::ScopedLock sl (lock);
+    // 音律の割り当てで「鳴らさない」鍵盤
+    if (params.tuning != nullptr && ! params.tuning->mapped[(size_t) juce::jlimit (0, 127, midiNoteNumber + params.transpose)])
+        return;
     const bool playedLegato = ! heldNotes.empty();  // 他の鍵盤を押さえたまま弾いた
     heldNotes.erase (std::remove (heldNotes.begin(), heldNotes.end(), midiNoteNumber), heldNotes.end());
     heldNotes.push_back (midiNoteNumber);

@@ -267,6 +267,7 @@ void DiapasonProcessor::updateVoiceParams()
         o.enabled    = r[enabled]->load() > 0.5f;
         o.digital    = r[osc]->load() > 0.5f;
     }
+    voiceParams.tuning        = activeTuning.load();
     voiceParams.algorithm     = (int) std::lround (algorithmRaw->load()) - 1;
     voiceParams.feedback      = (int) std::lround (feedbackRaw->load());
     voiceParams.mode          = (FMMode) (int) fmModeRaw->load();
@@ -322,6 +323,21 @@ void DiapasonProcessor::resetToDefaults()
             if (! juce::StringArray { "masterGain", "masterTune", "fxEnable", "voices", "playMode", "glideTime", "glideMode" }
                       .contains (rp->getParameterID())) // 演奏環境の設定は残す
                 rp->setValueNotifyingHost (rp->getDefaultValue());
+}
+
+bool DiapasonProcessor::setTuning (const Tuning::Settings& settings, juce::String& error)
+{
+    Tuning::Scale scale;
+    Tuning::KeyMap map;
+    auto table = std::make_unique<Tuning::Table>();
+    if (! Tuning::build (settings, scale, map, *table, error))
+        return false;
+    tuningSettings = settings;
+    tuningScale = scale;
+    activeTuning = table->equal12 ? nullptr : table.get();
+    tuningTables.push_back (std::move (table));
+    ++tuningVersion;
+    return true;
 }
 
 juce::String DiapasonProcessor::copyOperator (int op) const
@@ -959,6 +975,10 @@ void DiapasonProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("voiceFile", getVoiceFile().getFullPathName(), nullptr);
     state.setProperty ("voiceModified", isVoiceModified(), nullptr);
     state.setProperty ("factoryProgram", currentProgram.load(), nullptr);
+    if (! tuningSettings.isDefault() || tuningSettings.root != 0)
+        state.setProperty ("tuning", juce::JSON::toString (tuningSettings.toVar(), true), nullptr);
+    else
+        state.removeProperty ("tuning", nullptr);  // 前に読んだ状態に残っている分を消す
     if (! bankVoices.empty())
     {
         // 読み込んだバンクも保存（再読み込み時に音色一覧を復元するため）
@@ -986,6 +1006,11 @@ void DiapasonProcessor::setStateInformation (const void* data, int sizeInBytes)
             cancelPendingUpdate();
             pendingProgram = -1;
             currentProgram = juce::jlimit (0, getNumPrograms() - 1, (int) state.getProperty ("factoryProgram", 0));
+            {
+                juce::String tuningError;
+                if (! setTuning (Tuning::Settings::fromVar (juce::JSON::parse (state.getProperty ("tuning", {}).toString())), tuningError))
+                    setTuning (Tuning::Settings(), tuningError);
+            }
 
             if (state.hasProperty ("syxData"))
             {

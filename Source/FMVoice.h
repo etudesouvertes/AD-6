@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Tuning.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
 #include "AnalogOperator.h"
@@ -24,6 +25,7 @@ struct OpParams
 // ブロックごとに読み出すパラメーターの値
 struct VoiceParams
 {
+    const Tuning::Table* tuning = nullptr;  // 音律の表（nullptr = 12 平均律、今までと同じ計算）
     std::array<OpParams, 6> ops {};
     int algorithm = 0;       // 0〜31
     int feedback = 0;        // 0〜7
@@ -110,7 +112,9 @@ public:
     // 鳴らしている鍵盤（レガートで移った先。JUCE の getCurrentlyPlayingNote は最初の鍵盤のまま）
     int getSoundingNote() const { return soundingNote; }
     // 今の音程（トランスポーズ後のノート番号、グライド中の位置を含む）
-    double currentPitch() const { return state.playedNote + state.glideOct * 12.0; }
+    double currentPitch() const { return pitchOf (state.playedNote) + state.glideOct * 12.0; }
+    // 鍵盤の高さ（ノート番号と同じ尺度。音律があれば表の周波数から）
+    double pitchOf (int note) const { return params.tuning != nullptr ? params.tuning->pitch (note) : (double) note; }
 
 private:
     void startGlide (VoiceState& s, double fromPitch) const;

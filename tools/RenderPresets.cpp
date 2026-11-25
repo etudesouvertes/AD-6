@@ -2644,6 +2644,299 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         fm.clearHistory();
     }
 
+    // 8p) 音律（マイクロチューニング）
+    {
+        using namespace Tuning;
+        juce::String err;
+        auto tableOf = [&] (const Settings& st)
+        {
+            Scale sc;
+            KeyMap km;
+            Table t;
+            err.clear();
+            const bool ok = build (st, sc, km, t, err);
+            return std::pair<bool, Table> { ok, t };
+        };
+        auto centsBetween = [] (const Table& t, int a, int b) { return 1200.0 * std::log2 (t.hz[(size_t) b] / t.hz[(size_t) a]); };
+
+        // 12 平均律は今までと同じ計算
+        const auto [ok12, t12] = tableOf (Settings());
+        report (U ("音律: 12 平均律は今までと同じ計算（表を使わない）"), ok12 && t12.equal12 && t12.pitch (61) == 61.0, "");
+
+        // 純正律: C の長 3 度 5/4（386.3）、5 度 3/2（702.0）。主音を D にすると D〜F# が 5/4
+        Settings just;
+        just.preset = "just";
+        const auto [okJ, tJ] = tableOf (just);
+        just.root = 4;
+        const auto [okJE, tJE] = tableOf (just);
+        report (U ("純正律: C〜E が 386.3、C〜G が 702.0 セント。E〜G# は主音 C で 427.4（濁る）、主音 E で 386.3（澄む）。A4 は 440 Hz のまま"),
+                okJ && std::abs (centsBetween (tJ, 60, 64) - 386.3137) < 0.01 && std::abs (centsBetween (tJ, 60, 67) - 701.955) < 0.01
+                    && std::abs (centsBetween (tJ, 64, 68) - 427.3725) < 0.01
+                    && okJE && std::abs (centsBetween (tJE, 64, 68) - 386.3137) < 0.01
+                    && std::abs (tJ.hz[69] - 440.0) < 1.0e-9 && std::abs (tJE.hz[69] - 440.0) < 1.0e-9,
+                juce::String (centsBetween (tJ, 60, 64), 2) + " / " + juce::String (centsBetween (tJ, 60, 67), 2) + U (" / E〜G#: ")
+                    + juce::String (centsBetween (tJ, 64, 68), 2) + " -> " + juce::String (centsBetween (tJE, 64, 68), 2));
+        Settings mt;
+        mt.preset = "meantone";
+        const auto [okM, tM] = tableOf (mt);
+        Settings py;
+        py.preset = "pythagorean";
+        const auto [okP, tP] = tableOf (py);
+        report (U ("ミーントーン: 長 3 度 386.3・5 度 696.6 セント、ピタゴラス: 5 度 702.0・長 3 度 407.8 セント、オクターブは 1200"),
+                okM && std::abs (centsBetween (tM, 60, 64) - 386.3137) < 0.01 && std::abs (centsBetween (tM, 60, 67) - 696.578) < 0.01
+                    && okP && std::abs (centsBetween (tP, 60, 67) - 701.955) < 0.01 && std::abs (centsBetween (tP, 60, 64) - 407.82) < 0.01
+                    && std::abs (centsBetween (tM, 60, 72) - 1200.0) < 1.0e-6,
+                juce::String (centsBetween (tM, 60, 67), 3) + " / " + juce::String (centsBetween (tP, 60, 64), 3));
+
+        // .scl: 注釈・比・セントを読む。19 平均律
+        juce::String scl19 = "! 19-EDO\n!\n19 equal divisions of the octave\n 19\n!\n";
+        for (int i = 1; i <= 19; ++i)
+            scl19 << juce::String (1200.0 * i / 19.0, 5) << "\n";
+        Settings f19;
+        f19.preset = "file";
+        f19.sclText = scl19;
+        f19.sclName = "19edo.scl";
+        const auto [ok19, t19] = tableOf (f19);
+        report (U (".scl（19 平均律）: A4 = 440 Hz、19 鍵上で 880 Hz、1 鍵ごとに 63.16 セント"),
+                ok19 && std::abs (t19.hz[69] - 440.0) < 1.0e-9 && std::abs (t19.hz[88] - 880.0) < 1.0e-4
+                    && std::abs (centsBetween (t19, 69, 70) - 1200.0 / 19.0) < 1.0e-4,  // ファイルのセントは小数 5 桁
+                juce::String (t19.hz[70], 3) + " Hz");
+        Scale ratios;
+        report (U (".scl の比（3/2、2）とセントの両方を読める"),
+                parseScl ("! test\nmixed\n3\n3/2\n 700.0 cents\n2\n", ratios, err) && ratios.size() == 3
+                    && std::abs (ratios.cents[0] - 701.955) < 0.001 && std::abs (ratios.cents[1] - 700.0) < 1.0e-9 && ratios.period() == 1200.0,
+                err);
+        Scale badScale;
+        report (U ("壊れた .scl は読まない（音数が足りない・文字）"),
+                ! parseScl ("x\n3\n100.0\n", badScale, err) && ! parseScl ("x\n2\nabc\n1200.0\n", badScale, err) && ! parseScl ("", badScale, err), err);
+
+        // .kbm: 7 鍵ごとに白鍵だけ（C D E F G A B）を 7 音の音階に。黒鍵は鳴らさない。基準は C4（60）= 261.6256 Hz
+        juce::String kbm = "! white keys\n12\n0\n127\n60\n60\n261.6255653\n7\n0\nx\n1\nx\n2\n3\nx\n4\nx\n5\nx\n6\n";
+        Settings f7;
+        f7.preset = "file";
+        f7.sclText = "7-EDO\n7\n";
+        for (int i = 1; i <= 7; ++i)
+            f7.sclText << juce::String (1200.0 * i / 7.0, 5) << "\n";
+        f7.sclName = "7edo.scl";
+        f7.kbmText = kbm;
+        f7.kbmName = "white.kbm";
+        const auto [ok7, t7] = tableOf (f7);
+        report (U (".kbm: 白鍵だけに 7 平均律、黒鍵は鳴らさない、C4 = 261.63 Hz、C5 = 2 倍"),
+                ok7 && ! t7.mapped[61] && t7.mapped[62] && std::abs (t7.hz[60] - 261.6255653) < 1.0e-6
+                    && std::abs (centsBetween (t7, 60, 62) - 1200.0 / 7.0) < 1.0e-4 && std::abs (t7.hz[72] / t7.hz[60] - 2.0) < 1.0e-6,
+                err + " " + juce::String (t7.hz[60], 4) + " " + juce::String (centsBetween (t7, 60, 62), 4) + " " + juce::String (t7.hz[72] / t7.hz[60], 6)
+                    + " " + juce::String ((int) ok7) + juce::String ((int) t7.mapped[61]) + juce::String ((int) t7.mapped[62]));
+
+        // 実際の音: OP1 だけの Digital のサイン波で、19 平均律の A4 の 1 鍵上（70）の周波数
+        auto measureNoteHz = [&] (int note)
+        {
+            renderNotes (fm, {}, 0.0, 0.2);
+            std::vector<float> x;
+            juce::MidiBuffer midi;
+            juce::AudioBuffer<float> buf (2, kBlock);
+            const int blocks = (int) (0.8 * kSr / kBlock);
+            for (int b = 0; b < blocks; ++b)
+            {
+                midi.clear();
+                if (b == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 100), 0);
+                if (b == blocks - 1)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, note), 0);
+                buf.clear();
+                fm.processBlock (buf, midi);
+                for (int i = 0; i < kBlock; ++i)
+                    x.push_back (buf.getSample (0, i));
+            }
+            renderNotes (fm, {}, 0.0, 0.3);
+            float peak = 0.0f;
+            for (auto v : x)
+                peak = std::max (peak, std::abs (v));
+            double first = -1.0, last = -1.0;
+            int count = 0;
+            bool armed = false;
+            for (size_t i = (size_t) (0.1 * kSr); i < (size_t) (0.7 * kSr); ++i)
+            {
+                if (x[i] < -0.3f * peak)
+                    armed = true;
+                if (armed && x[i - 1] < 0.0f && x[i] >= 0.0f)
+                {
+                    armed = false;
+                    const double t = ((double) i - 1.0 + x[i - 1] / (x[i - 1] - x[i])) / kSr;
+                    if (first < 0.0)
+                        first = t;
+                    else
+                        ++count;
+                    last = t;
+                }
+            }
+            return std::pair<double, float> { count > 0 ? count / (last - first) : 0.0, peak };
+        };
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "feedback", 0.0f);
+        setParamValue (fm, "op1_osc", 1.0f);
+        for (const char* off : { "op2_on", "op3_on", "op4_on", "op5_on", "op6_on" })
+            setParamValue (fm, off, 0.0f);
+        fm.setTuning (f19, err);
+        const double hz19 = measureNoteHz (70).first;
+        fm.setTuning (f7, err);
+        const auto silent = measureNoteHz (61);
+        const double hzD = measureNoteHz (62).first;
+        report (U ("実際の音: 19 平均律の A#4 は 456.4 Hz、.kbm で鳴らさない鍵は無音、D は 7 平均律の 1 段上"),
+                std::abs (hz19 / t19.hz[70] - 1.0) < 0.001 && silent.second == 0.0f && std::abs (hzD / t7.hz[62] - 1.0) < 0.001,
+                juce::String (hz19, 2) + " / " + juce::String (t19.hz[70], 2) + " Hz, " + juce::String (hzD, 2) + " / " + juce::String (t7.hz[62], 2));
+
+        // 読めない設定は、今の音律のまま
+        Settings broken;
+        broken.preset = "file";
+        broken.sclText = "garbage";
+        const bool rejected = ! fm.setTuning (broken, err) && fm.getTuning().kbmName == "white.kbm";
+        report (U ("読めない音律は知らせて、今の音律のまま"), rejected && err.isNotEmpty(), err);
+
+        // プロジェクトに保存（ファイルの中身ごと）→ 開き直すと戻る。Init や音色の読み込みでは変わらない
+        fm.initVoice();
+        const bool keptByInit = fm.getTuning().kbmName == "white.kbm";
+        juce::MemoryBlock tuningState;
+        fm.getStateInformation (tuningState);
+        fm.setTuning (Settings(), err);
+        fm.setStateInformation (tuningState.getData(), (int) tuningState.getSize());
+        const auto restored = fm.getTuning();
+        report (U ("音律はプロジェクトに .scl / .kbm の中身ごと保存され、開き直すと戻る。Init では変わらない"),
+                keptByInit && restored == f7 && fm.getTuningTable().mapped[61] == false, restored.sclName + " / " + restored.kbmName);
+        fm.setTuning (Settings(), err);
+        juce::MemoryBlock plainState;
+        fm.getStateInformation (plainState);
+        fm.setTuning (f19, err);
+        fm.setStateInformation (plainState.getData(), (int) plainState.getSize());
+        report (U ("音律の無いプロジェクトを開くと 12 平均律"), fm.getTuning().isDefault() && fm.getTuningTable().equal12,
+                fm.getTuning().preset + " " + juce::String ((int) fm.getTuningTable().equal12) + " " + err);
+
+        // 画面: PLAY の段の右に音律の欄。選ぶと音律が変わる。ファイルを読むと一覧に出る
+        fm.setTuning (f19, err);
+        std::unique_ptr<juce::AudioProcessorEditor> ed { fm.createEditorIfNeeded() };
+        if (auto* e = dynamic_cast<DiapasonEditor*> (ed.get()))
+        {
+            e->setPage (2);
+            auto& box = e->getTuningBox();
+            bool clear = box.isVisible() && e->getPlaySectionBounds().contains (box.getBounds())
+                         && e->getPlaySectionBounds().contains (e->getTuningInfo().getBounds());
+            for (auto* c : e->getContent().getChildren())
+                if (dynamic_cast<Knob*> (c) != nullptr && c->isVisible()
+                    && (c->getBounds().intersects (box.getBounds()) || c->getBounds().intersects (e->getTuningInfo().getBounds())))
+                    clear = false;
+            const bool showsFile = box.getSelectedId() == 1000 && box.getText().contains ("19edo.scl")
+                                   && e->getTuningInfo().getText().startsWith ("19") && ! e->getTuningRootBox().isEnabled();
+            box.setSelectedId (2, juce::sendNotificationSync);  // 純正律
+            const bool switched = fm.getTuning().preset == "just" && e->getTuningRootBox().isEnabled();
+            e->getTuningRootBox().setSelectedId (3, juce::sendNotificationSync);  // D
+            const bool rootSet = fm.getTuning().root == 2;
+            report (U ("音律の欄は PLAY の段の右に収まり、ファイルの音律を表示、選ぶと純正律・主音 D に変わる"),
+                    clear && showsFile && switched && rootSet,
+                    juce::String ((int) clear) + juce::String ((int) showsFile) + juce::String ((int) switched) + juce::String ((int) rootSet) + " "
+                        + box.getBounds().toString() + " in " + e->getPlaySectionBounds().toString() + " / " + box.getText() + " / " + e->getTuningInfo().getText());
+            e->setPage (0);
+            report (U ("音律の欄はほかのページでは隠れる"), ! box.isVisible(), "");
+            e->setPage (2);
+        }
+        fm.editorBeingDeleted (ed.get());
+        ed.reset();
+        snapshot (fm, outDir, "voice_tuning", 2);
+        fm.setTuning (Settings(), err);
+        fm.editorPage = 0;
+        fm.initVoice();
+        fm.clearHistory();
+    }
+
+    // 8q) 画面の鍵盤と音律（12 音: ずれの色と高さの文字、12 音以外: 1 列の鍵盤）
+    {
+        using namespace Tuning;
+        juce::String err;
+        const auto kbWas = fm.miniKeyboardShown.load();
+        fm.miniKeyboardShown = true;
+        fm.initVoice();
+        std::unique_ptr<juce::AudioProcessorEditor> ed { fm.createEditorIfNeeded() };
+        if (auto* e = dynamic_cast<DiapasonEditor*> (ed.get()))
+        {
+            auto& kb = e->getTunedKeyboard();
+            auto& uk = e->getUniformKeyboard();
+            fm.setTuning (Settings(), err);
+            e->refreshKeyboardForTest();
+            report (U ("鍵盤: 12 平均律では色も文字も出さない"), ! kb.getInfo().active() && kb.readoutText().isEmpty() && ! uk.isVisible(), "");
+
+            Settings just;
+            just.preset = "just";
+            fm.setTuning (just, err);
+            e->refreshKeyboardForTest();
+            const auto& info = kb.getInfo();
+            // A4 = 440 Hz にそろえるので、純正律（主音 C）の C は 12 平均律より 15.64 セント高い。E = 440 × 3/4 = 330 Hz（+1.96）、D は +19.55
+            const double devE = info.deviation (64), devD = info.deviation (62);
+            const auto tintD = TuningKeys::deviationTint (devD);
+            const auto text = TuningKeys::describe (info, 64);
+            Settings mt;
+            mt.preset = "meantone";
+            fm.setTuning (mt, err);
+            e->refreshKeyboardForTest();
+            const double devMtE = kb.getInfo().deviation (64);  // ミーントーンの E は 3.42 セント低い
+            const auto tintMtE = TuningKeys::deviationTint (devMtE);
+            report (U ("鍵盤: 12 平均律より高い鍵は赤み、低い鍵は青み。文字は「E3: 330.00 Hz（+2.0 セント）」"),
+                    std::abs (devE - 1.955) < 0.01 && std::abs (devD - 19.550) < 0.01 && tintD.getRed() > tintD.getBlue()
+                        && std::abs (devMtE + 3.422) < 0.01 && tintMtE.getBlue() > tintMtE.getRed()
+                        && text.contains ("330.00 Hz") && text.contains ("+2.0") && ! uk.isVisible(),
+                    text + U (" / D +") + juce::String (devD, 2) + U (" / ミーントーンの E ") + juce::String (devMtE, 2));
+
+            // .kbm で鳴らさない鍵盤（白鍵だけ 7 音）: 鍵盤の並びのまま、黒鍵は暗く「鳴らさない」
+            Settings w7;
+            w7.preset = "file";
+            w7.sclText = "7-EDO\n7\n";
+            for (int i = 1; i <= 7; ++i)
+                w7.sclText << juce::String (1200.0 * i / 7.0, 5) << "\n";
+            w7.sclName = "7edo.scl";
+            w7.kbmText = "12\n0\n127\n60\n60\n261.6255653\n7\n0\nx\n1\nx\n2\n3\nx\n4\nx\n5\nx\n6\n";
+            w7.kbmName = "white.kbm";
+            fm.setTuning (w7, err);
+            e->refreshKeyboardForTest();
+            report (U ("鍵盤（.kbm で白鍵だけ）: 鍵盤の並びのまま、黒鍵は「鳴らさない鍵盤」"),
+                    ! uk.isVisible() && ! kb.getInfo().mapped (61) && TuningKeys::describe (kb.getInfo(), 61).contains (U ("鳴らさない")), "");
+
+            // 19 平均律: 1 列の鍵盤に切り替わり、19 鍵ごとに 1 周の始まり。押すとそのノートが出る
+            Settings e19;
+            e19.preset = "19edo";
+            fm.setTuning (e19, err);
+            e->refreshKeyboardForTest();
+            const auto& ui = kb.getInfo();
+            const bool periods = ui.step (60) == 0 && ui.step (79) == 0 && ui.step (41) == 0 && ui.step (70) == 10 && ui.period (79) == 1 && ui.period (41) == -1;
+            const int hit = uk.noteAt (uk.keyArea (70).getCentre());
+            uk.press (70, 30.0f);
+            const bool pressed = fm.keyboardState.isNoteOn (1, 70);
+            uk.release();
+            const bool released = ! fm.keyboardState.isNoteOn (1, 70);
+            report (U ("鍵盤（19 平均律）: 1 列の鍵盤に切り替わり、19 鍵ごとに 1 周（C3 = 0 周目の始まり）、鍵を押すとそのノートが出る"),
+                    uk.isVisible() && uk.getBounds() == kb.getBounds() && periods && hit == 70 && pressed && released
+                        && uk.getLowestKey() <= 60 && uk.getLowestKey() + uk.visibleKeys() > 60,
+                    TuningKeys::describe (ui, 70) + " / " + juce::String (uk.visibleKeys()) + U (" 鍵見える"));
+            e->setMiniKeyboardShown (false);
+            const bool hiddenWithKeyboard = ! uk.isVisible();
+            e->setMiniKeyboardShown (true);
+            report (U ("Mini Keyboard を隠すと 1 列の鍵盤も隠れ、出すと戻る"), hiddenWithKeyboard && uk.isVisible(), "");
+            fm.setTuning (Settings(), err);
+            e->refreshKeyboardForTest();
+            report (U ("12 平均律に戻すと 1 列の鍵盤は消える"), ! uk.isVisible(), "");
+        }
+        fm.editorBeingDeleted (ed.get());
+        ed.reset();
+        Settings just;
+        just.preset = "just";
+        fm.setTuning (just, err);
+        snapshot (fm, outDir, "keyboard_just", 2);
+        Settings e19;
+        e19.preset = "19edo";
+        fm.setTuning (e19, err);
+        snapshot (fm, outDir, "keyboard_19edo", 2);
+        fm.setTuning (Settings(), err);
+        fm.miniKeyboardShown = kbWas;
+        fm.editorPage = 0;
+    }
+
     // 9) 元に戻す / やり直し
     {
         fm.initVoice();

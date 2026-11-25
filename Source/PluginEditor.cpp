@@ -268,6 +268,43 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     pitchEnvView.onClick = [this] { openEgZoom (EGZoomPanel::kPitch); };
     content.addChildComponent (pitchEnvView);
 
+    // 音律
+    tuningTitle.setText ("TUNING", juce::dontSendNotification);
+    tuningTitle.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+    tuningTitle.setColour (juce::Label::textColourId, UIColours::text);
+    tuningInfo.setFont (juce::FontOptions (12.0f));
+    tuningInfo.setColour (juce::Label::textColourId, UIColours::textDim);
+    tuningBox.onChange = [this]
+    {
+        auto s = processor.getTuning();
+        const int id = tuningBox.getSelectedId();
+        if (id == 1000)
+            s.preset = "file";
+        else if (id >= 1 && id <= (int) Tuning::presets().size())
+            s.preset = Tuning::presets()[(size_t) id - 1].id;
+        if (! (s == processor.getTuning()))
+            applyTuning (s, {});
+    };
+    for (int i = 0; i < 12; ++i)
+        tuningRootBox.addItem (juce::MidiMessage::getMidiNoteName (i, true, false, 3), i + 1);
+    tuningRootBox.onChange = [this]
+    {
+        auto s = processor.getTuning();
+        s.root = juce::jlimit (0, 11, tuningRootBox.getSelectedId() - 1);
+        if (! (s == processor.getTuning()))
+            applyTuning (s, {});
+    };
+    sclButton.onClick = [this] { chooseTuningFile (false); };
+    kbmButton.onClick = [this] { chooseTuningFile (true); };
+    kbmClearButton.onClick = [this]
+    {
+        auto s = processor.getTuning();
+        s.kbmText = s.kbmName = {};
+        applyTuning (s, {});
+    };
+    for (auto* c : std::initializer_list<juce::Component*> { &tuningTitle, &tuningInfo, &tuningBox, &tuningRootBox, &sclButton, &kbmButton, &kbmClearButton })
+        content.addChildComponent (c);
+
     // LFO / Pitch EG ページのノブ
     for (size_t sec = 0; sec < kModSections; ++sec)
         for (const auto& [id, title] : kModPage[sec].knobs)
@@ -309,6 +346,8 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     keyboard.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, UIColours::carrier);           // 押している鍵盤
     keyboard.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, UIColours::carrier.withAlpha (0.3f));
     content.addAndMakeVisible (keyboard);
+    uniformKeyboard = std::make_unique<UniformKeyboard> (processor.keyboardState);
+    content.addChildComponent (*uniformKeyboard);  // 鍵盤の上に重ねる（PC キーボードの入力は下の鍵盤が受ける）
 
     // PCキーボード: 下段 Z S X D C V G B H N J M , L . ; /  上段 Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P（1オクターブ上）
     keyboard.clearKeyMappings();
@@ -406,6 +445,17 @@ void DiapasonEditor::applyLanguage()
     for (auto& v : envViews)
         v.setTooltip (tr ("クリックで EG を拡大して編集", "Click to enlarge and edit the EG"));
     pitchEnvView.setTooltip (tr ("クリックでピッチ EG を拡大して編集", "Click to enlarge and edit the pitch EG"));
+    sclButton.setButtonText (tr (".scl を開く", "Open .scl"));
+    kbmButton.setButtonText (tr (".kbm を開く", "Open .kbm"));
+    kbmClearButton.setButtonText (tr (".kbm を外す", "Remove .kbm"));
+    tuningBox.setTooltip (tr ("音律。12 平均律以外を選ぶと、鍵盤ごとの高さが変わる（プロジェクトに保存、音色には入らない）",
+                              "Tuning. Anything other than 12-TET changes the pitch of each key (saved with the project, not in voices)"));
+    tuningRootBox.setTooltip (tr ("主音。純正律などは、この音を主音とする調で澄んで響く（12 音の音律で .kbm が無いとき）",
+                                  "Root. Just intonation and similar tunings sound pure in the key of this note (12-note tunings without a .kbm)"));
+    sclButton.setTooltip (tr ("Scala の音階ファイル（.scl）を読む", "Load a Scala scale file (.scl)"));
+    kbmButton.setTooltip (tr ("Scala の鍵盤の割り当て（.kbm）を読む。基準の鍵盤と周波数、鳴らさない鍵盤などを決める",
+                              "Load a Scala keyboard mapping (.kbm): reference key and frequency, unmapped keys and so on"));
+    updateTuningControls();
     miniScopeButton.setTooltip (tr ("画面下に波形とスペクトルを常に表示", "Always show the waveform and spectrum at the bottom"));
     miniKeyboardButton.setTooltip (tr ("画面下の鍵盤を表示（隠しても PC キーボードで弾けます）",
                                        "Show the keyboard at the bottom (the PC keyboard plays even when hidden)"));
@@ -586,6 +636,8 @@ void DiapasonEditor::setPage (int newPage)
     for (auto& v : envViews)
         v.setVisible (page == kEgPage);
     pitchEnvView.setVisible (page == 2);
+    for (auto* c : std::initializer_list<juce::Component*> { &tuningTitle, &tuningInfo, &tuningBox, &tuningRootBox, &sclButton, &kbmButton, &kbmClearButton })
+        c->setVisible (page == 2);
     lfoView.setVisible (page == 2);
     for (auto& v : keyScaleViews)
         v.setVisible (page == 1);
@@ -616,6 +668,108 @@ void DiapasonEditor::setPcKeyOctave (int octave)
     processor.pcKeyOctave = octave;
     keyboard.setKeyPressBaseOctave (octave);
     pcKeyBox.setSelectedId (octave, juce::dontSendNotification);
+}
+
+void DiapasonEditor::updateTuningControls()
+{
+    using Lang::tr;
+    shownTuningVersion = processor.getTuningVersion();
+    const auto& s = processor.getTuning();
+    const auto& scale = processor.getTuningScale();
+    tuningBox.clear (juce::dontSendNotification);
+    for (size_t i = 0; i < Tuning::presets().size(); ++i)
+    {
+        const auto& p = Tuning::presets()[i];
+        tuningBox.addItem (juce::String::fromUTF8 (Lang::isJapanese() ? p.nameJa : p.nameEn), (int) i + 1);
+    }
+    if (s.sclText.isNotEmpty())
+    {
+        tuningBox.addSeparator();
+        tuningBox.addItem (tr ("ファイル: ", "File: ") + s.sclName, 1000);
+    }
+    int id = 1;
+    for (size_t i = 0; i < Tuning::presets().size(); ++i)
+        if (s.preset == Tuning::presets()[i].id)
+            id = (int) i + 1;
+    tuningBox.setSelectedId (s.preset == "file" ? 1000 : id, juce::dontSendNotification);
+
+    const bool twelve = scale.size() == 12 && std::abs (scale.period() - 1200.0) < 1.0e-6;
+    tuningRootBox.setSelectedId (s.root + 1, juce::dontSendNotification);
+    tuningRootBox.setEnabled (twelve && s.kbmText.isEmpty());
+    kbmClearButton.setEnabled (s.kbmText.isNotEmpty());
+
+    juce::String info = juce::String (scale.size()) + tr (" 音 / 1 周 ", " notes / period ") + juce::String (scale.period(), 1) + tr (" セント", " cents");
+    if (s.kbmText.isNotEmpty())
+        info << tr ("　鍵盤: ", "   Keys: ") << s.kbmName;
+    tuningInfo.setText (info, juce::dontSendNotification);
+}
+
+void DiapasonEditor::updateKeyboardTuning()
+{
+    if (uniformKeyboard == nullptr)
+        return;
+    const float tune = processor.apvts.getRawParameterValue ("masterTune")->load();
+    const int transpose = juce::roundToInt (processor.apvts.getRawParameterValue ("transpose")->load());
+    const int version = processor.getTuningVersion();
+    if (version == shownKeyboardTuning && tune == shownKeyboardTune && transpose == shownKeyboardTranspose)
+        return;
+    const bool tuningChanged = version != shownKeyboardTuning;
+    shownKeyboardTuning = version;
+    shownKeyboardTune = tune;
+    shownKeyboardTranspose = transpose;
+    TuningKeys::Info info;
+    info.table = processor.getTuningTable();
+    info.tuneRatio = tune / 440.0;
+    info.transpose = transpose;
+    keyboard.setInfo (info);
+    uniformKeyboard->setInfo (info);
+    const bool uniform = info.active() && ! info.table.pianoLayout;
+    uniformKeyboard->setVisible (uniform && processor.miniKeyboardShown.load());
+    if (uniform && tuningChanged)
+        uniformKeyboard->centreOn (60);  // 音階の 0 段目（C3 = ノート 60）が真ん中あたりに
+}
+
+void DiapasonEditor::applyTuning (const Tuning::Settings& settings, const juce::String& what)
+{
+    juce::String error;
+    if (processor.setTuning (settings, error))
+    {
+        if (what.isNotEmpty())
+            statusLabel.setText (what + Lang::tr (": 音律を読み込みました", ": tuning loaded"), juce::dontSendNotification);
+    }
+    else
+        statusLabel.setText ((what.isNotEmpty() ? what + ": " : juce::String()) + Lang::tr ("音律を読めませんでした（", "Could not read the tuning (")
+                                 + error + Lang::tr ("）。今の音律のままです", "). The current tuning is kept"),
+                             juce::dontSendNotification);
+    updateTuningControls();
+}
+
+void DiapasonEditor::chooseTuningFile (bool kbm)
+{
+    using Lang::tr;
+    fileChooser = std::make_unique<juce::FileChooser> (kbm ? tr ("鍵盤の割り当て（.kbm）を開く", "Open a keyboard mapping (.kbm)")
+                                                           : tr ("音階（.scl）を開く", "Open a scale (.scl)"),
+                                                       juce::File(), kbm ? "*.kbm;*.KBM" : "*.scl;*.SCL");
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this, kbm] (const juce::FileChooser& fc)
+    {
+        const auto file = fc.getResult();
+        if (! file.existsAsFile())
+            return;
+        auto s = processor.getTuning();
+        if (kbm)
+        {
+            s.kbmText = file.loadFileAsString();
+            s.kbmName = file.getFileName();
+        }
+        else
+        {
+            s.preset = "file";
+            s.sclText = file.loadFileAsString();
+            s.sclName = file.getFileName();
+        }
+        applyTuning (s, file.getFileName());
+    });
 }
 
 void DiapasonEditor::chooseSyxFile()
@@ -861,6 +1015,9 @@ void DiapasonEditor::timerCallback()
 
     updateEnvelopeViews();
     egZoom.refresh();
+    if (processor.getTuningVersion() != shownTuningVersion)
+        updateTuningControls();
+    updateKeyboardTuning();
     for (int op = 0; op < 6; ++op)
         if (const auto f = operatorFreqLabel (op); f != shownFreqLabels[(size_t) op])
         {
@@ -1076,11 +1233,23 @@ void DiapasonEditor::paintContent (juce::Graphics& g)
     }
 }
 
+// クリップボードの文字。ほかのアプリが開いている一瞬は空が返るので、空なら少し待って読み直す
+static juce::String readClipboardText()
+{
+    for (int attempt = 0; attempt < 8; ++attempt)
+    {
+        if (auto t = juce::SystemClipboard::getTextFromClipboard(); t.isNotEmpty())
+            return t;
+        juce::Thread::sleep (15);
+    }
+    return {};
+}
+
 juce::PopupMenu DiapasonEditor::operatorMenu (int op) const
 {
     using Lang::tr;
     const auto name = "OP" + juce::String (op + 1);
-    const auto clip = juce::SystemClipboard::getTextFromClipboard();
+    const auto clip = readClipboardText();
     const bool canPaste = DiapasonProcessor::isOperatorClipboard (clip);
     const int src = DiapasonProcessor::operatorClipboardSource (clip);
     const auto from = src >= 0 ? "OP" + juce::String (src + 1) + " -> " : juce::String();
@@ -1099,13 +1268,21 @@ void DiapasonEditor::runOperatorMenu (int op, int itemId)
     using G = OpParam::Group;
     if (itemId == kOpMenuCopy)
     {
-        juce::SystemClipboard::copyTextToClipboard (processor.copyOperator (op));
+        // ほかのアプリがクリップボードを使っている瞬間は失敗することがあるので、入ったか確かめて数回やり直す
+        const auto text = processor.copyOperator (op);
+        for (int attempt = 0; attempt < 5; ++attempt)
+        {
+            juce::SystemClipboard::copyTextToClipboard (text);
+            if (readClipboardText() == text)
+                break;
+            juce::Thread::sleep (20);
+        }
         return;
     }
     const G group = itemId == kOpMenuPasteMain ? G::main
                   : itemId == kOpMenuPasteEg ? G::eg
                   : itemId == kOpMenuPasteKeyScaling ? G::keyScaling : G::all;
-    processor.pasteOperator (op, juce::SystemClipboard::getTextFromClipboard(), group);
+    processor.pasteOperator (op, readClipboardText(), group);
 }
 
 juce::Rectangle<int> DiapasonEditor::operatorFreqArea (int op) const
@@ -1307,6 +1484,24 @@ void DiapasonEditor::layoutContent()
                 pitchEnvView.setBounds (viewArea);
             else if (juce::String (kModPage[sec].title) == "LFO")
                 lfoView.setBounds (viewArea);
+            else if (juce::String (kModPage[sec].title) == "PLAY")  // つまみの右に音律
+            {
+                auto t = knobArea.withTrimmedLeft (30).withTop (box.getY() + 8).withBottom (box.getBottom() - 8);
+                auto row1 = t.removeFromTop (26);
+                tuningTitle.setBounds (row1.removeFromLeft (64));
+                tuningBox.setBounds (row1.removeFromLeft (260));
+                row1.removeFromLeft (8);
+                tuningRootBox.setBounds (row1.removeFromLeft (70));
+                t.removeFromTop (6);
+                auto row2 = t.removeFromTop (26).withTrimmedLeft (64);
+                sclButton.setBounds (row2.removeFromLeft (110));
+                row2.removeFromLeft (6);
+                kbmButton.setBounds (row2.removeFromLeft (110));
+                row2.removeFromLeft (6);
+                kbmClearButton.setBounds (row2.removeFromLeft (90));
+                t.removeFromTop (4);
+                tuningInfo.setBounds (t.removeFromTop (20).withTrimmedLeft (64));
+            }
         }
         // LFO の図はピッチ EG の図と横の位置・幅をそろえる（つまみの多いピッチ EG に合わせる）
         lfoView.setBounds (lfoView.getBounds().withX (pitchEnvView.getX()).withWidth (pitchEnvView.getWidth()));
@@ -1379,6 +1574,11 @@ void DiapasonEditor::layoutContent()
     if (! processor.miniKeyboardShown.load())
     {
         keyboard.setBounds (r.withHeight (0));  // 見えないが、キー入力は受ける
+        if (uniformKeyboard != nullptr)
+        {
+            uniformKeyboard->setBounds (r.withHeight (0));
+            uniformKeyboard->setVisible (false);
+        }
         return;
     }
     auto keys = r.removeFromTop (kKeyboardH);
@@ -1387,4 +1587,8 @@ void DiapasonEditor::layoutContent()
     pcKeyBox.setBounds (pcKeyArea.removeFromTop (24));
     keys.removeFromLeft (6);
     keyboard.setBounds (keys);
+    if (uniformKeyboard != nullptr)
+        uniformKeyboard->setBounds (keys);
+    shownKeyboardTuning = -1;  // 鍵盤の表示を見直す（1 列の鍵盤を出すか）
+    updateKeyboardTuning();
 }

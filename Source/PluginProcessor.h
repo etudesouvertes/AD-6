@@ -65,6 +65,12 @@ public:
     bool getSyxOscDigital() const { return syxOscDigital; }
     void setSyxOscDigital (bool digital);
     void toggleOperator (int op);
+    // 音律（プロジェクトに保存。音色には入れない）。読めなければ error に理由を入れ、今の音律のまま
+    bool setTuning (const Tuning::Settings& settings, juce::String& error);
+    const Tuning::Settings& getTuning() const { return tuningSettings; }
+    const Tuning::Scale& getTuningScale() const { return tuningScale; }
+    const Tuning::Table& getTuningTable() const { return tuningTables.back() != nullptr ? *tuningTables.back() : defaultTable; }
+    int getTuningVersion() const { return tuningVersion.load(); }
     double getHostBpm() const { return hostBpm.load(); }  // DAW のテンポ（分からなければ 120）
     // オペレーターのコピー＆ペースト。コピーは文字（JSON）にして、クリップボードに入れる（別の Diapason にも貼れる）
     juce::String copyOperator (int op) const;
@@ -225,6 +231,13 @@ private:
     Fx::Chain fxChain;
     Fx::Params fxParams() const;
     std::atomic<double> hostBpm { 120.0 };  // 画面の LFO の図からも読む
+    // 音律: 表は作り直すたびに新しく作り、古いものも消さない（音を作る側が読んでいる途中で消えないように。小さいので数は問題にならない）
+    Tuning::Settings tuningSettings;
+    Tuning::Scale tuningScale = Tuning::presetScale ("12tet");
+    Tuning::Table defaultTable = Tuning::equalTemperament();
+    std::vector<std::unique_ptr<Tuning::Table>> tuningTables { 1 };
+    std::atomic<const Tuning::Table*> activeTuning { nullptr };  // nullptr = 12 平均律
+    std::atomic<int> tuningVersion { 0 };
     double hostPpq = -1.0;  // 再生中の曲の位置（拍）。止まっている・分からないときは -1
     std::atomic<float>* fxEnableRaw {};
     std::atomic<float>* tremoloOnRaw {};
