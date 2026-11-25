@@ -47,6 +47,9 @@ public:
     OscWaveView& getOscWaveView (int op) { return oscWaveViews[(size_t) op]; }  // 確認用ツール向け
     EnvelopeView& getEnvView (int op) { return envViews[(size_t) op]; }         // 確認用ツール向け
     VelocityView& getVelocityView (int op) { return velViews[(size_t) op]; }    // 確認用ツール向け
+    juce::String operatorFreqLabel (int op) const;    // 行の左端の周波数（×1.41 / 1000 Hz）
+    juce::String operatorTooltip (int op) const;      // オペレーター名にマウスを乗せたときの説明
+    juce::Rectangle<int> operatorFreqArea (int op) const;  // 周波数の文字の場所（確認用ツール向け）
     void refreshForTest() { updateEnvelopeViews(); }  // 確認用ツール向け: 図をつまみの値に合わせる
     EGZoomPanel& getEgZoom() { return egZoom; }               // 確認用ツール向け
     static float& testScale();               // 確認用ツール向け: 0 より大きければ最初の拡大率（settings.json を見ない）
@@ -73,14 +76,17 @@ private:
     DiapasonLookAndFeel lnf;
 
     // 画面の中身（全部の部品をここに載せ、拡大率の分だけ拡大して描く）。部品より先に作り、後で壊す
-    struct Content final : public juce::Component
+    struct Content final : public juce::Component,
+                           public juce::TooltipClient
     {
         std::function<void (juce::Graphics&)> onPaint;
+        std::function<juce::String (juce::Point<int>)> onTooltip;  // 部品のない場所（オペレーター名）の説明
         void paint (juce::Graphics& g) override
         {
             if (onPaint)
                 onPaint (g);
         }
+        juce::String getTooltip() override { return onTooltip ? onTooltip (getMouseXYRelative()) : juce::String(); }
     };
     Content content;
     float uiScale = 1.0f, savedScale = -1.0f;
@@ -128,6 +134,7 @@ private:
     std::array<std::array<std::vector<std::unique_ptr<Knob>>, 6>, 2> opKnobs;
     std::array<juce::Rectangle<int>, 6> opRowBounds;
     std::array<EnvelopeView, 6> envViews;  // Main ページ: R1〜L4 の形
+    std::array<juce::String, 6> shownFreqLabels;  // 行の左端に出している周波数（変わったら描き直す）
     std::array<VelocityView, 6> velViews;     // Main ページ: ベロシティと音量
     std::array<OscWaveView, 6> oscWaveViews;   // Keyboard / Osc ページ: オシレーターの波形
     std::array<KeyScalingView, 6> keyScaleViews;  // Keyboard / Osc ページ: 鍵ごとの出力レベル

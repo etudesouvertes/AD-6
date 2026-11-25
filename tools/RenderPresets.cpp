@@ -2207,6 +2207,122 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         fm.clearHistory();
     }
 
+    // 8m) オペレーターの行の左端の周波数（×1.41 / 1000 Hz）と説明文
+    {
+        const juce::String times (juce::CharPointer_UTF8 ("\xc3\x97"));
+        const bool labels = OpFreq::label (false, 1, 0) == times + "1.00" && OpFreq::label (false, 0, 0) == times + "0.50"
+                         && OpFreq::label (false, 1, 41) == times + "1.41" && OpFreq::label (false, 31, 99) == times + "61.69"
+                         && OpFreq::label (true, 0, 0) == "1.00 Hz" && OpFreq::label (true, 1, 50) == "31.6 Hz"
+                         && OpFreq::label (true, 3, 0) == "1000 Hz" && OpFreq::label (true, 3, 99) == "9772 Hz";
+        report (U ("周波数の文字: Ratio は倍率（Coarse 0 = ×0.50）、Fixed は Hz（1 Hz〜9772 Hz）"), labels,
+                OpFreq::label (false, 31, 99) + " / " + OpFreq::label (true, 1, 50) + " / " + OpFreq::label (true, 3, 99));
+
+        // 実際の音の周波数（OP1 だけ、Digital のサイン波、A4）と比べる
+        auto measureHz = [&]
+        {
+            renderNotes (fm, {}, 0.0, 0.2);
+            std::vector<float> x;
+            juce::MidiBuffer midi;
+            juce::AudioBuffer<float> buf (2, kBlock);
+            const int blocks = (int) (1.0 * kSr / kBlock);
+            for (int b = 0; b < blocks; ++b)
+            {
+                midi.clear();
+                if (b == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 69, (juce::uint8) 100), 0);
+                if (b == blocks - 1)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, 69), 0);
+                buf.clear();
+                fm.processBlock (buf, midi);
+                for (int i = 0; i < kBlock; ++i)
+                    x.push_back (buf.getSample (0, i));
+            }
+            renderNotes (fm, {}, 0.0, 0.3);
+            float peak = 0.0f;
+            for (size_t i = (size_t) (0.2 * kSr); i < x.size(); ++i)
+                peak = std::max (peak, std::abs (x[i]));
+            // 上向きに 0 を横切る点（一度 −30% まで下がってから。0 付近の細かい揺れを数えない）
+            double first = -1.0, last = -1.0;
+            int count = 0;
+            bool armed = false;
+            for (size_t i = (size_t) (0.2 * kSr); i < x.size(); ++i)
+            {
+                if (x[i] < -0.3f * peak)
+                    armed = true;
+                if (armed && x[i - 1] < 0.0f && x[i] >= 0.0f)
+                {
+                    armed = false;
+                    const double t = ((double) i - 1.0 + x[i - 1] / (x[i - 1] - x[i])) / kSr;
+                    if (first < 0.0)
+                        first = t;
+                    else
+                        ++count;
+                    last = t;
+                }
+            }
+            return count > 0 ? count / (last - first) : 0.0;
+        };
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "feedback", 0.0f);
+        setParamValue (fm, "op1_osc", 1.0f);
+        for (const char* off : { "op2_on", "op3_on", "op4_on", "op5_on", "op6_on" })
+            setParamValue (fm, off, 0.0f);
+        setParamValue (fm, "op1_fine", 41.0f);
+        setParamValue (fm, "op1_detune", 3.0f);
+        const double ratioHz = measureHz(), ratioExpect = OpFreq::hzAt (69, false, 1, 41, 3, 440.0);
+        setParamValue (fm, "op1_mode", 1.0f);
+        setParamValue (fm, "op1_coarse", 2.0f);
+        setParamValue (fm, "op1_fine", 0.0f);
+        setParamValue (fm, "op1_detune", 0.0f);
+        const double fixedHz = measureHz(), fixedExpect = OpFreq::hzAt (69, true, 2, 0, 0, 440.0);
+        report (U ("説明文の周波数が実際の音と合う（×1.41 + Detune 3 と Fixed 100 Hz、±0.1%）"),
+                std::abs (ratioHz / ratioExpect - 1.0) < 0.001 && std::abs (fixedHz / fixedExpect - 1.0) < 0.001 && std::abs (fixedExpect - 100.0) < 1.0e-6,
+                juce::String (ratioExpect, 2) + " / " + juce::String (ratioHz, 2) + " Hz, " + juce::String (fixedExpect, 2) + " / " + juce::String (fixedHz, 2) + " Hz");
+
+        // 画面: 文字が枠に収まり、説明文が出る
+        fm.initVoice();
+        setParamValue (fm, "op1_fine", 41.0f);
+        setParamValue (fm, "op1_detune", 7.0f);
+        setParamValue (fm, "op2_mode", 1.0f);
+        setParamValue (fm, "op2_coarse", 3.0f);
+        setParamValue (fm, "op2_fine", 99.0f);
+        setParamValue (fm, "op3_coarse", 31.0f);
+        setParamValue (fm, "op3_fine", 99.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> ed { fm.createEditorIfNeeded() };
+        if (auto* e = dynamic_cast<DiapasonEditor*> (ed.get()))
+        {
+            e->setPage (0);
+            const juce::Font f { juce::FontOptions (10.0f) };
+            bool fits = true;
+            juce::String widths;
+            for (int op = 0; op < 3; ++op)
+            {
+                const float w = juce::GlyphArrangement::getStringWidth (f, e->operatorFreqLabel (op));
+                fits = fits && w <= (float) e->operatorFreqArea (op).getWidth() - 2.0f
+                     && e->getContent().getLocalBounds().contains (e->operatorFreqArea (op));
+                widths << e->operatorFreqLabel (op) << "=" << juce::String (w, 1) << " ";
+            }
+            report (U ("周波数の文字はオペレーター名の枠に収まる（最長の 9772 Hz・×61.69 でも）"), fits && e->operatorFreqLabel (1) == "9772 Hz",
+                    widths + "/ " + juce::String (e->operatorFreqArea (0).getWidth()));
+            const auto tip = e->operatorTooltip (0), tipFixed = e->operatorTooltip (1);
+            const auto expectHz = juce::String (OpFreq::hzAt (60, false, 1, 41, 7, 440.0), 1) + " Hz";
+            report (U ("オペレーター名の説明文に C3 での周波数と Detune（cents）が出る"),
+                    tip.contains ("261.6 Hz") && tip.contains (expectHz) && tip.contains ("cents") && tip.contains ("+")
+                        && tipFixed.contains ("9772.4 Hz") && tipFixed.contains (U ("固定")),
+                    tip.replace ("\n", " | ") + "  //  " + tipFixed.replace ("\n", " | "));
+            // マウスの位置で説明文が決まる（名前の上だけ）
+            auto* client = dynamic_cast<juce::TooltipClient*> (&e->getContent());
+            report (U ("オペレーター名の場所の説明文だけを返す"), client != nullptr, "");
+        }
+        fm.editorBeingDeleted (ed.get());
+        ed.reset();
+        snapshot (fm, outDir, "voice_freq", 0);
+        fm.editorPage = 0;
+        fm.initVoice();
+        fm.clearHistory();
+    }
+
     // 9) 元に戻す / やり直し
     {
         fm.initVoice();

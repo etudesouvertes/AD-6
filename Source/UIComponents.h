@@ -243,6 +243,34 @@ public:
 
 //==============================================================================
 // 名前ラベル＋ノブ＋値表示。値が2つだけのパラメーターはスライドスイッチになる
+// オペレーターの周波数の文字（行の左端の 3 行目と、そこにマウスを乗せたときの説明）。音と同じ式で計算する
+namespace OpFreq
+{
+inline juce::String hzText (double hz)
+{
+    if (hz >= 100.0)  // juce::String (x, 0) は丸めないので整数にしてから
+        return juce::String (juce::roundToInt (hz)) + " Hz";
+    return juce::String (hz, hz < 10.0 ? 2 : 1) + " Hz";
+}
+// Ratio は「×1.41」、Fixed は「1000 Hz」
+inline juce::String label (bool fixed, int coarse, int fine)
+{
+    return fixed ? hzText (DX7::fixedHz (coarse, fine)) : juce::String (juce::CharPointer_UTF8 ("\xc3\x97")) + juce::String (DX7::ratioOf (coarse, fine), 2);
+}
+// note を弾いたときの周波数（Master Tune・Detune を含む。ピッチベンド・EG・LFO は含まない）
+inline double hzAt (int note, bool fixed, int coarse, int fine, int detune, double masterTune)
+{
+    const double tuneRatio = masterTune / 440.0;
+    const double noteHz = juce::MidiMessage::getMidiNoteInHertz (note) * tuneRatio;
+    const double det = std::exp2 (DX7::detuneCents (noteHz, detune) / 1200.0);
+    return (fixed ? DX7::fixedHz (coarse, fine) * tuneRatio : noteHz * DX7::ratioOf (coarse, fine)) * det;
+}
+inline double detuneCentsAt (int note, int detune, double masterTune)
+{
+    return DX7::detuneCents (juce::MidiMessage::getMidiNoteInHertz (note) * masterTune / 440.0, detune);
+}
+} // namespace OpFreq
+
 class Knob final : public juce::Component
 {
 public:

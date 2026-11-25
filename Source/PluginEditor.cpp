@@ -54,6 +54,11 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     setLookAndFeel (&lnf);
     addAndMakeVisible (content);
     content.onPaint = [this] (juce::Graphics& g) { paintContent (g); };
+    content.onTooltip = [this] (juce::Point<int> pos)
+    {
+        const int op = operatorLabelAt (pos);
+        return op >= 0 ? operatorTooltip (op) : juce::String();
+    };
     content.addMouseListener (this, false);  // オペレーター名のクリック・背景のクリック
     // 最初の拡大率: 確認用ツールの指定 → プロジェクト → settings.json → 100%
     if (testScale() > 0.0f)
@@ -850,6 +855,12 @@ void DiapasonEditor::timerCallback()
 
     updateEnvelopeViews();
     egZoom.refresh();
+    for (int op = 0; op < 6; ++op)
+        if (const auto f = operatorFreqLabel (op); f != shownFreqLabels[(size_t) op])
+        {
+            shownFreqLabels[(size_t) op] = f;
+            content.repaint (operatorFreqArea (op));
+        }
 
     if (processor.getBankVersion() != shownBankVersion)
     {
@@ -1046,7 +1057,46 @@ void DiapasonEditor::paintContent (juce::Graphics& g)
         g.setColour (textDim);
         g.setFont (juce::FontOptions (10.0f));
         g.drawText (on ? (isCarrier ? "CARRIER" : "MOD") : "OFF", labelArea.withTrimmedTop (36.0f).removeFromTop (14.0f), juce::Justification::centred);
+        // 周波数（Ratio は倍率、Fixed は Hz）
+        g.setColour (on ? text.withAlpha (0.8f) : textDim.withAlpha (0.6f));
+        g.setFont (juce::FontOptions (10.0f));
+        g.drawText (operatorFreqLabel ((int) op), operatorFreqArea ((int) op).toFloat(), juce::Justification::centred);
     }
+}
+
+juce::Rectangle<int> DiapasonEditor::operatorFreqArea (int op) const
+{
+    // 帯（左の 4 px）を除いたラベルの幅、CARRIER / MOD の下
+    return opRowBounds[(size_t) op].withWidth (kRowLabelW).withTrimmedLeft (4).withTrimmedTop (50).withHeight (13);
+}
+
+juce::String DiapasonEditor::operatorFreqLabel (int op) const
+{
+    using namespace OpParam;
+    auto get = [&] (Index i) { return juce::roundToInt (processor.apvts.getRawParameterValue (id (op, i))->load()); };
+    return OpFreq::label (get (mode) != 0, get (coarse), get (fine));
+}
+
+juce::String DiapasonEditor::operatorTooltip (int op) const
+{
+    using namespace OpParam;
+    using Lang::tr;
+    auto get = [&] (Index i) { return juce::roundToInt (processor.apvts.getRawParameterValue (id (op, i))->load()); };
+    const double tune = processor.apvts.getRawParameterValue ("masterTune")->load();
+    const bool fixed = get (mode) != 0;
+    const double hz = OpFreq::hzAt (60, fixed, get (coarse), get (fine), get (detune), tune);
+    const double cents = OpFreq::detuneCentsAt (60, get (detune), tune);
+    const juce::String centsText = (cents > 0.0 ? "+" : "") + juce::String (cents, 1);
+    auto fine = [] (double v) { return juce::String (v, 1) + " Hz"; };  // 説明文は小数 1 桁まで
+    const juce::String noteHz = fine (juce::MidiMessage::getMidiNoteInHertz (60) * tune / 440.0);
+    juce::String s = "OP" + juce::String (op + 1) + "\n";
+    s << tr ("クリックで On / Off", "Click to turn on / off") << "\n";
+    if (fixed)
+        s << tr ("C3 で弾くと ", "Played at C3: ") << fine (hz) << tr ("（固定周波数、", " (fixed frequency, ");
+    else
+        s << tr ("C3 で弾くと ", "Played at C3: ") << noteHz << " -> " << fine (hz) << tr ("（", " (");
+    s << "Detune " << centsText << " cents" << tr ("）", ")");
+    return s;
 }
 
 int DiapasonEditor::operatorLabelAt (juce::Point<int> pos) const

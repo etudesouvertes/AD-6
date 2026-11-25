@@ -64,6 +64,12 @@ inline double detuneCents (double noteHz, int detune)
     return 1200.0 * 0.0209 * std::exp (-0.396 * lf) / 7.0 * lf * detune;
 }
 
+// 比率モードの倍率: Coarse（0 は 0.5）×（1 + Fine/100）
+inline double ratioOf (int coarse, int fine)
+{
+    return (coarse == 0 ? 0.5 : (double) coarse) * (1.0 + fine / 100.0);
+}
+
 // 固定周波数モードの周波数: 10^(coarse%4 + fine/100) Hz
 inline double fixedHz (int coarse, int fine)
 {

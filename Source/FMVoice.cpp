@@ -185,7 +185,7 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
         }
         else
         {
-            const double ratio = (o.coarse == 0 ? 0.5 : (double) o.coarse) * (1.0 + o.fine / 100.0);
+            const double ratio = DX7::ratioOf (o.coarse, o.fine);
             nominalHz[i] = noteHz * bendRatio * ratio * detune;
         }
         followsPitch[i] = ! o.fixed;
