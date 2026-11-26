@@ -460,7 +460,8 @@ void DiapasonEditor::applyLanguage()
     miniScopeButton.setTooltip (tr ("画面下に波形とスペクトルを常に表示", "Always show the waveform and spectrum at the bottom"));
     miniKeyboardButton.setTooltip (tr ("画面下の鍵盤を表示（隠しても PC キーボードで弾けます）",
                                        "Show the keyboard at the bottom (the PC keyboard plays even when hidden)"));
-    pcKeyBox.setTooltip (tr ("PC キーボードの Z の鍵で鳴る音", "Note played by the Z key on the PC keyboard"));
+    pcKeyBox.setTooltip (tr ("PC キーボードの Z の鍵で鳴る音（← → キーでも 1 オクターブずつ変えられる）",
+                             "Note played by the Z key on the PC keyboard (the Left / Right arrow keys also move it by an octave)"));
     scaleBox.setTooltip (tr ("画面の大きさ（右下の角のドラッグでも変えられます）", "Window size (you can also drag the bottom-right corner)"));
 
     for (auto& k : globalKnobs)
@@ -600,6 +601,13 @@ bool DiapasonEditor::keyPressed (const juce::KeyPress& key)
         closeEgZoom();
         return true;
     }
+    // Mini Keyboard が出ているとき: ← → で PC キーボードのオクターブを上下（文字の入力欄にいるときは、そちらが先に受け取る）
+    if ((key.isKeyCode (juce::KeyPress::leftKey) || key.isKeyCode (juce::KeyPress::rightKey)) && ! key.getModifiers().isAnyModifierKeyDown()
+        && processor.miniKeyboardShown.load() && ! saveDialog.isVisible() && ! confirmDialog.isVisible())
+    {
+        setPcKeyOctave (processor.pcKeyOctave.load() + (key.isKeyCode (juce::KeyPress::leftKey) ? -1 : 1));
+        return true;
+    }
     // 元に戻す / やり直し（文字の入力欄にいるときは、そちらが先に受け取る）
     const auto code = juce::CharacterFunctions::toUpperCase ((juce::juce_wchar) key.getKeyCode());
     if (key.getModifiers().isCommandDown() && ! key.getModifiers().isAltDown() && (code == 'Z' || code == 'Y'))
@@ -666,6 +674,8 @@ void DiapasonEditor::setPage (int newPage)
 void DiapasonEditor::setPcKeyOctave (int octave)
 {
     octave = juce::jlimit (2, 8, octave);
+    if (octave != processor.pcKeyOctave.load())
+        keyboard.releaseAllKeys();
     processor.pcKeyOctave = octave;
     keyboard.setKeyPressBaseOctave (octave);
     pcKeyBox.setSelectedId (octave, juce::dontSendNotification);

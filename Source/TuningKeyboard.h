@@ -87,6 +87,9 @@ public:
     }
     const TuningKeys::Info& getInfo() const { return info; }
 
+    // PC キーボードとマウスで押している音をすべて離す（オクターブを変える前に。離したときに古い高さの音が残らないように）
+    void releaseAllKeys() { juce::MidiKeyboardComponent::focusLost (focusChangedDirectly); }
+
     // 隅に出す文字（音律が 12 平均律のときは出さない）。マウスを乗せた鍵、なければ押している鍵
     juce::String readoutText() const
     {

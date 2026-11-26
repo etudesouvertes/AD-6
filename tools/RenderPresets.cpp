@@ -4369,6 +4369,28 @@ bool miniKeyboardTest (DiapasonProcessor& fm, const juce::File& outDir)
         std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
         auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
         shownH = ed.getHeight();
+        {
+            // ← → で PC キーボードのオクターブ（Z の鍵の音）を上下。端で止まる。Mini Keyboard を隠すと効かない
+            const int before = fm.pcKeyOctave.load();
+            ed.setPcKeyOctave (5);
+            const juce::KeyPress left (juce::KeyPress::leftKey), right (juce::KeyPress::rightKey);
+            const bool l = ed.keyPressed (left) && fm.pcKeyOctave.load() == 4;
+            const bool r = ed.keyPressed (right) && ed.keyPressed (right) && fm.pcKeyOctave.load() == 6;
+            for (int i = 0; i < 10; ++i)
+                ed.keyPressed (left);
+            const bool low = fm.pcKeyOctave.load() == 2;
+            for (int i = 0; i < 10; ++i)
+                ed.keyPressed (right);
+            const bool high = fm.pcKeyOctave.load() == 8;
+            const bool shift = ! ed.keyPressed (juce::KeyPress (juce::KeyPress::leftKey, juce::ModifierKeys::shiftModifier, 0)) && fm.pcKeyOctave.load() == 8;
+            ed.setPcKeyOctave (5);
+            fm.miniKeyboardShown = false;
+            const bool hidden = ! ed.keyPressed (left) && fm.pcKeyOctave.load() == 5;
+            fm.miniKeyboardShown = true;
+            report (U ("← → で PC キーボードのオクターブを上下（Z の鍵の音が 1 オクターブずつ）、端（C0 / C6）で止まる、Shift 付きや Mini Keyboard を隠すと効かない"),
+                    l && r && low && high && shift && hidden, "");
+            ed.setPcKeyOctave (before);
+        }
         const int keysH = ed.getKeyboard().getHeight();
         ed.setMiniKeyboardShown (false);
         hiddenH = ed.getHeight();
