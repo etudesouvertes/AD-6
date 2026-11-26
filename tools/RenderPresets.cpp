@@ -4839,6 +4839,368 @@ bool unisonTest (DiapasonProcessor& fm, const juce::File& outDir, const juce::Fi
 }
 } // namespace
 
+// マニュアルの図: 一時フォルダーに同梱の音色を置き、決まった状態の画面を撮って PNG にする（--manual-shots <出力先>）
+//   本物の Voices と settings.json には触れない。英語の図は --lang-en を付けて撮る
+juce::File writeSampleSyx (const juce::File& file)
+{
+    // 初期音色 32 個（名前だけ変える）の 32 音色バンク。取り込みの画面の図に使う（他社の音色データは使わない）
+    juce::MemoryBlock data;
+    for (int v = 0; v < 32; ++v)
+    {
+        juce::uint8 voice[128] = {};
+        for (int op = 0; op < 6; ++op)  // OP6 から OP1 の順
+        {
+            auto* o = voice + op * 17;
+            o[0] = o[1] = o[2] = o[3] = 99;   // R1〜R4
+            o[4] = o[5] = o[6] = 99;          // L1〜L3
+            o[7] = 0;                         // L4
+            o[8] = 39;                        // Break Point（C3）
+            o[12] = (juce::uint8) (7 << 3);   // Detune 7（ずらさない）
+            o[14] = op == 5 ? 99 : 0;         // Output Level（OP1 だけ鳴らす）
+            o[15] = (juce::uint8) (1 << 1);   // Coarse 1、Ratio
+        }
+        for (int i = 0; i < 4; ++i)
+        {
+            voice[102 + i] = 99;  // Pitch EG Rate
+            voice[106 + i] = 50;  // Pitch EG Level
+        }
+        voice[111] = (juce::uint8) (1 << 3);  // Osc Key Sync
+        voice[112] = 35;                      // LFO Speed
+        voice[116] = (juce::uint8) ((3 << 4) | 1);
+        voice[117] = 24;                      // Transpose 0
+        const auto name = ("SAMPLE " + juce::String (v + 1).paddedLeft ('0', 2)).paddedRight (' ', 10);
+        for (int i = 0; i < 10; ++i)
+            voice[118 + i] = (juce::uint8) name[i];
+        data.append (voice, sizeof (voice));
+    }
+    int sum = 0;
+    for (size_t i = 0; i < data.getSize(); ++i)
+        sum += static_cast<const juce::uint8*> (data.getData())[i];
+    juce::MemoryBlock syx;
+    const juce::uint8 head[] = { 0xF0, 0x43, 0x00, 0x09, 0x20, 0x00 };
+    syx.append (head, sizeof (head));
+    syx.append (data.getData(), data.getSize());
+    const juce::uint8 tail[] = { (juce::uint8) ((128 - (sum & 0x7F)) & 0x7F), 0xF7 };
+    syx.append (tail, sizeof (tail));
+    file.replaceWithData (syx.getData(), syx.getSize());
+    return file;
+}
+
+bool manualShots (DiapasonProcessor& fm, const juce::File& outDir)
+{
+    const auto root = outDir.getChildFile ("work");
+    root.deleteRecursively();
+    VoiceFile::folderOverride() = root.getChildFile ("Voices");
+    AppSettings::fileOverride() = root.getChildFile ("settings.json");
+    const auto factory = juce::File::getCurrentWorkingDirectory().getChildFile ("Voices").getChildFile (FactoryVoices::kBank);
+    FactoryVoices::folder().createDirectory();
+    for (const auto& f : factory.findChildFiles (juce::File::findFiles, false, juce::String ("*") + VoiceFile::kExtension))
+        f.copyFileTo (FactoryVoices::folder().getChildFile (f.getFileName()));
+    const auto mine = VoiceFile::defaultFolder().getChildFile ("My Voices");
+    mine.createDirectory();
+    for (const char* n : { "Copper Lead", "Felt Keys", "Silk Strings" })
+        FactoryVoices::folder().getChildFile (juce::String (n) + ".hfm").copyFileTo (mine.getChildFile (juce::String (n) + " 2.hfm"));
+
+    juce::String msg;
+    auto load = [&] (const char* name) { return fm.loadVoice (FactoryVoices::folder().getChildFile (juce::String (name) + ".hfm"), msg); };
+    // 音を出しておく（スコープ・波形の図のため）。押したままにする
+    auto play = [&] (std::vector<int> notes, double seconds)
+    {
+        juce::AudioBuffer<float> buf (2, kBlock);
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+        buf.clear();
+        fm.processBlock (buf, midi);
+        for (int b = 0; b < (int) (seconds * kSr / kBlock); ++b)
+        {
+            midi.clear();
+            if (b == 0)
+                for (int n : notes)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100), 0);
+            buf.clear();
+            fm.processBlock (buf, midi);
+        }
+    };
+    int count = 0;
+    // setup で画面を整え、crop で切り出す範囲（空ならエディター全体）を返す
+    auto shot = [&] (const juce::String& name, std::function<void (DiapasonEditor&)> setup,
+                     std::function<juce::Rectangle<int> (DiapasonEditor&)> crop = {})
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
+        auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
+        ed.setMiniKeyboardShown (true);
+        ed.setMiniScopeShown (false);
+        setup (ed);
+        ed.refreshForTest();
+        ed.tickForTest();
+        auto area = crop ? crop (ed).getIntersection (ed.getLocalBounds()) : ed.getLocalBounds();
+        const auto img = ed.createComponentSnapshot (area, true, 1.0f);
+        auto png = outDir.getChildFile (name + ".png");
+        png.deleteFile();
+        if (auto os = png.createOutputStream())
+            juce::PNGImageFormat().writeImageToStream (img, *os);
+        std::cout << "PNG: " << png.getFullPathName() << "  " << area.toString() << "\n";
+        fm.editorBeingDeleted (editor.get());
+        ++count;
+    };
+    auto boundsOf = [] (DiapasonEditor& ed, juce::Component& c) { return ed.getLocalArea (&c, c.getLocalBounds()); };
+    auto findAlgorithm = [] (juce::Component& parent) -> juce::Component*
+    {
+        std::function<juce::Component* (juce::Component&)> walk = [&] (juce::Component& c) -> juce::Component*
+        {
+            if (dynamic_cast<AlgorithmView*> (&c) != nullptr)
+                return &c;
+            for (auto* child : c.getChildren())
+                if (auto* found = walk (*child))
+                    return found;
+            return nullptr;
+        };
+        return walk (parent);
+    };
+    // オペレーターの行（first〜last）の範囲。左右はエディターの幅いっぱい
+    auto rows = [&] (DiapasonEditor& ed, int first, int last)
+    {
+        const auto a = boundsOf (ed, ed.getOscWaveView (first)), b = boundsOf (ed, ed.getOscWaveView (last));
+        return juce::Rectangle<int> (0, a.getY() - 8, ed.getWidth(), b.getBottom() - a.getY() + 16);
+    };
+
+    load ("Bimetal Pad");
+    play ({ 60, 64, 67 }, 0.5);
+    shot ("overview", [] (DiapasonEditor& ed) { ed.setPage (0); });
+    {
+        // 図 1 に番号を描き込む（マニュアルの 2 章の番号と合わせる。位置は 100% の画面の座標）
+        const auto file = outDir.getChildFile ("overview.png");
+        auto img = juce::ImageFileFormat::loadFrom (file);
+        if (img.isValid())
+        {
+            {
+            juce::Graphics g (img);  // 閉じたときに画像へ反映される（Windows の描画）
+            const std::pair<int, juce::Point<float>> badges[] = {
+                { 1, { 300.0f, 65.0f } },   // 音色の操作
+                { 2, { 516.0f, 22.0f } },   // .syx の読み込み
+                { 3, { 20.0f, 96.0f } },    // 全体のつまみ
+                { 4, { 944.0f, 54.0f } },   // アルゴリズムの図
+                { 5, { 10.0f, 212.0f } },   // ページの切り替え
+                { 6, { 958.0f, 212.0f } },  // Mini Keyboard / Mini Scope
+            };
+            for (const auto& [n, c] : badges)
+            {
+                const auto r = juce::Rectangle<float> (24.0f, 24.0f).withCentre (c);
+                g.setColour (juce::Colour (0xffffd23f));
+                g.fillEllipse (r);
+                g.setColour (juce::Colours::black);
+                g.drawEllipse (r, 1.5f);
+                g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+                g.drawText (juce::String (n), r, juce::Justification::centred);
+            }
+            }
+            file.deleteFile();
+            if (auto os = file.createOutputStream())
+                juce::PNGImageFormat().writeImageToStream (img, *os);
+        }
+    }
+    shot ("algorithm", [] (DiapasonEditor& ed) { ed.setPage (0); },
+          [&] (DiapasonEditor& ed) { auto* a = findAlgorithm (ed); return a != nullptr ? boundsOf (ed, *a).expanded (6) : juce::Rectangle<int>(); });
+    shot ("main-row", [] (DiapasonEditor& ed) { ed.setPage (0); }, [&] (DiapasonEditor& ed) { return rows (ed, 0, 0); });
+    shot ("eg", [] (DiapasonEditor& ed) { ed.setPage (DiapasonEditor::kEgPage); });
+    shot ("eg-zoom", [] (DiapasonEditor& ed) { ed.setPage (DiapasonEditor::kEgPage); ed.openEgZoom (0); });
+    shot ("key-scaling", [] (DiapasonEditor& ed) { ed.setPage (1); });
+    shot ("lfo-pitch-eg", [] (DiapasonEditor& ed) { ed.setPage (2); });
+    shot ("effects", [] (DiapasonEditor& ed) { ed.setPage (5); });
+
+    // 波形: OP1〜5 の Shape を順に変える（Analog: Sin / Tri 50% / Tri / Saw 50% / Saw、Digital: Sine〜Quarter）
+    for (const bool digital : { false, true })
+    {
+        fm.initVoice();
+        for (int op = 1; op <= 5; ++op)
+        {
+            const auto prefix = "op" + juce::String (op) + "_";
+            setParamValue (fm, (prefix + "on").toRawUTF8(), 1.0f);
+            setParamValue (fm, (prefix + "osc").toRawUTF8(), digital ? 1.0f : 0.0f);
+            setParamValue (fm, (prefix + "shape").toRawUTF8(), 0.5f * (float) (op - 1));
+            setParamValue (fm, (prefix + "level").toRawUTF8(), 99.0f);
+        }
+        shot (digital ? "shape-digital" : "shape-analog", [] (DiapasonEditor& ed) { ed.setPage (0); },
+              [&] (DiapasonEditor& ed) { return rows (ed, 0, 4); });
+    }
+
+    load ("Copper Lead");
+    play ({ 57 }, 0.6);
+    shot ("scope", [] (DiapasonEditor& ed) { ed.setPage (3); });
+
+    play ({}, 0.5);  // ここから先は音を離した画面
+
+    // 音律: ミーントーンの鍵盤（色でずれを表す）
+    {
+        Tuning::Settings just;
+        just.preset = "meantone";
+        fm.setTuning (just, msg);
+        shot ("tuning-keyboard", [] (DiapasonEditor& ed) { ed.setPage (2); },
+              [&] (DiapasonEditor& ed) { return juce::Rectangle<int> (0, boundsOf (ed, ed.getKeyboard()).getY() - 6, ed.getWidth(), ed.getKeyboard().getHeight() + 12); });
+        fm.setTuning (Tuning::Settings(), msg);
+    }
+
+    // Library: 一覧・名前を付けて保存・整理・取り込み
+    load ("Copper Lead");
+    shot ("library", [] (DiapasonEditor& ed) { ed.setPage (4); ed.getLibrary().moveSelection (0); });
+    shot ("save-as", [] (DiapasonEditor& ed) { ed.setPage (0); ed.saveVoiceAs(); });
+    shot ("organizer", [] (DiapasonEditor& ed) { ed.setPage (4); ed.getLibrary().setOrganizing (true); });
+    const auto syx = writeSampleSyx (root.getChildFile ("Sample.syx"));
+    shot ("import", [&] (DiapasonEditor& ed) { ed.setPage (4); ed.getLibrary().openImport (syx); });
+
+    // 付録 A（パラメーターの一覧）の図: ページごとに、つまみに番号を振る（オペレーターは OP1 だけ）。
+    //   番号は図の中で上から下・左から右の順。対応は params.json に書き、tools/build_manual.py が表に番号を入れる
+    {
+        // 説明（ParamHelp）の名前。OP1 と Pitch EG の R1 / L1 だけを残し、ほかは空（番号を振らない）
+        auto helpKey = [] (const juce::String& id) -> juce::String
+        {
+            if (id.startsWith ("op"))
+            {
+                if (! id.startsWith ("op1_"))
+                    return {};
+                const auto k = id.fromFirstOccurrenceOf ("_", false, false);
+                if (k == "r1" || k == "l1")
+                    return k.substring (0, 1);
+                if (k.length() == 2 && (k[0] == 'r' || k[0] == 'l'))
+                    return {};
+                return k;
+            }
+            if (id == "peg_r1" || id == "peg_l1")
+                return id.dropLastCharacters (1);
+            if (id.startsWith ("peg_"))
+                return {};
+            return id;
+        };
+        // つまみ以外（上段のメニューとチェック）は、説明の文が同じものを探す
+        std::map<juce::String, juce::String> byHelp;
+        for (auto* prm : fm.getParameters())
+            if (auto* wp = dynamic_cast<juce::AudioProcessorParameterWithID*> (prm))
+                if (const auto key = helpKey (wp->paramID); key.isNotEmpty())
+                    byHelp[ParamHelp::text (wp->paramID)] = key;
+
+        struct Figure { const char* name; int page; };
+        const Figure figures[] = { { "params-main", 0 }, { "params-eg", DiapasonEditor::kEgPage }, { "params-keyscaling", 1 },
+                                   { "params-lfo", 2 }, { "params-effects", 5 } };
+        auto* params = new juce::DynamicObject();
+        juce::Array<juce::var> figureList;
+        load ("Copper Lead");
+        for (const auto& fig : figures)
+        {
+            std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
+            auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
+            ed.setMiniKeyboardShown (false);
+            ed.setMiniScopeShown (false);
+            ed.setPage (fig.page);
+            ed.refreshForTest();
+            ed.tickForTest();
+            // 見えている操作部品を集める（エディターまで親がすべて見えているもの）
+            std::vector<std::pair<juce::String, juce::Rectangle<int>>> found;
+            std::set<juce::String> knobKeys;  // つまみは左下、スイッチは右、ほか（メニュー・チェック）は左
+            std::map<juce::String, juce::Rectangle<int>> switchRects;  // 並べる順はつまみ全体の位置、番号はスイッチの横
+            std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+            {
+                if (! c.isVisible())
+                    return;
+                juce::String key;
+                if (auto* k = dynamic_cast<Knob*> (&c))
+                {
+                    key = helpKey (k->getParamId());
+                    if (key.isEmpty())
+                        return;  // OP2〜6 などのつまみ（中の部品も見ない）
+                    // 切り替えスイッチのつまみは、スイッチの右に番号（左だと隣のつまみや図に重なる）
+                    for (auto* child : c.getChildren())
+                        if (dynamic_cast<SlideSwitch*> (child) != nullptr && child->isVisible())
+                        {
+                            switchRects[key] = ed.getLocalArea (child, child->getLocalBounds());
+                            if (! params->hasProperty (juce::Identifier (key)))
+                                found.push_back ({ key, ed.getLocalArea (&c, c.getLocalBounds()) });
+                            return;
+                        }
+                    knobKeys.insert (key);
+                }
+                else if (auto* t = dynamic_cast<juce::SettableTooltipClient*> (&c))
+                    if (auto it = byHelp.find (t->getTooltip()); it != byHelp.end())
+                        key = it->second;
+                if (key.isNotEmpty())
+                {
+                    if (! params->hasProperty (juce::Identifier (key)))
+                        found.push_back ({ key, ed.getLocalArea (&c, c.getLocalBounds()) });
+                    return;
+                }
+                for (auto* child : c.getChildren())
+                    walk (*child);
+            };
+            for (auto* child : ed.getChildren())  // エディター自体は画面に出していないので、子から
+                walk (*child);
+            if (found.empty())
+            {
+                fm.editorBeingDeleted (editor.get());
+                continue;
+            }
+            // 上から下（20 px ごとの帯）、左から右の順に番号。同じ名前は最初の 1 つだけ
+            std::sort (found.begin(), found.end(), [] (const auto& a, const auto& b)
+            {
+                const int ya = a.second.getY() / 20, yb = b.second.getY() / 20;
+                return ya != yb ? ya < yb : a.second.getX() < b.second.getX();
+            });
+            {
+                std::set<juce::String> seen;
+                found.erase (std::remove_if (found.begin(), found.end(), [&] (const auto& f) { return ! seen.insert (f.first).second; }),
+                             found.end());
+            }
+            // 切り出す範囲: 番号を振った部品が入る範囲（左右はエディターの幅いっぱい）
+            juce::Rectangle<int> area;
+            for (const auto& f : found)
+                area = area.isEmpty() ? f.second : area.getUnion (f.second);
+            area = juce::Rectangle<int> (0, juce::jmax (0, area.getY() - 30), ed.getWidth(), area.getHeight() + 42)
+                       .getIntersection (ed.getLocalBounds());
+            auto img = ed.createComponentSnapshot (area, true, 1.0f);
+            {
+                juce::Graphics g (img);  // 閉じたときに画像へ反映される
+                int n = 0;
+                for (const auto& f : found)
+                {
+                    ++n;
+                    // つまみは左下（値の欄の左）、メニューとチェックは左。名前の文字に重ならないように
+                    const auto sw = switchRects.find (f.first);
+                    const auto b = (sw != switchRects.end() ? sw->second : f.second).toFloat() - area.getTopLeft().toFloat();
+                    const auto r = sw != switchRects.end()          ? juce::Rectangle<float> (b.getCentreX() + 19.0f, b.getY() + 1.0f, 19.0f, 19.0f)
+                                 : knobKeys.count (f.first) > 0 ? juce::Rectangle<float> (b.getX() - 8.0f, b.getBottom() - 20.0f, 19.0f, 19.0f)
+                                                                : juce::Rectangle<float> (b.getX() - 21.0f, b.getCentreY() - 9.5f, 19.0f, 19.0f);
+                    g.setColour (juce::Colour (0xffffd23f));
+                    g.fillEllipse (r);
+                    g.setColour (juce::Colours::black);
+                    g.drawEllipse (r, 1.2f);
+                    g.setFont (juce::FontOptions (n >= 10 ? 11.0f : 13.0f, juce::Font::bold));
+                    g.drawText (juce::String (n), r, juce::Justification::centred);
+                    auto* entry = new juce::DynamicObject();
+                    entry->setProperty ("figure", fig.name);
+                    entry->setProperty ("n", n);
+                    params->setProperty (juce::Identifier (f.first), juce::var (entry));
+                }
+            }
+            auto png = outDir.getChildFile (juce::String (fig.name) + ".png");
+            png.deleteFile();
+            if (auto os = png.createOutputStream())
+                juce::PNGImageFormat().writeImageToStream (img, *os);
+            std::cout << "PNG: " << png.getFullPathName() << "  " << (int) found.size() << " controls\n";
+            figureList.add (fig.name);
+            fm.editorBeingDeleted (editor.get());
+            ++count;
+        }
+        auto* out = new juce::DynamicObject();
+        out->setProperty ("figures", figureList);
+        out->setProperty ("params", juce::var (params));
+        outDir.getChildFile ("params.json").replaceWithText (juce::JSON::toString (juce::var (out)), false, false, "\n");
+    }
+
+    VoiceFile::folderOverride() = juce::File();
+    AppSettings::fileOverride() = juce::File();
+    root.deleteRecursively();
+    std::cout << count << " images\n";
+    return true;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -4902,6 +5264,13 @@ int main (int argc, char** argv)
         outDir.createDirectory();
         const bool ok = unisonTest (fm, outDir, argc >= 4 ? juce::File (juce::String (argv[3])) : juce::File());
         return ok ? 0 : 1;
+    }
+
+    if (args.size() >= 3 && juce::String (args[1]) == "--manual-shots")
+    {
+        const juce::File outDir { juce::String (args[2]) };
+        outDir.createDirectory();
+        return manualShots (fm, outDir) ? 0 : 1;
     }
 
     if (argc >= 3 && juce::String (argv[1]) == "--library")
