@@ -98,4 +98,89 @@ Diapason は、GNU Affero General Public License 第 3 版（AGPLv3）で公開�
 English
 ==============================================================================
 
-（日本語の内容が決まってから訳します）
+Diapason is a six-operator FM synthesizer.
+Its "Bimetal" engine lets each operator switch between analog-style frequency modulation (Analog)
+and the same phase modulation as the DX7 (Digital). It can also load DX7 voice files (.syx).
+
+■ Requirements
+- Windows 10 / 11 (64-bit)
+- A DAW that hosts VST3 plug-ins (Reaper, Ableton Live, Cubase, FL Studio, Bitwig, etc.)
+  Without a DAW, you can play it on its own with the included Standalone version (Diapason.exe).
+- A MIDI keyboard (optional; you can also play with the on-screen keyboard or your computer keyboard)
+
+■ Installation
+Before extracting the zip, right-click it -> Properties -> tick "Unblock" at the bottom -> OK.
+This stops Windows from warning you when you start the Standalone version (see "Standalone warning" below).
+
+VST3 plug-in:
+1. Extract the zip.
+2. Copy the "Etudes ouvertes" folder inside "VST3", with its contents, into the folder below
+   (allow administrator access if asked).
+     C:\Program Files\Common Files\VST3
+   After copying, you should have:
+     C:\Program Files\Common Files\VST3\Etudes ouvertes\Diapason.vst3
+   "Diapason.vst3" is a folder. It contains a file with the same name; this is the standard VST3 layout,
+   so keep the folder as it is.
+3. Start your DAW and let it rescan plug-ins (some DAWs need a manual "rescan").
+   It appears as an instrument: "Diapason" by "Etudes ouvertes".
+
+Standalone version:
+- Put Diapason.exe from the "Standalone" folder anywhere you like and run it.
+- Choose the audio output and MIDI input under "Options" -> "Audio/MIDI Settings..." at the top left of the window.
+
+■ First launch
+The bundled voices (64) are written to the "Factory" folder here:
+  Documents\Etudes ouvertes\Diapason\Voices\Factory
+Pick and play them on the "Library" page.
+
+■ Important
+- Factory voices are overwritten when a new version changes the bundled voice.
+  Save any voice you edit to another bank with "Save As".
+  If you press "Save" on a Factory voice, the "Save As" dialog opens instead of overwriting it.
+- While the Diapason window has keyboard focus, Diapason receives the keys below and your DAW does not.
+  To use a DAW shortcut on these keys, click the DAW window first.
+  - The Z row and Q row and part of the rows above them (Z S X D C ... / Q 2 W 3 E ...): play notes
+  - Left / Right: move the computer keyboard's octave (while the Mini Keyboard is shown)
+  - Up / Down: choose a voice on the Library page
+  - Ctrl+Z / Ctrl+Y: undo / redo
+  - Esc: close the open dialog
+
+■ Standalone warning
+Diapason is distributed free by an individual and is not code-signed.
+Starting the Standalone version may show "Windows protected your PC".
+Click "More info" -> "Run anyway" to start it.
+(If you used "Unblock" as described at the start of "Installation", this warning does not appear.)
+The source code is public on GitHub (see "Source code and contact" below).
+
+■ Uninstalling
+- VST3: delete the "Diapason.vst3" folder from C:\Program Files\Common Files\VST3\Etudes ouvertes
+  (you may also delete the Etudes ouvertes folder if it is empty).
+- Standalone: delete Diapason.exe.
+To remove the settings too, delete these folders:
+  %APPDATA%\Etudes ouvertes\Diapason
+  %APPDATA%\Diapason (audio and MIDI settings of the Standalone version)
+To remove the voices too, delete this folder. Note that this also deletes voices you saved yourself.
+  Documents\Etudes ouvertes\Diapason
+
+■ How to use
+Open "Diapason Manual (English).html" in your web browser.
+Hover over any knob to see what it does. Switch the display language with "JA / EN" at the top right.
+
+■ Source code and contact
+Diapason is free software released under the GNU Affero General Public License, version 3 (AGPLv3).
+The source code, the latest version, bug reports and requests (Issues) are here:
+  https://github.com/etudesouvertes/Diapason
+Individual replies and the timing of fixes cannot be promised.
+
+■ License
+- Diapason: AGPLv3 (LICENSE.txt). You may use it free of charge, and modify and redistribute it.
+  If you distribute a modified version, publish its source code under the same AGPLv3.
+- This software comes with no warranty. The author is not liable for any damage arising from its use.
+- Sounds and voice files you make with Diapason are yours to use freely (the AGPLv3 does not cover them).
+- Licenses of the components used (JUCE, VST3 SDK, etc.) are in THIRD-PARTY.txt.
+
+■ Trademarks
+- The DX7 is a 1983 synthesizer by Yamaha Corporation. Diapason is a homage to its sound design
+  and is not affiliated with Yamaha Corporation. DX7 is a trademark of Yamaha Corporation.
+- VST is a trademark of Steinberg Media Technologies GmbH.
+- Windows is a trademark of Microsoft Corporation.

@@ -1,0 +1,335 @@
+{
+  "figures": [
+    "params-main",
+    "params-eg",
+    "params-keyscaling",
+    "params-lfo",
+    "params-effects"
+  ],
+  "params": {
+    "keySync": {
+      "figure": "params-main",
+      "n": 1
+    },
+    "fmMode": {
+      "figure": "params-main",
+      "n": 2
+    },
+    "fbMode": {
+      "figure": "params-main",
+      "n": 3
+    },
+    "algorithm": {
+      "figure": "params-main",
+      "n": 4
+    },
+    "feedback": {
+      "figure": "params-main",
+      "n": 5
+    },
+    "transpose": {
+      "figure": "params-main",
+      "n": 6
+    },
+    "drift": {
+      "figure": "params-main",
+      "n": 7
+    },
+    "voices": {
+      "figure": "params-main",
+      "n": 8
+    },
+    "unison": {
+      "figure": "params-main",
+      "n": 9
+    },
+    "uniDetune": {
+      "figure": "params-main",
+      "n": 10
+    },
+    "uniSpread": {
+      "figure": "params-main",
+      "n": 11
+    },
+    "volume": {
+      "figure": "params-main",
+      "n": 12
+    },
+    "fxEnable": {
+      "figure": "params-main",
+      "n": 13
+    },
+    "masterGain": {
+      "figure": "params-main",
+      "n": 14
+    },
+    "coarse": {
+      "figure": "params-main",
+      "n": 15
+    },
+    "fine": {
+      "figure": "params-main",
+      "n": 16
+    },
+    "detune": {
+      "figure": "params-main",
+      "n": 17
+    },
+    "level": {
+      "figure": "params-main",
+      "n": 18
+    },
+    "velSens": {
+      "figure": "params-main",
+      "n": 19
+    },
+    "osc": {
+      "figure": "params-main",
+      "n": 20
+    },
+    "shape": {
+      "figure": "params-main",
+      "n": 21
+    },
+    "drive": {
+      "figure": "params-main",
+      "n": 22
+    },
+    "mode": {
+      "figure": "params-main",
+      "n": 23
+    },
+    "r": {
+      "figure": "params-eg",
+      "n": 1
+    },
+    "l": {
+      "figure": "params-eg",
+      "n": 2
+    },
+    "rateScale": {
+      "figure": "params-keyscaling",
+      "n": 1
+    },
+    "breakPoint": {
+      "figure": "params-keyscaling",
+      "n": 2
+    },
+    "leftDepth": {
+      "figure": "params-keyscaling",
+      "n": 3
+    },
+    "rightDepth": {
+      "figure": "params-keyscaling",
+      "n": 4
+    },
+    "leftCurve": {
+      "figure": "params-keyscaling",
+      "n": 5
+    },
+    "rightCurve": {
+      "figure": "params-keyscaling",
+      "n": 6
+    },
+    "ams": {
+      "figure": "params-keyscaling",
+      "n": 7
+    },
+    "lfoWave": {
+      "figure": "params-lfo",
+      "n": 1
+    },
+    "lfoSpeed": {
+      "figure": "params-lfo",
+      "n": 2
+    },
+    "lfoTempo": {
+      "figure": "params-lfo",
+      "n": 3
+    },
+    "lfoDelay": {
+      "figure": "params-lfo",
+      "n": 4
+    },
+    "lfoPmd": {
+      "figure": "params-lfo",
+      "n": 5
+    },
+    "lfoAmd": {
+      "figure": "params-lfo",
+      "n": 6
+    },
+    "lfoSync": {
+      "figure": "params-lfo",
+      "n": 7
+    },
+    "pms": {
+      "figure": "params-lfo",
+      "n": 8
+    },
+    "peg_r": {
+      "figure": "params-lfo",
+      "n": 9
+    },
+    "peg_l": {
+      "figure": "params-lfo",
+      "n": 10
+    },
+    "bendRange": {
+      "figure": "params-lfo",
+      "n": 11
+    },
+    "mwPitch": {
+      "figure": "params-lfo",
+      "n": 12
+    },
+    "mwAmp": {
+      "figure": "params-lfo",
+      "n": 13
+    },
+    "atPitch": {
+      "figure": "params-lfo",
+      "n": 14
+    },
+    "atAmp": {
+      "figure": "params-lfo",
+      "n": 15
+    },
+    "bcPitch": {
+      "figure": "params-lfo",
+      "n": 16
+    },
+    "bcAmp": {
+      "figure": "params-lfo",
+      "n": 17
+    },
+    "mpe": {
+      "figure": "params-lfo",
+      "n": 18
+    },
+    "mpeBend": {
+      "figure": "params-lfo",
+      "n": 19
+    },
+    "mpeSlide": {
+      "figure": "params-lfo",
+      "n": 20
+    },
+    "playMode": {
+      "figure": "params-lfo",
+      "n": 21
+    },
+    "glideTime": {
+      "figure": "params-lfo",
+      "n": 22
+    },
+    "glideMode": {
+      "figure": "params-lfo",
+      "n": 23
+    },
+    "masterTune": {
+      "figure": "params-lfo",
+      "n": 24
+    },
+    "tremoloOn": {
+      "figure": "params-effects",
+      "n": 1
+    },
+    "tremoloMode": {
+      "figure": "params-effects",
+      "n": 2
+    },
+    "tremoloRate": {
+      "figure": "params-effects",
+      "n": 3
+    },
+    "tremoloSync": {
+      "figure": "params-effects",
+      "n": 4
+    },
+    "tremoloDepth": {
+      "figure": "params-effects",
+      "n": 5
+    },
+    "tremoloShape": {
+      "figure": "params-effects",
+      "n": 6
+    },
+    "chorusOn": {
+      "figure": "params-effects",
+      "n": 7
+    },
+    "chorusRate": {
+      "figure": "params-effects",
+      "n": 8
+    },
+    "chorusDepth": {
+      "figure": "params-effects",
+      "n": 9
+    },
+    "chorusMix": {
+      "figure": "params-effects",
+      "n": 10
+    },
+    "delayOn": {
+      "figure": "params-effects",
+      "n": 11
+    },
+    "delayTime": {
+      "figure": "params-effects",
+      "n": 12
+    },
+    "delaySync": {
+      "figure": "params-effects",
+      "n": 13
+    },
+    "delayFeedback": {
+      "figure": "params-effects",
+      "n": 14
+    },
+    "delayTone": {
+      "figure": "params-effects",
+      "n": 15
+    },
+    "delayPingPong": {
+      "figure": "params-effects",
+      "n": 16
+    },
+    "delayMix": {
+      "figure": "params-effects",
+      "n": 17
+    },
+    "reverbOn": {
+      "figure": "params-effects",
+      "n": 18
+    },
+    "reverbPreDelay": {
+      "figure": "params-effects",
+      "n": 19
+    },
+    "reverbSize": {
+      "figure": "params-effects",
+      "n": 20
+    },
+    "reverbDecay": {
+      "figure": "params-effects",
+      "n": 21
+    },
+    "reverbDamping": {
+      "figure": "params-effects",
+      "n": 22
+    },
+    "reverbLowCut": {
+      "figure": "params-effects",
+      "n": 23
+    },
+    "reverbWidth": {
+      "figure": "params-effects",
+      "n": 24
+    },
+    "reverbMix": {
+      "figure": "params-effects",
+      "n": 25
+    }
+  }
+}

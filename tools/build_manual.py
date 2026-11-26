@@ -105,10 +105,15 @@ def params(lang):
     return out
 
 
+def image_dir(lang):
+    """図のフォルダー（docs/manual から）。日本語は images、英語は images/en（--manual-shots --lang-en で撮る）"""
+    return "images" if lang == "ja" else "images/" + lang
+
+
 def params_markdown(lang):
     """付録 A: 見出しごとの表。初めて出てくる図（tools の --manual-shots で撮った番号付きの図）を表の前に置く"""
     words = LANGS[lang]
-    mapping = json.load(io.open(os.path.join(DOCS, "images", "params.json"), encoding="utf-8"))
+    mapping = json.load(io.open(os.path.join(DOCS, image_dir(lang), "params.json"), encoding="utf-8"))
     labels = {name: "A-" + str(i + 1) for i, name in enumerate(mapping["figures"])}
     shown = set()
     lines = [words["intro"], ""]
@@ -145,6 +150,7 @@ def build(lang, out_dir):
         return
     text = io.open(src, encoding="utf-8").read()
     text = text.replace("@VERSION@", version()).replace("<!-- PARAMS -->", params_markdown(lang))
+    text = text.replace("](images/", "](" + image_dir(lang) + "/")  # 英語の画面の図は images/en
     # 先頭の「# 題名」と次の段落（版など）は、本文から外して題名と副題にする（目次に題名を入れない）
     head, _, text = text.partition("\n\n")
     subtitle, _, text = text.partition("\n\n")
