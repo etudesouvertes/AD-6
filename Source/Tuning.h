@@ -44,6 +44,13 @@ struct Table
     }
 };
 
+// 鍵盤の周波数の範囲。極端な音律でも無限大や 0 にならないように（出力が壊れた値にならないように）
+constexpr double kMinHz = 1.0, kMaxHz = 20000.0;
+inline double clampHz (double hz)
+{
+    return std::isfinite (hz) ? juce::jlimit (kMinHz, kMaxHz, hz) : (hz > 0.0 ? kMaxHz : kMinHz);
+}
+
 // 1 行を読む。比（3/2、2）か、小数点のあるセント
 inline bool parsePitch (const juce::String& line, double& cents)
 {
@@ -55,7 +62,7 @@ inline bool parsePitch (const juce::String& line, double& cents)
         if (! t.containsOnly ("0123456789.-+"))
             return false;
         cents = t.getDoubleValue();
-        return true;
+        return std::isfinite (cents);
     }
     const auto num = t.upToFirstOccurrenceOf ("/", false, false), den = t.fromFirstOccurrenceOf ("/", false, false);
     if (! num.containsOnly ("0123456789") || num.isEmpty() || (t.containsChar ('/') && (den.isEmpty() || ! den.containsOnly ("0123456789"))))
@@ -64,7 +71,7 @@ inline bool parsePitch (const juce::String& line, double& cents)
     if (n <= 0.0 || d <= 0.0)
         return false;
     cents = 1200.0 * std::log2 (n / d);
-    return true;
+    return std::isfinite (cents);
 }
 
 // 「!」で始まる行は注釈
@@ -146,9 +153,14 @@ inline bool parseKbm (const juce::String& text, KeyMap& map, juce::String& error
     m.referenceNote = v[4].getIntValue();
     m.referenceHz = v[5].getDoubleValue();
     m.formalOctave = v[6].getIntValue();
-    if (m.size < 0 || m.size > 1024 || m.referenceHz <= 0.0 || m.referenceNote < 0 || m.referenceNote > 127)
+    if (m.size < 0 || m.size > 1024 || m.referenceNote < 0 || m.referenceNote > 127)
     {
         error = "bad values";
+        return false;
+    }
+    if (! (m.referenceHz >= kMinHz && m.referenceHz <= kMaxHz))
+    {
+        error = "reference frequency must be 1-20000 Hz";
         return false;
     }
     for (int i = 0; i < m.size; ++i)
@@ -218,7 +230,7 @@ inline bool buildTable (const Scale& s, const KeyMap& m, Table& table, juce::Str
         int d = 0;
         t.mapped[(size_t) k] = keyDegree (s, m, k, d);
         t.degree[(size_t) k] = d - middleDegree;
-        t.hz[(size_t) k] = t.mapped[(size_t) k] ? m.referenceHz * std::exp2 ((degreeCents (s, d) - refCents) / 1200.0)
+        t.hz[(size_t) k] = t.mapped[(size_t) k] ? clampHz (m.referenceHz * std::exp2 ((degreeCents (s, d) - refCents) / 1200.0))
                                                 : juce::MidiMessage::getMidiNoteInHertz (k);
     }
     table = t;

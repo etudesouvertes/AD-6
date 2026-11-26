@@ -351,6 +351,9 @@ bool DiapasonProcessor::setTuning (const Tuning::Settings& settings, juce::Strin
     tuningScale = scale;
     activeTuning = table->equal12 ? nullptr : table.get();
     tuningTables.push_back (std::move (table));
+    // 古い表は直近 3 つまで残す（音の処理が切り替わる直前の表をまだ使っているかもしれないので、すぐには消さない）
+    while (tuningTables.size() > kKeptTuningTables)
+        tuningTables.erase (tuningTables.begin());
     ++tuningVersion;
     return true;
 }

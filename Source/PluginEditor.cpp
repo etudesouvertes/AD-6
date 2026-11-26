@@ -536,7 +536,7 @@ float DiapasonEditor::maxScale() const
     float m = kMaxScale;
     if (! ignoreScreenLimit())
         if (const auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
-            m = juce::jmin (m, (float) d->userArea.getWidth() / (float) kWidth, (float) d->userArea.getHeight() / (float) baseHeight());
+            m = juce::jmin (m, d->userBounds.getWidth() / (float) kWidth, d->userBounds.getHeight() / (float) baseHeight());
     return juce::jmax (kMinScale, m);
 }
 

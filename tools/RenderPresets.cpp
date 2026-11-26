@@ -3430,6 +3430,107 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         fm.clearHistory();
     }
 
+    // 8t) MPE: 全体用チャンネル（1）のサステインペダルが、1 音ずつのチャンネルの音にも効く
+    {
+        // ペダル → ch2 で押す → 0.3 s で離す → 0.8 s でペダルを離す。0.5〜0.7 s と 1.0〜1.2 s の大きさ
+        auto run = [&] (bool mpe, int pedalCh, bool mono)
+        {
+            fm.initVoice();
+            setParamValue (fm, "mpe", mpe ? 1.0f : 0.0f);
+            setParamValue (fm, "playMode", mono ? 1.0f : 0.0f);
+            renderNotes (fm, {}, 0.0, 0.1);
+            const int blocks = (int) (1.3 * kSr / kBlock);
+            std::vector<float> x;
+            juce::AudioBuffer<float> buf (2, kBlock);
+            juce::MidiBuffer midi;
+            for (int b = 0; b < blocks; ++b)
+            {
+                midi.clear();
+                const double t = (double) b * kBlock / kSr, t1 = (double) (b + 1) * kBlock / kSr;
+                if (b == 0)
+                {
+                    midi.addEvent (juce::MidiMessage::controllerEvent (pedalCh, 64, 127), 0);
+                    midi.addEvent (juce::MidiMessage::noteOn (2, 60, (juce::uint8) 100), 0);
+                }
+                if (t <= 0.3 && t1 > 0.3)
+                    midi.addEvent (juce::MidiMessage::noteOff (2, 60), 0);
+                if (t <= 0.8 && t1 > 0.8)
+                    midi.addEvent (juce::MidiMessage::controllerEvent (pedalCh, 64, 0), 0);
+                buf.clear();
+                fm.processBlock (buf, midi);
+                for (int i = 0; i < kBlock; ++i)
+                    x.push_back (buf.getSample (0, i));
+            }
+            auto rmsOf = [&] (double a, double b)
+            {
+                double sum = 0.0;
+                const int i0 = (int) (a * kSr), i1 = (int) (b * kSr);
+                for (int i = i0; i < i1; ++i)
+                    sum += (double) x[(size_t) i] * x[(size_t) i];
+                return std::sqrt (sum / (i1 - i0));
+            };
+            const auto r = std::make_pair (rmsOf (0.5, 0.7), rmsOf (1.0, 1.2));
+            fm.initVoice();
+            setParamValue (fm, "mpe", 0.0f);
+            setParamValue (fm, "playMode", 0.0f);
+            renderNotes (fm, {}, 0.0, 0.1);
+            return r;
+        };
+        const auto mpePoly = run (true, 1, false), mpeMono = run (true, 1, true), offOther = run (false, 1, false), offSame = run (false, 2, false);
+        auto held = [] (std::pair<double, double> r) { return r.first > 0.01 && r.second < 1.0e-4; };
+        report (U ("MPE: チャンネル 1 のペダルで、チャンネル 2 の音が離鍵後も鳴り続け、ペダルを離すと止まる（Poly・Mono）。MPE Off は今までどおりチャンネルごと"),
+                held (mpePoly) && held (mpeMono) && offOther.first < 1.0e-4 && held (offSame),
+                "MPE " + juce::String (mpePoly.first, 3) + "/" + juce::String (mpePoly.second, 5) + "  Mono " + juce::String (mpeMono.first, 3)
+                    + "  Off ch1 " + juce::String (offOther.first, 5) + "  Off ch2 " + juce::String (offSame.first, 3));
+    }
+
+    // 8u) 極端な音律ファイルでも、鍵盤の周波数は 1 Hz〜20 kHz、出力は壊れない。基準の周波数が範囲外の .kbm は断る
+    {
+        using namespace Tuning;
+        juce::String err;
+        Settings wide;
+        wide.preset = "file";
+        wide.sclText = "wide\n2\n50000.0\n100000.0\n";
+        wide.sclName = "wide.scl";
+        const bool loaded = fm.setTuning (wide, err);
+        const auto& t = fm.getTuningTable();
+        bool inRange = true;
+        for (int k = 0; k < 128; ++k)
+            inRange = inRange && std::isfinite (t.hz[(size_t) k]) && t.hz[(size_t) k] >= 1.0 && t.hz[(size_t) k] <= 20000.0;
+        fm.initVoice();
+        const auto buf = renderNotes (fm, { 0, 30, 60, 90, 127 }, 0.3, 0.1);
+        bool finite = true;
+        for (int i = 0; i < buf.getNumSamples(); ++i)
+            finite = finite && std::isfinite (buf.getSample (0, i));
+        Settings badRef;
+        badRef.preset = "file";
+        badRef.sclText = "12\n12\n";
+        for (int i = 1; i <= 12; ++i)
+            badRef.sclText << juce::String (100.0 * i, 1) << "\n";
+        badRef.kbmText = "0\n0\n127\n60\n69\n50000\n0\n";
+        juce::String refErr;
+        const bool refRejected = ! fm.setTuning (badRef, refErr);
+        Settings badCents = badRef;
+        badCents.kbmText.clear();
+        badCents.sclText = "bad\n1\n" + juce::String::repeatedString ("9", 400) + ".0\n";
+        juce::String centsErr;
+        const bool centsRejected = ! fm.setTuning (badCents, centsErr);
+        report (U ("極端な .scl（1 周 100000 セント）でも鍵盤は 1 Hz〜20 kHz、出力は壊れない。基準 50 kHz の .kbm と無限大のセントは断る"),
+                loaded && inRange && finite && refRejected && centsRejected,
+                err + " / " + refErr + " / " + centsErr + " / C3 " + juce::String (t.hz[60], 1) + " Hz");
+
+        // 古い表は直近 3 つまで（今の表と合わせて 4 つ）。最後に選んだ音律で鳴る
+        Settings just;
+        just.preset = "just";
+        for (int i = 0; i < 10; ++i)
+            fm.setTuning (i % 2 == 0 ? wide : just, err);
+        const bool few = fm.getNumTuningTablesForTest() <= DiapasonProcessor::kKeptTuningTables;
+        const bool current = std::abs (fm.getTuningTable().hz[64] - 330.0) < 0.01;  // 純正律（主音 C）の E = 440 × 3/4
+        report (U ("音律を 10 回切り替えても、表は 4 つまで、今の音律の値"), few && current,
+                juce::String ((int) fm.getNumTuningTablesForTest()) + U (" 個 / E3 ") + juce::String (fm.getTuningTable().hz[64], 2) + " Hz");
+        fm.setTuning (Settings(), err);
+    }
+
     // 9) 元に戻す / やり直し
     {
         fm.initVoice();
@@ -3842,6 +3943,9 @@ bool voiceFolderTest (DiapasonProcessor& fm, const juce::File& outDir)
     const bool saved = fm.saveVoice (work.getChildFile ("Bank1").getChildFile ("Folder One.hfm"), info, msg);
     info.name = "Folder Two";
     const bool saved2 = fm.saveVoice (work.getChildFile ("Folder Two.hfm"), info, msg);
+    info.name = "Too Deep";
+    work.getChildFile ("Bank1").getChildFile ("Deep").createDirectory();
+    const bool savedDeep = fm.saveVoice (work.getChildFile ("Bank1").getChildFile ("Deep").getChildFile ("Too Deep.hfm"), info, msg);
 
     std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
     auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
@@ -3854,12 +3958,34 @@ bool voiceFolderTest (DiapasonProcessor& fm, const juce::File& outDir)
 
     const bool changed = lib.setVoiceFolder (work);
     const auto written = juce::JSON::parse (settings.loadFileAsString()).getProperty ("voiceFolder", {}).toString();
-    report (U ("フォルダーを選ぶと一覧がそのフォルダーになり、settings.json に覚える"),
-            saved && saved2 && changed && VoiceFile::defaultFolder() == work && lib.getContents().entries.size() == 2
+    report (U ("フォルダーを選ぶと一覧がそのフォルダーになり、settings.json に覚える（バンクの下の階層もそのバンクに）"),
+            saved && saved2 && savedDeep && changed && VoiceFile::defaultFolder() == work && lib.getContents().entries.size() == 3
+                && ! lib.getContents().truncated
                 && lib.getContents().banks.contains ("Bank1") && written == work.getFullPathName()
                 && lib.folderCaption() == work.getFullPathName(),
             juce::String ((int) lib.getContents().entries.size()) + U (" 音色 / ") + written);
     report (U ("同梱の音色（Factory）は既定の場所のまま"), VoiceFile::standardFolder() == standard, "");
+    {
+        // 読む範囲の上限: 深さ・音色の数・フォルダーの数。超えたら途中でやめて「一部だけ」と知らせる
+        auto deep = work.getChildFile ("Bank1");
+        for (int i = 0; i < 5; ++i)
+            deep = deep.getChildFile ("D" + juce::String (i));
+        deep.createDirectory();
+        info.name = "Very Deep";
+        fm.saveVoice (deep.getChildFile ("Very Deep.hfm"), info, msg);  // 6 段下
+        const auto all = VoiceLibrary::scan (work);
+        VoiceLibrary::Limits fewFiles;
+        fewFiles.maxFiles = 2;
+        VoiceLibrary::Limits fewFolders;
+        fewFolders.maxFolders = 1;
+        const auto cutFiles = VoiceLibrary::scan (work, fewFiles), cutFolders = VoiceLibrary::scan (work, fewFolders);
+        report (U ("読む範囲の上限: 4 段より下は読まない、音色・フォルダーの数を超えたら途中でやめて知らせる"),
+                all.entries.size() == 3 && ! all.truncated && cutFiles.truncated && cutFiles.entries.size() == 2
+                    && cutFolders.truncated && cutFolders.entries.size() < 3,
+                juce::String ((int) all.entries.size()) + " / " + juce::String ((int) cutFiles.entries.size()) + " / " + juce::String ((int) cutFolders.entries.size()));
+        work.getChildFile ("Bank1").getChildFile ("D0").deleteRecursively();
+        lib.rescan();
+    }
 
     {
         auto png = outDir.getChildFile ("editor_voice_folder.png");

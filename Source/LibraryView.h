@@ -391,7 +391,8 @@ public:
         g.drawText (juce::String ((int) shown.size()) + " / " + juce::String ((int) contents.entries.size())
                         + (contents.unreadable <= 0 ? juce::String()
                            : Lang::isJapanese() ? juce::String::fromUTF8 ("（読めないファイル ") + juce::String (contents.unreadable) + juce::String::fromUTF8 (" 個）")
-                                                : "  (" + juce::String (contents.unreadable) + " unreadable)"),
+                                                : "  (" + juce::String (contents.unreadable) + " unreadable)")
+                        + (contents.truncated ? Lang::tr ("（フォルダーが大きいため一部だけ）", "  (folder too large, partly shown)") : juce::String()),
                     listPanel.reduced (12, 0).removeFromTop (26), juce::Justification::centredRight);
         if (const auto caption = folderCaption(); caption.isNotEmpty())
         {

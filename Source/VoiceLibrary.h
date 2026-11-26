@@ -21,6 +21,15 @@ struct Contents
     std::vector<Entry> entries;
     juce::StringArray banks;  // 直下のフォルダー（音色がなくても並べる）
     int unreadable = 0;       // 読めなかった .hfm の数
+    bool truncated = false;   // フォルダーが大きすぎて、途中で読むのをやめた
+};
+
+// 読む範囲の上限（大きなフォルダーを選んでも画面が固まらないように）
+struct Limits
+{
+    int maxDepth = 4;       // 保存先フォルダーから何段下のフォルダーまで読むか
+    int maxFiles = 5000;    // 音色ファイルの数
+    int maxFolders = 2000;  // 中を見るフォルダーの数
 };
 
 // root からの相対位置で、一番上のフォルダー名（直下なら空文字）
@@ -32,7 +41,7 @@ inline juce::String bankOf (const juce::File& file, const juce::File& root)
     return rel.containsChar ('/') ? rel.upToFirstOccurrenceOf ("/", false, false) : juce::String();
 }
 
-inline Contents scan (const juce::File& root)
+inline Contents scan (const juce::File& root, const Limits& limits = {})
 {
     Contents c;
     if (! root.isDirectory())
@@ -42,7 +51,40 @@ inline Contents scan (const juce::File& root)
             c.banks.add (dir.getFileName());
     c.banks.sortNatural();
 
-    for (const auto& f : root.findChildFiles (juce::File::findFiles, true, juce::String ("*") + VoiceFile::kExtension))
+    // 下の階層も読む。ただし深さ・音色の数・フォルダーの数に上限を付け、超えたら途中でやめる
+    const auto pattern = juce::String ("*") + VoiceFile::kExtension;
+    juce::Array<juce::File> files;
+    std::vector<std::pair<juce::File, int>> pending { { root, 0 } };
+    int folders = 0;
+    while (! pending.empty() && ! c.truncated)
+    {
+        const auto [dir, depth] = pending.back();
+        pending.pop_back();
+        for (const auto& f : dir.findChildFiles (juce::File::findFiles, false, pattern))
+        {
+            if (files.size() >= limits.maxFiles)
+            {
+                c.truncated = true;
+                break;
+            }
+            files.add (f);
+        }
+        if (depth >= limits.maxDepth || c.truncated)
+            continue;
+        for (const auto& sub : dir.findChildFiles (juce::File::findDirectories, false))
+        {
+            if (sub.isHidden())
+                continue;
+            if (++folders > limits.maxFolders)
+            {
+                c.truncated = true;
+                break;
+            }
+            pending.push_back ({ sub, depth + 1 });
+        }
+    }
+
+    for (const auto& f : files)
     {
         Entry e;
         if (! VoiceFile::readInfo (f, e.info, &e.osc))

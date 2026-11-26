@@ -236,11 +236,15 @@ private:
     Fx::Chain fxChain;
     Fx::Params fxParams() const;
     std::atomic<double> hostBpm { 120.0 };  // 画面の LFO の図からも読む
-    // 音律: 表は作り直すたびに新しく作り、古いものも消さない（音を作る側が読んでいる途中で消えないように。小さいので数は問題にならない）
+    // 音律: 表は作り直すたびに新しく作る。古い表は直近の数個だけ残す（音を作る側が読んでいる途中で消えないように）
     Tuning::Settings tuningSettings;
     Tuning::Scale tuningScale = Tuning::presetScale ("12tet");
     Tuning::Table defaultTable = Tuning::equalTemperament();
     std::vector<std::unique_ptr<Tuning::Table>> tuningTables { 1 };
+public:
+    static constexpr size_t kKeptTuningTables = 4;  // 今の表 + 古い表 3 つ
+    size_t getNumTuningTablesForTest() const { return tuningTables.size(); }
+private:
     std::atomic<const Tuning::Table*> activeTuning { nullptr };  // nullptr = 12 平均律
     std::atomic<int> tuningVersion { 0 };
     double hostPpq = -1.0;  // 再生中の曲の位置（拍）。止まっている・分からないときは -1

@@ -173,6 +173,7 @@ public:
 
     void prepareModulation (double newSampleRate, int maxSamples)
     {
+        heldNotes.reserve (128);  // 演奏中にメモリを確保しないように
         feed.lfo.setSampleRate (newSampleRate);
         feed.lfoValues.assign ((size_t) juce::jmax (1, maxSamples), 0.5f);
     }
@@ -239,11 +240,22 @@ public:
     void noteOn (int midiChannel, int midiNoteNumber, float velocity) override;
     void noteOff (int midiChannel, int midiNoteNumber, float velocity, bool allowTailOff) override;
     void allNotesOff (int midiChannel, bool allowTailOff) override;
+    // MPE では、全体用チャンネル（1）のペダルを 1 音ずつのチャンネル（2〜16）の音にも効かせる（MPE の鍵盤はペダルを 1 で送る）
     void handleSustainPedal (int midiChannel, bool isDown) override
     {
-        if (juce::isPositiveAndBelow (midiChannel, (int) pedalDown.size()))
-            pedalDown[(size_t) midiChannel] = isDown;
-        juce::Synthesiser::handleSustainPedal (midiChannel, isDown);
+        const bool all = params.mpe && midiChannel == 1;
+        for (int ch = all ? 1 : midiChannel; ch <= (all ? 16 : midiChannel); ++ch)
+        {
+            if (juce::isPositiveAndBelow (ch, (int) pedalDown.size()))
+                pedalDown[(size_t) ch] = isDown;
+            juce::Synthesiser::handleSustainPedal (ch, isDown);
+        }
+    }
+    void handleSostenutoPedal (int midiChannel, bool isDown) override
+    {
+        const bool all = params.mpe && midiChannel == 1;
+        for (int ch = all ? 1 : midiChannel; ch <= (all ? 16 : midiChannel); ++ch)
+            juce::Synthesiser::handleSostenutoPedal (ch, isDown);
     }
 
 private:

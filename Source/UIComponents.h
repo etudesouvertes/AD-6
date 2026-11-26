@@ -178,7 +178,7 @@ public:
     void paintButton (juce::Graphics& g, bool highlighted, bool) override
     {
         // juce::Button にも text という名前があるので色は明示する
-        const auto text = UIColours::text, textDim = UIColours::textDim;
+        const auto textCol = UIColours::text, textDim = UIColours::textDim;
         const bool on = getToggleState();
         auto b = getLocalBounds().toFloat();
 
@@ -189,11 +189,11 @@ public:
         const float d = h - 4.0f;
         const auto thumb = juce::Rectangle<float> (d, d).withCentre ({ on ? track.getRight() - 2.0f - d * 0.5f : track.getX() + 2.0f + d * 0.5f,
                                                                        track.getCentreY() });
-        g.setColour (on ? text : textDim.brighter (0.3f));
+        g.setColour (on ? textCol : textDim.brighter (0.3f));
         g.fillEllipse (thumb);
 
         // 今の値（ノブの値表示と同じ位置）
-        g.setColour (text);
+        g.setColour (textCol);
         g.setFont (juce::FontOptions (12.0f));
         g.drawText (on ? right : left, b.withTop (track.getBottom() + 4.0f).withHeight (16.0f), juce::Justification::centred);
     }
