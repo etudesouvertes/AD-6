@@ -1085,6 +1085,8 @@ void DiapasonEditor::updateEnvelopeViews()
         ow.shape = state.getRawParameterValue (id (op, shape))->load();
         ow.drive = state.getRawParameterValue (id (op, drive))->load();
         ow.digital = get (osc) != 0;
+        ow.level = get (level);
+        ow.l1 = get (l1);
         oscWaveViews[(size_t) op].setSettings (ow);
         velViews[(size_t) op].setSettings ({ get (velSens), processor.lastVelocity.load (std::memory_order_relaxed) });
     }
@@ -1143,10 +1145,25 @@ void DiapasonEditor::updateOperatorColours()
             for (size_t i = 0; i < opKnobs[pg][op].size(); ++i)
             {
                 auto& k = opKnobs[pg][op][i];
-                // デジタルでは Shape / Drive は効かないので薄く
-                const bool analogOnly = pg == 0 && (kMainPage[i] == shape || kMainPage[i] == drive);
+                // Digital では Shape は波形、Drive はそのオペレーターのフィードバック（0〜7）。値の表示を変える
+                if (pg == 0 && kMainPage[i] == shape)
+                {
+                    if (digital)
+                        k->setDisplay ("Shape", [] (double v) { return OpParam::digitalShapeText ((float) v); },
+                                       [] (const juce::String& t) { return (double) OpParam::digitalShapeFromText (t); });
+                    else
+                        k->setDisplay ({}, nullptr, nullptr);
+                }
+                else if (pg == 0 && kMainPage[i] == drive)
+                {
+                    if (digital)
+                        k->setDisplay ("Drive", [] (double v) { return OpParam::digitalFbText ((float) v); },
+                                       [] (const juce::String& t) { return (double) OpParam::digitalFbFromText (t); });
+                    else
+                        k->setDisplay ({}, nullptr, nullptr);
+                }
                 k->setAccent (isCarrier ? UIColours::carrier : UIColours::modulator);
-                k->setAlpha (on && ! (digital && analogOnly) ? 1.0f : 0.35f);
+                k->setAlpha (on ? 1.0f : 0.35f);
             }
         }
     repaint();

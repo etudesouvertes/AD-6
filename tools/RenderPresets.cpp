@@ -1966,12 +1966,12 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
     {
         using OW = OscWaveView;
         // 実際の音（OP1 だけ、Analog、A4）の 1 周期と図の形を比べる。位相と大きさは合わせてから
-        auto measure = [&] (float shapeV, float driveV)
+        auto measure = [&] (float shapeV, float driveV, bool dig = false)
         {
             fm.initVoice();
             setParamValue (fm, "drift", 0.0f);
             setParamValue (fm, "feedback", 0.0f);
-            setParamValue (fm, "op1_osc", 0.0f);
+            setParamValue (fm, "op1_osc", dig ? 1.0f : 0.0f);
             setParamValue (fm, "op1_shape", shapeV);
             setParamValue (fm, "op1_drive", driveV);
             for (const char* off : { "op2_on", "op3_on", "op4_on", "op5_on", "op6_on" })
@@ -1998,6 +1998,7 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
             OW::Settings st;
             st.shape = shapeV;
             st.drive = driveV;
+            st.digital = dig;
             const int start = (int) (0.3 * kSr), len = (int) std::ceil (kSr / 440.0) * 3;
             double best = 1.0e9;
             for (int k = 0; k < 2000; ++k)
@@ -2033,6 +2034,17 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
             detail << "S" << sh << "/D" << dr << ": " << juce::String (e * 100.0, 2) << "%  ";
         }
         report (U ("波形の図の形が実際の音（Analog）の 1 周期と合う（ずれ 2% 未満）"), allMatch, detail);
+        {
+            juce::String dd;
+            bool dm = true;
+            for (float sh : { 0.0f, 0.5f, 1.0f, 1.25f })  // Alt Abs（1.5）・Quarter（2）は傾きが急で、時間の小さなずれが大きく出るので外す
+            {
+                const double e = measure (sh, 0.0f, true);
+                dm = dm && e < 0.02;
+                dd << "S" << sh << ": " << juce::String (e * 100.0, 2) << "%  ";
+            }
+            report (U ("Digital の波形の図が実際の音の 1 周期と合う（ずれ 2% 未満）"), dm, dd);
+        }
 
         OW::Settings sine, driven, digital;
         driven.drive = 1.0f;
@@ -2043,8 +2055,125 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         report (U ("Drive を上げると倍音の棒が伸びる（第 3 倍音）、サイン波は倍音なし"),
                 hd[2] > -20.0f && hs[2] <= OW::kFloorDb && hs[1] <= OW::kFloorDb,
                 juce::String (hs[2], 1) + " -> " + juce::String (hd[2], 1) + " dB");
-        report (U ("Digital は Shape・Drive によらずサイン波"),
-                hdig[2] <= OW::kFloorDb && std::abs (OW::valueAt (digital, 0.25) - 1.0f) < 1.0e-6f, "");
+        juce::ignoreUnused (hdig);
+
+        // Digital の Shape: Sine → Half → Alt → Alt Abs → Quarter（0.5 ずつ）。直流なし、実効値はサイン波と同じ、基音は元の高さ
+        {
+            bool keys = true, flat = true, fund = true;
+            juce::String info;
+            for (int k = 0; k <= 4; ++k)
+            {
+                const int N = 4096;
+                double sum = 0.0, sq = 0.0, re1 = 0.0, im1 = 0.0, re2 = 0.0, im2 = 0.0;
+                for (int i = 0; i < N; ++i)
+                {
+                    const double q = (double) i / N;
+                    const double v = AnalogOperator::digitalWaveAt (q, (float) k * 0.5f);
+                    keys = keys && std::abs (v - AnalogOperator::digitalBasic (k, q)) < 1.0e-6;
+                    sum += v;
+                    sq += v * v;
+                    const double w = juce::MathConstants<double>::twoPi * q;
+                    re1 += v * std::cos (w); im1 += v * std::sin (w);
+                    re2 += v * std::cos (2.0 * w); im2 += v * std::sin (2.0 * w);
+                }
+                const double mean = sum / N, rms = std::sqrt (sq / N);
+                const double h1 = std::sqrt (re1 * re1 + im1 * im1) * 2.0 / N, h2 = std::sqrt (re2 * re2 + im2 * im2) * 2.0 / N;
+                flat = flat && std::abs (mean) < 1.0e-3 && std::abs (rms - std::sqrt (0.5)) < 1.0e-3;
+                fund = fund && h1 > 0.1;  // 基音が消えない（1 オクターブ上に飛ばない）
+                info << OpParam::digitalShapeNames()[k] << " " << juce::String (h1, 2) << "/" << juce::String (h2, 2) << "  ";
+            }
+            double jump = 0.0;
+            for (float sh : { 0.5f, 1.0f, 1.5f })
+                for (int i = 0; i < 1000; ++i)
+                    jump = std::max (jump, (double) std::abs (AnalogOperator::digitalWaveAt (i / 1000.0, sh) - AnalogOperator::digitalWaveAt (i / 1000.0, sh + 1.0e-4f)));
+            report (U ("Digital の Shape: 5 つの波形が定義どおり、直流なし、実効値はサイン波と同じ、基音が残る、波形の切り替わりでつながる"),
+                    keys && flat && fund && jump < 0.001, info + U ("基音/第 2 倍音"));
+        }
+
+        // 表示と、文字からの読み取り
+        report (U ("Digital の Shape と FB の表示: Sine / Half 50% / Half / Quarter 50% / Quarter、FB は 0〜7"),
+                OpParam::digitalShapeText (0.0f) == "Sine" && OpParam::digitalShapeText (0.25f) == "Half 50%" && OpParam::digitalShapeText (0.5f) == "Half"
+                    && OpParam::digitalShapeText (1.75f) == "Quarter 50%" && OpParam::digitalShapeText (2.0f) == "Quarter"
+                    && std::abs (OpParam::digitalShapeFromText ("Alt Abs 50%") - 1.25f) < 1.0e-6f && std::abs (OpParam::digitalShapeFromText ("Alt 20%") - 0.6f) < 1.0e-6f
+                    && OpParam::digitalShapeFromText ("half") == 0.5f && OpParam::digitalFbText (1.0f) == "7.0"
+                    && std::abs (OpParam::digitalFbFromText ("3.5") - 0.5f) < 1.0e-6f,
+                OpParam::digitalShapeText (0.6f) + " / " + OpParam::digitalShapeText (1.25f) + " / FB " + OpParam::digitalFbText (0.3f));
+
+        // オペレーターの FB 1.0（7）は、全体の Feedback 7 と同じ音（アルゴリズム 5 のフィードバックは OP6 → OP6）
+        {
+            auto renderFb = [&] (int globalFb, float opFb)
+            {
+                fm.initVoice();
+                setParamValue (fm, "algorithm", 5.0f);
+                setParamValue (fm, "drift", 0.0f);
+                for (int op = 1; op <= 6; ++op)
+                {
+                    setParamValue (fm, ("op" + juce::String (op) + "_osc").toRawUTF8(), 1.0f);
+                    setParamValue (fm, ("op" + juce::String (op) + "_level").toRawUTF8(), op % 2 == 1 ? 90.0f : 80.0f);
+                }
+                setParamValue (fm, "feedback", (float) globalFb);
+                setParamValue (fm, "op6_drive", opFb);
+                renderNotes (fm, {}, 0.0, 0.2);
+                return renderNotes (fm, { 48, 60, 67 }, 0.4, 0.2);
+            };
+            const auto viaGlobal = renderFb (7, 0.0f), viaOp = renderFb (0, 1.0f), none = renderFb (0, 0.0f), both = renderFb (7, 1.0f);
+            double diff = 0.0, diffNone = 0.0, diffBoth = 0.0;
+            for (int i = 0; i < viaGlobal.getNumSamples(); ++i)
+            {
+                diff = std::max (diff, (double) std::abs (viaGlobal.getSample (0, i) - viaOp.getSample (0, i)));
+                diffNone = std::max (diffNone, (double) std::abs (viaGlobal.getSample (0, i) - none.getSample (0, i)));
+                diffBoth = std::max (diffBoth, (double) std::abs (viaGlobal.getSample (0, i) - both.getSample (0, i)));
+            }
+            report (U ("オペレーターの FB 7 は全体の Feedback 7 と同じ音、両方なら足し合わせて変わる"), diff == 0.0 && diffNone > 0.01 && diffBoth > 0.01,
+                    U ("差 ") + juce::String (diff, 6) + U (" / FB なしとの差 ") + juce::String (diffNone, 3) + U (" / 両方との差 ") + juce::String (diffBoth, 3));
+        }
+
+        // 図: FB を上げると倍音が増える（Level 99）。Level を下げると効きが弱い
+        {
+            OW::Settings f0, f5, f5low;
+            f0.digital = f5.digital = f5low.digital = true;
+            f5.drive = f5low.drive = 5.0f / 7.0f;
+            f5low.level = 60;
+            const auto a = OW::harmonicsDb (f0), b = OW::harmonicsDb (f5), c = OW::harmonicsDb (f5low);
+            report (U ("図: FB を上げると倍音の棒が伸び、Level が低いと効きが弱い"), b[1] > a[1] + 20.0f && c[1] < b[1] - 6.0f,
+                    U ("第 2 倍音 ") + juce::String (a[1], 1) + " -> " + juce::String (b[1], 1) + " (Level 60: " + juce::String (c[1], 1) + ") dB");
+        }
+
+        // 極端な設定でも壊れない: 全部 Digital、Shape Quarter、FB 最大、Level 99、全体の Feedback 7、高い音
+        {
+            fm.initVoice();
+            setParamValue (fm, "algorithm", 1.0f);
+            setParamValue (fm, "feedback", 7.0f);
+            for (int op = 1; op <= 6; ++op)
+            {
+                setParamValue (fm, ("op" + juce::String (op) + "_osc").toRawUTF8(), 1.0f);
+                setParamValue (fm, ("op" + juce::String (op) + "_shape").toRawUTF8(), 2.0f);
+                setParamValue (fm, ("op" + juce::String (op) + "_drive").toRawUTF8(), 1.0f);
+                setParamValue (fm, ("op" + juce::String (op) + "_level").toRawUTF8(), 99.0f);
+            }
+            const auto buf = renderNotes (fm, { 24, 60, 96, 108 }, 0.5, 0.3);
+            bool finite = true;
+            for (int ch = 0; ch < buf.getNumChannels(); ++ch)
+                for (int i = 0; i < buf.getNumSamples(); ++i)
+                    finite = finite && std::isfinite (buf.getSample (ch, i));
+            const float pk = buf.getMagnitude (0, buf.getNumSamples());
+            report (U ("Digital で Quarter・FB 最大・Feedback 7・高い音でも、値が壊れず大きくなりすぎない"), finite && pk > 0.01f && pk < 1.5f,
+                    "peak " + juce::String (pk, 3));
+        }
+        {
+            fm.initVoice();
+            const float shapes[] = { 0.0f, 0.5f, 1.0f, 1.5f, 2.0f, 0.0f };
+            const float fbs[] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.6f };
+            for (int op = 1; op <= 6; ++op)
+            {
+                setParamValue (fm, ("op" + juce::String (op) + "_osc").toRawUTF8(), op == 4 ? 0.0f : 1.0f);
+                setParamValue (fm, ("op" + juce::String (op) + "_shape").toRawUTF8(), op == 4 ? 1.5f : shapes[op - 1]);
+                setParamValue (fm, ("op" + juce::String (op) + "_drive").toRawUTF8(), fbs[op - 1]);
+                setParamValue (fm, ("op" + juce::String (op) + "_level").toRawUTF8(), 99.0f);
+            }
+            snapshot (fm, outDir, "osc_digital", 0);
+            fm.initVoice();
+        }
 
         // Shape を のこぎり波（2）まで広げた
         {
@@ -2191,8 +2320,34 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
                 }
             const auto& wv = e->getOscWaveView (0);
             const bool between = wv.getX() >= driveRight && wv.getRight() <= modeLeft;
-            report (U ("Main: Coarse〜Vel・Osc・Sin-Tri・Drive・Mode、波形の図は Drive と Mode の間、EG の図は出ない"),
+            report (U ("Main: Coarse〜Vel・Osc・Shape・Drive・Mode、波形の図は Drive と Mode の間、EG の図は出ない"),
                     mainIds == "coarse,fine,detune,level,velSens,osc,shape,drive,mode" && clear && between, mainIds + " / " + wv.getBounds().toString());
+            {
+                // Digital のつまみは Shape（波形の名前）と Drive（フィードバック 0〜7）。Analog に戻すと Sin〜Saw と Drive 0〜1 に戻る
+                auto findKnob = [&] (const juce::String& pid) -> Knob*
+                {
+                    for (auto* c : e->getContent().getChildren())
+                        if (auto* k = dynamic_cast<Knob*> (c); k != nullptr && k->getParamId() == pid)
+                            return k;
+                    return nullptr;
+                };
+                setParamValue (fm, "op2_shape", 0.75f);
+                setParamValue (fm, "op2_drive", 1.0f);
+                e->tickForTest();
+                auto* ks = findKnob ("op2_shape");
+                auto* kd = findKnob ("op2_drive");
+                auto* ka = findKnob ("op1_drive");
+                const bool dig = ks != nullptr && kd != nullptr && ka != nullptr && kd->getTitle() == "Drive" && ks->slider.getTextFromValue (0.75) == "Alt 50%"
+                                 && kd->slider.getTextFromValue (1.0) == "7.0" && ka->getTitle() == "Drive" && ka->slider.getTextFromValue (1.0) != "7.0" && kd->getAlpha() == 1.0f;
+                const auto digText = ks != nullptr ? ks->slider.getTextFromValue (0.75) : juce::String();
+                setParamValue (fm, "op2_osc", 0.0f);
+                e->tickForTest();
+                const bool back = kd != nullptr && ks != nullptr && kd->getTitle() == "Drive" && kd->slider.getTextFromValue (1.0) != "7.0" && ks->slider.getTextFromValue (1.4) == "Saw 40%";
+                setParamValue (fm, "op2_osc", 1.0f);
+                e->tickForTest();
+                report (U ("Digital のつまみは Shape（波形の名前）と Drive（フィードバック 0〜7）、薄くしない。Analog に戻すと Sin〜Saw と Drive 0〜1"), dig && back,
+                        digText + " / Drive " + (kd != nullptr ? kd->slider.getTextFromValue (1.0) : juce::String()));
+            }
 
             e->setPage (DiapasonEditor::kEgPage);
             const auto egIds = visibleOp1();

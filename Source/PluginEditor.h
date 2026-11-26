@@ -60,6 +60,7 @@ public:
     void runOperatorMenu (int op, int itemId);
     juce::Rectangle<int> operatorFreqArea (int op) const;  // 周波数の文字の場所（確認用ツール向け）
     void refreshForTest() { updateEnvelopeViews(); }  // 確認用ツール向け: 図をつまみの値に合わせる
+    void tickForTest() { timerCallback(); }           // 確認用ツール向け: 画面の定期更新を 1 回
     EGZoomPanel& getEgZoom() { return egZoom; }               // 確認用ツール向け
     static float& testScale();               // 確認用ツール向け: 0 より大きければ最初の拡大率（settings.json を見ない）
     static bool& ignoreScreenLimit();        // 確認用ツール向け: 画面の大きさで拡大率を制限しない

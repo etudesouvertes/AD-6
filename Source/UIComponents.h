@@ -296,8 +296,11 @@ public:
             slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 60, 14);
             slider.setPopupDisplayEnabled (false, false, nullptr);
             attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, paramId, slider);
+            defaultTextFromValue = slider.textFromValueFunction;
+            defaultValueFromText = slider.valueFromTextFunction;
             addAndMakeVisible (slider);
         }
+        defaultTitle = title;
 
         label.setText (title, juce::dontSendNotification);
         label.setJustificationType (juce::Justification::centred);
@@ -316,6 +319,16 @@ public:
         if (toggle != nullptr)
             toggle->setTooltip (help);
     }
+
+    // 名前と値の表示を差し替える（Digital の Shape / FB など）。関数が空ならパラメーターの表示に戻す
+    void setDisplay (const juce::String& title, std::function<juce::String (double)> toText, std::function<double (const juce::String&)> fromText)
+    {
+        label.setText (title.isEmpty() ? defaultTitle : title, juce::dontSendNotification);
+        slider.textFromValueFunction = toText != nullptr ? std::move (toText) : defaultTextFromValue;
+        slider.valueFromTextFunction = fromText != nullptr ? std::move (fromText) : defaultValueFromText;
+        slider.updateText();
+    }
+    juce::String getTitle() const { return label.getText(); }
 
     void setAccent (juce::Colour c)
     {
@@ -338,8 +351,10 @@ public:
     const juce::String& getParamId() const { return paramId; }
 
 private:
-    juce::String paramId;
+    juce::String paramId, defaultTitle;
     juce::Label label;
+    std::function<juce::String (double)> defaultTextFromValue;
+    std::function<double (const juce::String&)> defaultValueFromText;
     std::unique_ptr<SlideSwitch> toggle;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> buttonAttachment;
@@ -931,7 +946,8 @@ private:
     juce::Colour accent { UIColours::carrier };
 };
 
-// オシレーターの波形（1 周期）と第 1〜8 倍音の大きさ。Analog の Shape・Drive の形を AnalogOperator と同じ計算で描く
+// オシレーターの波形（1 周期）と第 1〜8 倍音の大きさ。AnalogOperator と同じ計算で描く
+//   Analog: Shape・Drive / Digital: Shape の波形と、そのオペレーターのフィードバック（Output Level と EG L1 での大きさ）
 class OscWaveView final : public juce::Component
 {
 public:
@@ -939,27 +955,66 @@ public:
     {
         float shape = 0.0f, drive = 0.0f;
         bool digital = false;
-        bool operator== (const Settings& o) const { return shape == o.shape && drive == o.drive && digital == o.digital; }
+        int level = 99, l1 = 99;  // Digital のフィードバックの強さ（出力の大きさで効き方が変わる）
+        bool operator== (const Settings& o) const
+        {
+            return shape == o.shape && drive == o.drive && digital == o.digital && level == o.level && l1 == o.l1;
+        }
         bool operator!= (const Settings& o) const { return ! (*this == o); }
     };
     static constexpr int kSamples = 256, kHarmonics = 8;
     static constexpr float kFloorDb = -60.0f;
 
-    // 位相 p での値（Digital はサイン波）
+    // 位相 p での値（フィードバックなし）
     static float valueAt (const Settings& s, double p)
     {
-        return s.digital ? (float) std::sin (juce::MathConstants<double>::twoPi * p) : AnalogOperator::waveAt (p, s.shape, s.drive);
+        return s.digital ? AnalogOperator::digitalWaveAt (p, s.shape) : AnalogOperator::waveAt (p, s.shape, s.drive);
     }
+
+    // Digital のフィードバックをかけたときの出力の大きさ（Output Level と EG L1。キースケーリング・ベロシティは入れない）
+    static double digitalAmp (const Settings& s)
+    {
+        const int outLevel = DX7::scaleOutLevel (s.level) << 5;
+        const int actual = ((DX7::scaleOutLevel (s.l1) >> 1) << 6) + outLevel - 4256;
+        return std::exp2 ((std::max (16, actual) - 3840.0) / 256.0);
+    }
+
+    // 1 周期を kSamples 点で。Digital のフィードバックは、1 周期 kSamples サンプルとして数周期回して落ち着いた形
+    static std::array<float, kSamples> cycle (const Settings& s)
+    {
+        std::array<float, kSamples> out {};
+        if (! (s.digital && s.drive > 0.0f))
+        {
+            for (int i = 0; i < kSamples; ++i)
+                out[(size_t) i] = valueAt (s, (double) i / kSamples);
+            return out;
+        }
+        const double amp = digitalAmp (s), fbIdx = DX7::selfFeedbackIndex (s.drive);
+        float h0 = 0.0f, h1 = 0.0f;
+        for (int c = 0; c < 8; ++c)
+            for (int i = 0; i < kSamples; ++i)
+            {
+                double p = (double) i / kSamples + 0.5 * (h0 + h1) * fbIdx / juce::MathConstants<double>::twoPi;
+                p -= std::floor (p);
+                const float y = (float) (AnalogOperator::digitalWaveAt (p, s.shape) * amp);
+                h1 = h0;
+                h0 = y;
+                out[(size_t) i] = (float) (y / amp);
+            }
+        return out;
+    }
+
     // 第 n 倍音の大きさ（基音との比、dB）。1 周期を kSamples 点で DFT
     static std::array<float, kHarmonics> harmonicsDb (const Settings& s)
     {
+        const auto wave = cycle (s);
         std::array<double, kHarmonics> mag {};
         for (int h = 1; h <= kHarmonics; ++h)
         {
             double re = 0.0, im = 0.0;
             for (int i = 0; i < kSamples; ++i)
             {
-                const double p = (double) i / kSamples, v = valueAt (s, p);
+                const double p = (double) i / kSamples, v = wave[(size_t) i];
                 re += v * std::cos (juce::MathConstants<double>::twoPi * h * p);
                 im += v * std::sin (juce::MathConstants<double>::twoPi * h * p);
             }
@@ -976,6 +1031,7 @@ public:
         if (s != settings || ! ready)
         {
             settings = s;
+            shown = cycle (s);
             harmonics = harmonicsDb (s);
             ready = true;
             repaint();
@@ -1003,9 +1059,12 @@ public:
         const auto box = getLocalBounds().toFloat().reduced (2.0f, 1.0f);
         g.setColour (UIColours::background);
         g.fillRoundedRectangle (box, 4.0f);
-        const float alpha = settings.digital ? 0.45f : 1.0f;
+        const float alpha = 1.0f;
 
-        // 波形
+        // 波形（Digital の波形は実効値をそろえてあるので、山が 1 を超えることがある → 一番高い山に合わせる）
+        float peak = 1.0f;
+        for (float v : shown)
+            peak = std::max (peak, std::abs (v));
         const auto w = waveArea();
         g.setColour (UIColours::track.withAlpha (0.5f));
         g.drawHorizontalLine ((int) std::round (w.getCentreY()), w.getX(), w.getRight());
@@ -1013,7 +1072,7 @@ public:
         for (int i = 0; i <= kSamples; ++i)
         {
             const float x = w.getX() + w.getWidth() * (float) i / kSamples;
-            const float y = w.getCentreY() - valueAt (settings, (double) i / kSamples) * w.getHeight() * 0.5f;
+            const float y = w.getCentreY() - shown[(size_t) (i % kSamples)] / peak * w.getHeight() * 0.5f;
             i == 0 ? wave.startNewSubPath (x, y) : wave.lineTo (x, y);
         }
         g.setColour (accent.withAlpha (alpha));
@@ -1042,6 +1101,7 @@ public:
 
 private:
     Settings settings;
+    std::array<float, kSamples> shown {};  // 描く 1 周期
     std::array<float, kHarmonics> harmonics {};
     bool ready = false;
     juce::Colour accent { UIColours::modulator };

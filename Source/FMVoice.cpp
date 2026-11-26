@@ -149,6 +149,8 @@ void FMVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, int p
     const int midiVelocity = juce::jlimit (0, 127, juce::roundToInt (vel * 127.0f));
     startExpression (s, pitchWheel);
     s.fbHist[0] = s.fbHist[1] = 0.0f;
+    for (auto& h : s.selfFb)
+        h[0] = h[1] = 0.0f;
     s.lfoDelayState = 0.0;
     feed.lfo.keyDown();
     s.pitchEnv.setParameters (params.pegRates, params.pegLevels);
@@ -350,7 +352,16 @@ bool FMVoice::render (VoiceState& st, juce::AudioBuffer<float>& out, int startSa
                 if (o.digital)
                 {
                     // デジタル: 変調指数(rad)をそのまま位相に足す（DX7と同じ位相変調）
-                    y = st.ops[ui].tickPM (hz * invSr, devIdx + fb) * amp;
+                    double pm = devIdx + fb;
+                    if (o.drive > 0.0f)  // このオペレーター専用のフィードバック（全体の Feedback と同じ計算）
+                        pm += 0.5 * (st.selfFb[ui][0] + st.selfFb[ui][1]) * DX7::selfFeedbackIndex (o.drive);
+                    y = (o.shape > 0.0f ? st.ops[ui].tickPMShaped (hz * invSr, pm, o.shape)
+                                        : st.ops[ui].tickPM (hz * invSr, pm)) * amp;
+                    if (o.drive > 0.0f)
+                    {
+                        st.selfFb[ui][1] = st.selfFb[ui][0];
+                        st.selfFb[ui][0] = y;
+                    }
                 }
                 else
                 {

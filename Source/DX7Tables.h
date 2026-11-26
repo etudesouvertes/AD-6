@@ -84,4 +84,10 @@ inline double feedbackIndex (int fb)
 {
     return fb <= 0 ? 0.0 : kMaxModIndex * std::exp2 (fb - 8);
 }
+
+// Digital オペレーター専用のフィードバック（つまみ 0〜1 = Feedback 0〜7 と同じ尺度、途中も連続）
+inline double selfFeedbackIndex (float amount)
+{
+    return amount <= 0.0f ? 0.0 : kMaxModIndex * std::exp2 (amount * 7.0 - 8.0);
+}
 } // namespace DX7

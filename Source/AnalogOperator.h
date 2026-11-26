@@ -59,6 +59,44 @@ public:
         return (float) std::sin (juce::MathConstants<double>::twoPi * p + phaseOffset);
     }
 
+    // デジタルで Shape を使うとき: 位相変調をかけて digitalWaveAt を読む
+    float tickPMShaped (double inc, double phaseOffset, float shape)
+    {
+        double p = phase + phaseOffset / juce::MathConstants<double>::twoPi;
+        phase += inc;
+        phase -= std::floor (phase);
+        p -= std::floor (p);
+        return digitalWaveAt (p, shape);
+    }
+
+    // Digital の波形。shape 0〜2 で Sine → Half → Alt → Alt Abs → Quarter を 0.5 ずつの間隔で順に混ぜる。
+    // どれも直流を除き、実効値をサイン波にそろえる（回しても音量と変調の深さが大きく変わらない）
+    static float digitalWaveAt (double p, float shape)
+    {
+        const double x = juce::jlimit (0.0, 4.0, (double) shape * 2.0);
+        const int k = std::min (3, (int) x);
+        const double t = x - k;
+        const double a = digitalBasic (k, p);
+        return (float) (t <= 0.0 ? a : a + (digitalBasic (k + 1, p) - a) * t);
+    }
+
+    // 混ぜる元の 5 つの波形（0 Sine, 1 Half, 2 Alt, 3 Alt Abs, 4 Quarter）
+    static double digitalBasic (int k, double p)
+    {
+        constexpr double pi = juce::MathConstants<double>::pi;
+        const double twoPi = 2.0 * pi;
+        // Half と Alt Abs: 平均 1/π、2 乗平均 1/4 → 実効値をサイン波（1/√2）にそろえる係数
+        const double offsetScale = std::sqrt (0.5 / (0.25 - 1.0 / (pi * pi)));
+        switch (k)
+        {
+            case 1:  return ((p < 0.5 ? std::sin (twoPi * p) : 0.0) - 1.0 / pi) * offsetScale;
+            case 2:  return (p < 0.5 ? std::sin (2.0 * twoPi * p) : 0.0) * std::sqrt (2.0);
+            case 3:  return ((p < 0.5 ? std::abs (std::sin (2.0 * twoPi * p)) : 0.0) - 1.0 / pi) * offsetScale;
+            case 4:  return (p < 0.25 ? std::sin (twoPi * p) : (p >= 0.5 && p < 0.75) ? -std::sin (twoPi * (p - 0.5)) : 0.0) * std::sqrt (2.0);
+            default: return std::sin (twoPi * p);
+        }
+    }
+
     // inc: 1サンプルあたりの位相増分（周波数 / サンプルレート）。負の値も可
     // phaseOffset: 波形の読み出し位置のずれ（ラジアン）。位相フィードバックに使う
     float tick (double inc, float shape, float drive, double phaseOffset = 0.0)

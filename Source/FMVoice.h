@@ -19,7 +19,7 @@ struct OpParams
     int rateScale = 0, breakPoint = 39, leftDepth = 0, rightDepth = 0, leftCurve = 0, rightCurve = 0;
     float shape = 0.0f, drive = 0.0f;
     bool enabled = true;  // Off なら出力0（キャリアは無音、モジュレーターは変調なし）
-    bool digital = false; // true: DX7方式（純粋なサイン波＋位相変調、Drift/Shape/Drive なし）
+    bool digital = false; // true: DX7方式（位相変調、Drift なし。Shape は波形、Drive はそのオペレーターのフィードバック）
 };
 
 // ブロックごとに読み出すパラメーターの値
@@ -88,6 +88,7 @@ struct VoiceState
     DX7PitchEnvelope pitchEnv;
     std::array<int, 6> levelScaling {}, velOffset {}, rateScaling {};
     float fbHist[2] {};
+    float selfFb[6][2] {};  // Digital オペレーター専用のフィードバック（直前 2 サンプル）
     int playedNote = 60;   // トランスポーズ後のノート番号
     int pitchWheel = 8192;  // 0〜16383（中央 8192）。幅は描くときに掛ける
     double lfoDelayState = 0.0;  // LFOディレイの進み（0〜1、発音ごとにリセット）
