@@ -49,11 +49,33 @@ inline constexpr std::array<Def, count> defs { {
     { "leftCurve",  "Left Curve",    "L Curve", Kind::Choice, 0,  3, 0, "-LIN|-EXP|+EXP|+LIN" },
     { "rightCurve", "Right Curve",   "R Curve", Kind::Choice, 0,  3, 0, "-LIN|-EXP|+EXP|+LIN" },
     { "ams",        "Amp Mod Sens",  "AMS",     Kind::Int,    0,  3, 0, nullptr },
-    { "shape",      "Shape (Sin-Tri)", "Sin-Tri", Kind::Float, 0, 1, 0, nullptr },
+    { "shape",      "Shape",         "Shape",   Kind::Float,  0,  2, 0, nullptr },  // 0 = Sin, 1 = Tri, 2 = Saw
     { "drive",      "Drive",         "Drive",   Kind::Float,  0,  1, 0, nullptr },
     { "on",         "On",            "On",      Kind::Bool,   0,  1, 1, nullptr },
     { "osc",        "Osc Type",      "Osc",     Kind::Choice, 0,  1, 0, "Analog|Digital" },
 } };
+
+// Shape の表示: 0 = Sin、1 = Tri、2 = Saw。途中は次の波形へ何 % 近づいたか（"Tri 40%" = サイン波から三角波へ 40%）
+inline juce::String shapeText (float v)
+{
+    const int pct = juce::roundToInt (juce::jlimit (0.0f, 2.0f, v) * 100.0f);
+    if (pct == 0)   return "Sin";
+    if (pct == 100) return "Tri";
+    if (pct == 200) return "Saw";
+    return (pct < 100 ? "Tri " + juce::String (pct) : "Saw " + juce::String (pct - 100)) + "%";
+}
+
+inline float shapeFromText (const juce::String& text)
+{
+    const auto t = text.trim().toLowerCase();
+    if (t.startsWith ("sin")) return 0.0f;
+    if (t == "tri") return 1.0f;
+    if (t == "saw") return 2.0f;
+    const float pct = t.retainCharacters ("0123456789.").getFloatValue() / 100.0f;
+    if (t.startsWith ("tri")) return juce::jlimit (0.0f, 1.0f, pct);
+    if (t.startsWith ("saw")) return juce::jlimit (1.0f, 2.0f, 1.0f + pct);
+    return juce::jlimit (0.0f, 2.0f, t.getFloatValue());
+}
 
 inline juce::String id (int op, Index p) { return "op" + juce::String (op + 1) + "_" + defs[(size_t) p].suffix; }
 

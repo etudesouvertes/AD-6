@@ -2026,7 +2026,7 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         };
         juce::String detail;
         bool allMatch = true;
-        for (const auto [sh, dr] : { std::pair<float, float> { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.5f, 0.6f } })
+        for (const auto [sh, dr] : { std::pair<float, float> { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.5f, 0.6f }, { 1.6f, 0.0f }, { 1.5f, 0.4f } })
         {
             const double e = measure (sh, dr);
             allMatch = allMatch && e < 0.02;
@@ -2045,6 +2045,108 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
                 juce::String (hs[2], 1) + " -> " + juce::String (hd[2], 1) + " dB");
         report (U ("Digital は Shape・Drive によらずサイン波"),
                 hdig[2] <= OW::kFloorDb && std::abs (OW::valueAt (digital, 0.25) - 1.0f) < 1.0e-6f, "");
+
+        // Shape を のこぎり波（2）まで広げた
+        {
+            // 三角波（1）の前後でつながる
+            double jump = 0.0;
+            for (int i = 0; i < 1000; ++i)
+            {
+                const double q = i / 1000.0;
+                jump = std::max (jump, (double) std::abs (AnalogOperator::waveAt (q, 1.0f, 0.0f) - AnalogOperator::waveAt (q, 1.0001f, 0.0f)));
+            }
+            const float z = AnalogOperator::waveAt (0.0, 2.0f, 0.0f), quarter = AnalogOperator::waveAt (0.25, 2.0f, 0.0f);
+            OW::Settings saw;
+            saw.shape = 2.0f;
+            const auto hsaw = OW::harmonicsDb (saw);
+            double worst = 0.0;
+            for (int h = 2; h <= OW::kHarmonics; ++h)
+                worst = std::max (worst, std::abs (hsaw[(size_t) h - 1] - juce::Decibels::gainToDecibels (1.0 / h)));
+            OW::Settings tri;
+            tri.shape = 1.0f;
+            OW::Settings mid;
+            mid.shape = 1.5f;
+            const auto htri = OW::harmonicsDb (tri), hmid = OW::harmonicsDb (mid);
+            report (U ("Shape: 1（三角波）の前後でつながり、2 はのこぎり波（p = 0 で 0 から上る、倍音はおよそ 1/n）、途中で偶数倍音が出てくる"),
+                    jump < 0.001 && std::abs (z) < 1.0e-6f && std::abs (quarter - 0.5f) < 1.0e-6f && worst < 1.0
+                        && htri[1] <= OW::kFloorDb && hmid[1] > -40.0f,
+                    U ("つなぎ目 ") + juce::String (jump, 5) + U (" / 1/n からのずれ最大 ") + juce::String (worst, 2) + U (" dB / 第 2 倍音: Tri ")
+                        + juce::String (htri[1], 1) + ", 1.5 " + juce::String (hmid[1], 1) + " dB");
+
+            // 高い音での折り返し: 2090 Hz（48 kHz で 4800 点にちょうど 209 周期）の倍音でない成分の量を、緩めない場合と比べる
+            auto aliasDb = [] (bool soften)
+            {
+                const int N = 4800, cycles = 209;
+                const double sr = 48000.0, inc = cycles / (double) N;
+                std::vector<double> x ((size_t) N);
+                for (int i = 0; i < N; ++i)
+                {
+                    double q = 0.1 + i * inc;
+                    q -= std::floor (q);
+                    x[(size_t) i] = AnalogOperator::waveAt (q, 2.0f, 0.0f, soften ? inc : 0.0);
+                }
+                double total = 0.0;
+                for (double v : x)
+                    total += v * v;
+                double harm = 0.0;
+                for (int h = 0; h * cycles <= N / 2; ++h)
+                {
+                    double re = 0.0, im = 0.0;
+                    for (int i = 0; i < N; ++i)
+                    {
+                        const double w = juce::MathConstants<double>::twoPi * h * cycles * i / N;
+                        re += x[(size_t) i] * std::cos (w);
+                        im += x[(size_t) i] * std::sin (w);
+                    }
+                    harm += (h == 0 || h * cycles * 2 == N ? 1.0 : 2.0) * (re * re + im * im) / N;
+                }
+                juce::ignoreUnused (sr);
+                return juce::Decibels::gainToDecibels (std::sqrt (std::max (1.0e-20, total - harm) / total));
+            };
+            const double naive = aliasDb (false), soft = aliasDb (true);
+            report (U ("のこぎり波の折り返し（2090 Hz）: 下りを緩めると減る"), soft < naive - 3.0,
+                    U ("緩めない ") + juce::String (naive, 1) + U (" dB → 緩める ") + juce::String (soft, 1) + " dB");
+
+            // 表示と、文字からの読み取り
+            const bool text = OpParam::shapeText (0.0f) == "Sin" && OpParam::shapeText (1.0f) == "Tri" && OpParam::shapeText (2.0f) == "Saw"
+                           && OpParam::shapeText (0.4f) == "Tri 40%" && OpParam::shapeText (1.25f) == "Saw 25%"
+                           && OpParam::shapeFromText ("Saw") == 2.0f && std::abs (OpParam::shapeFromText ("Saw 25%") - 1.25f) < 1.0e-6f
+                           && std::abs (OpParam::shapeFromText ("Tri 40%") - 0.4f) < 1.0e-6f && std::abs (OpParam::shapeFromText ("1.5") - 1.5f) < 1.0e-6f;
+            auto* prm = fm.apvts.getParameter ("op1_shape");
+            report (U ("Shape の表示: Sin / Tri 40% / Tri / Saw 25% / Saw、範囲は 0〜2、つまみの名前は Shape"),
+                    text && prm != nullptr && prm->getName (32).endsWith ("Shape")
+                        && std::abs (fm.apvts.getParameterRange ("op1_shape").end - 2.0f) < 1.0e-6f
+                        && prm->getText (prm->convertTo0to1 (1.4f), 32) == "Saw 40%",
+                    prm != nullptr ? prm->getName (32) + " / " + prm->getText (prm->convertTo0to1 (1.4f), 32) : juce::String());
+
+            // FM と Drive を掛けても音が壊れない（のこぎり波のキャリアを、のこぎり波のモジュレーターで深く変調、高い音も）
+            fm.initVoice();
+            setParamValue (fm, "algorithm", 0.0f);
+            for (int op = 1; op <= 6; ++op)
+            {
+                setParamValue (fm, ("op" + juce::String (op) + "_shape").toRawUTF8(), 2.0f);
+                setParamValue (fm, ("op" + juce::String (op) + "_drive").toRawUTF8(), 0.7f);
+                setParamValue (fm, ("op" + juce::String (op) + "_level").toRawUTF8(), 99.0f);
+            }
+            setParamValue (fm, "feedback", 7.0f);
+            const auto sawBuf = renderNotes (fm, { 36, 60, 96, 108 }, 0.5, 0.3);
+            bool finite = true;
+            for (int ch = 0; ch < sawBuf.getNumChannels(); ++ch)
+                for (int i = 0; i < sawBuf.getNumSamples(); ++i)
+                    finite = finite && std::isfinite (sawBuf.getSample (ch, i));
+            const float sawPeak = sawBuf.getMagnitude (0, sawBuf.getNumSamples());
+            report (U ("のこぎり波で深い FM・Drive・FB 最大・高い音でも、値が壊れず大きくなりすぎない"), finite && sawPeak > 0.01f && sawPeak < 1.5f,
+                    "peak " + juce::String (sawPeak, 3));
+            fm.initVoice();
+            setParamValue (fm, "op1_shape", 2.0f);
+            setParamValue (fm, "op2_shape", 1.4f);
+            setParamValue (fm, "op3_shape", 1.0f);
+            setParamValue (fm, "op4_shape", 0.4f);
+            setParamValue (fm, "op5_shape", 1.8f);
+            setParamValue (fm, "op5_drive", 0.5f);
+            snapshot (fm, outDir, "osc_saw", 0);
+            fm.initVoice();
+        }
 
         fm.initVoice();
         setParamValue (fm, "op2_osc", 1.0f);

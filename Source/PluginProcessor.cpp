@@ -228,7 +228,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout DiapasonProcessor::createLay
                     }
                     break;
                 case OpParam::Kind::Float:
-                    g->addChild (makeFloat (id, prefix + d.name, { d.min, d.max, 0.001f }, def));
+                    if (p == OpParam::shape)
+                        g->addChild (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, prefix + d.name, NormalisableRange<float> { d.min, d.max, 0.001f }, def,
+                                         AudioParameterFloatAttributes()
+                                             .withStringFromValueFunction ([] (float v, int) { return OpParam::shapeText (v); })
+                                             .withValueFromStringFunction ([] (const String& t) { return OpParam::shapeFromText (t); })));
+                    else
+                        g->addChild (makeFloat (id, prefix + d.name, { d.min, d.max, 0.001f }, def));
                     break;
                 case OpParam::Kind::Bool:
                     g->addChild (std::make_unique<AudioParameterBool> (ParameterID { id, 1 }, prefix + d.name, def > 0.5f));

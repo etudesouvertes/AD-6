@@ -1143,7 +1143,7 @@ void DiapasonEditor::updateOperatorColours()
             for (size_t i = 0; i < opKnobs[pg][op].size(); ++i)
             {
                 auto& k = opKnobs[pg][op][i];
-                // デジタルでは Sin-Tri / Drive は効かないので薄く
+                // デジタルでは Shape / Drive は効かないので薄く
                 const bool analogOnly = pg == 0 && (kMainPage[i] == shape || kMainPage[i] == drive);
                 k->setAccent (isCarrier ? UIColours::carrier : UIColours::modulator);
                 k->setAlpha (on && ! (digital && analogOnly) ? 1.0f : 0.35f);
