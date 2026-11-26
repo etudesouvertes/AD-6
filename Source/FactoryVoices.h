@@ -8,13 +8,16 @@
 #include <vector>
 
 // 同梱の音色（リポジトリの Voices/Factory/*.hfm をプラグインに埋め込んだもの）
-//   起動時に Voices\Factory へ書き出す。書き出した音色の名前は settings.json の "factoryVoices" に覚えておき、
-//   2 回目からは書き出さない（消した音色は戻らない、手を加えた音色は上書きしない）。
-//   追加リリースで増えた音色だけを足す。同じ名前のファイルがすでにあるときは書き出さずに済んだことにする。
+//   起動時に Voices\Factory へ書き出す。Factory は同梱の音色の置き場所で、更新で上書きする:
+//   - 音色ごとに、最後に書き出した版の指紋を settings.json の "factoryVoiceVersions" に覚えておく
+//   - 同梱の版が変わった音色は、ユーザーが手を加えていても上書きする（直した音色は別のバンクに保存してもらう）
+//   - 版が変わっていない音色には触れない。消した音色（ごみ箱に入る）は戻さない
+//   - 新しく増えた音色は書き出す
 namespace FactoryVoices
 {
 inline constexpr const char* kBank = "Factory";
-inline constexpr const char* kSettingsKey = "factoryVoices";
+inline constexpr const char* kVersionsKey = "factoryVoiceVersions";  // { ファイル名: 指紋 }
+inline constexpr const char* kSettingsKey = "factoryVoices";         // 以前の記録（書き出した名前だけ）。移行のときに読む
 
 struct Item
 {
@@ -40,29 +43,67 @@ inline std::vector<Item> embedded()
     return items;
 }
 
-// 書き出した数を返す（書き出せなかった音色は覚えないので、次の起動でもう一度試す）
+// 同梱の音色を置くフォルダー（音色のフォルダーを変えても、既定の場所）
+inline juce::File folder() { return VoiceFile::standardFolder().getChildFile (kBank); }
+
+// Factory の中のファイルか（保存するときの確認に使う）
+inline bool contains (const juce::File& file)
+{
+    return file != juce::File() && (file == folder() || file.isAChildOf (folder()));
+}
+
+// 中身の指紋（64 ビットの FNV-1a を 16 進で）
+inline juce::String fingerprint (const void* data, size_t size)
+{
+    juce::uint64 h = 14695981039346656037ull;
+    for (size_t i = 0; i < size; ++i)
+    {
+        h ^= (juce::uint64) static_cast<const juce::uint8*> (data)[i];
+        h *= 1099511628211ull;
+    }
+    return juce::String::toHexString ((juce::int64) h).paddedLeft ('0', 16);
+}
+
+inline bool sameContent (const juce::File& f, const Item& item)
+{
+    juce::MemoryBlock mb;
+    return f.loadFileAsData (mb) && mb.getSize() == (size_t) item.size && std::memcmp (mb.getData(), item.data, (size_t) item.size) == 0;
+}
+
+// 書き出した（上書きした）数を返す。書き出せなかった音色は覚えないので、次の起動でもう一度試す
 inline int install (const std::vector<Item>& items)
 {
-    auto done = AppSettings::getStringArray (kSettingsKey);
-    const auto dir = VoiceFile::standardFolder().getChildFile (kBank);  // 音色のフォルダーを変えても、既定の場所に
+    const auto stored = AppSettings::read().getProperty (kVersionsKey, {});
+    auto* versions = new juce::DynamicObject();
+    if (auto* o = stored.getDynamicObject())
+        for (const auto& p : o->getProperties())
+            versions->setProperty (p.name, p.value);
+    juce::var versionsVar (versions);
+    const auto legacy = AppSettings::getStringArray (kSettingsKey);
+    const auto dir = folder();
     int written = 0;
-    bool changed = false;
     for (const auto& item : items)
     {
-        if (done.contains (item.fileName))
-            continue;
+        const auto print = fingerprint (item.data, (size_t) item.size);
+        const juce::Identifier key (item.fileName);
+        const bool known = versions->hasProperty (key) || legacy.contains (item.fileName);  // 前に書き出したことがある
+        if (versions->getProperty (key).toString() == print)
+            continue;  // 版が変わっていない
         const auto f = dir.getChildFile (item.fileName);
-        if (! f.existsAsFile())
+        if (known && ! f.existsAsFile())
+        {
+            versions->setProperty (key, print);  // 消した音色は戻さない
+            continue;
+        }
+        if (! sameContent (f, item))
         {
             if (! dir.createDirectory() || ! f.replaceWithData (item.data, (size_t) item.size))
                 continue;
             ++written;
         }
-        done.add (item.fileName);
-        changed = true;
+        versions->setProperty (key, print);
     }
-    if (changed)
-        AppSettings::setStringArray (kSettingsKey, done);
+    AppSettings::setValue (kVersionsKey, versionsVar);  // 変わっていなければ書かない
     return written;
 }
 

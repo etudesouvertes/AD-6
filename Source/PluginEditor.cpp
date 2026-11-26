@@ -808,7 +808,8 @@ void DiapasonEditor::chooseSyxFile()
 void DiapasonEditor::saveVoice()
 {
     const auto file = processor.getVoiceFile();
-    if (file == juce::File() || ! file.getParentDirectory().isDirectory())
+    // Factory の音色は更新で上書きされるので、そのまま上書きせず「名前を付けて保存」を開く（Factory だと知らせる）
+    if (file == juce::File() || ! file.getParentDirectory().isDirectory() || FactoryVoices::contains (file))
     {
         saveVoiceAs();
         return;
@@ -887,7 +888,7 @@ void DiapasonEditor::confirmDiscard (const juce::String& saveText, const juce::S
 void DiapasonEditor::saveThen (std::function<void()> action, std::function<void()> cancelled)
 {
     const auto file = processor.getVoiceFile();
-    if (file != juce::File() && file.getParentDirectory().isDirectory())
+    if (file != juce::File() && file.getParentDirectory().isDirectory() && ! FactoryVoices::contains (file))
     {
         juce::String message;
         const bool ok = processor.saveVoice (file, processor.getVoiceInfo(), message);

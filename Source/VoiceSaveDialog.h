@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "UIComponents.h"
 #include "VoiceLibrary.h"
+#include "FactoryVoices.h"
 #include "Lang.h"
 
 // 「名前を付けて保存」の画面（エディター全体に重ねて表示）。名前・カテゴリー・タグ・メモを入力する
@@ -238,7 +239,10 @@ private:
         e.setFont (juce::FontOptions (14.0f));
     }
 
+public:
     juce::File targetFile() const { return folder.getChildFile (VoiceFile::fileNameFor (nameEditor.getText())); }
+    juce::String getWarningText() const { return warningLabel.getText(); }  // 確認用ツール向け
+private:
 
     void updateSaveButton()
     {
@@ -248,10 +252,16 @@ private:
         saveButton.setEnabled (hasName);
         using Lang::tr;
         saveButton.setButtonText (clash && confirmOverwrite ? tr ("上書きする", "Overwrite") : tr ("保存", "Save"));
-        warningLabel.setText (! clash ? juce::String()
-                                      : (confirmOverwrite ? tr ("もう一度押すと上書きします: ", "Press again to overwrite: ")
-                                                          : tr ("同じ名前のファイルがあります: ", "A file with this name exists: "))
-                                            + file.getFileName(),
+        // Factory は更新で上書きされるので、保存先が Factory なら知らせる
+        const auto factory = FactoryVoices::contains (folder)
+                                 ? tr ("Factory は更新で上書きされます。別のバンクに保存してください。",
+                                       "Factory is overwritten by updates. Save to another bank. ")
+                                 : juce::String();
+        warningLabel.setText (factory
+                                  + (! clash ? juce::String()
+                                             : (confirmOverwrite ? tr ("もう一度押すと上書きします: ", "Press again to overwrite: ")
+                                                                 : tr ("同じ名前のファイルがあります: ", "A file with this name exists: "))
+                                                   + file.getFileName()),
                               juce::dontSendNotification);
     }
 

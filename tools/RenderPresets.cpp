@@ -3737,6 +3737,39 @@ bool libraryTest (DiapasonProcessor& fm, const juce::File& outDir)
     confirm.pressDiscard();
     report (U (".syx: 破棄なら切り替える"), fm.getBankVoiceIndex() == 1 && ! fm.isVoiceModified(), juce::String (fm.getBankVoiceIndex()));
 
+    {
+        // Factory の音色: 上書き保存は「名前を付けて保存」を開き、更新で上書きされることを知らせる
+        const auto factoryFile = FactoryVoices::folder().getChildFile ("Factory Test.hfm");
+        VoiceFile::Info fi;
+        fi.name = "Factory Test";
+        fm.saveVoice (factoryFile, fi, msg);
+        const auto before = factoryFile.loadFileAsString();
+        fm.loadVoice (factoryFile, msg);
+        setParamValue (fm, "op1_r1", 4.0f);
+        auto& saveDlg = ed.getSaveDialog();
+        ed.saveVoice();
+        const bool asked = saveDlg.isVisible() && saveDlg.getWarningText().contains ("Factory")
+                           && factoryFile.loadFileAsString() == before;
+        const auto warning = saveDlg.getWarningText();
+        png = outDir.getChildFile ("editor_factory_save.png");
+        png.deleteFile();
+        if (auto os = png.createOutputStream())
+            juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()), *os);
+        std::cout << "PNG: " << png.getFullPathName() << "\n";
+        ed.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+        ed.openVoiceWithConfirm (bigBrass);
+        confirm.pressSave();  // 「保存してから開く」も、Factory には上書きしない
+        const bool viaConfirm = saveDlg.isVisible() && factoryFile.loadFileAsString() == before && fm.getVoiceInfo().name == "Factory Test";
+        ed.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+        report (U ("Factory の音色の上書き保存は「名前を付けて保存」を開き、Factory は更新で上書きされると知らせる（確認の「保存して…」も同じ）"),
+                asked && viaConfirm && ! saveDlg.isVisible(), warning);
+        fm.loadVoice (bigBrass, msg);
+        setParamValue (fm, "op1_r1", 6.0f);
+        ed.saveVoice();
+        report (U ("Factory 以外の音色はそのまま上書き保存"), ! saveDlg.isVisible() && ! fm.isVoiceModified(), "");
+        FactoryVoices::folder().deleteRecursively();
+    }
+
     fm.editorBeingDeleted (editor.get());
     editor.reset();
 
@@ -4313,7 +4346,7 @@ bool auditionVoices (DiapasonProcessor& fm, const juce::File& inDir, const juce:
     return ok;
 }
 
-// 同梱の音色の書き出し（初回だけ・消した音色は戻さない・手を加えた音色は上書きしない・追加分だけ足す）
+// 同梱の音色の書き出し（版が変わった音色は上書き・変わっていない音色には触れない・消した音色は戻さない・増えた音色は足す）
 bool factoryVoicesTest (const juce::File& outDir)
 {
     bool ok = true;
@@ -4328,37 +4361,63 @@ bool factoryVoicesTest (const juce::File& outDir)
     root.createDirectory();
     VoiceFile::folderOverride() = root.getChildFile ("Voices");
     AppSettings::fileOverride() = root.getChildFile ("settings.json");
-    const auto dir = VoiceFile::defaultFolder().getChildFile (FactoryVoices::kBank);
+    const auto dir = FactoryVoices::folder();
+    auto text = [&] (const char* name) { return dir.getChildFile (name).loadFileAsString(); };
+    auto versions = [] { return juce::JSON::toString (AppSettings::read().getProperty (FactoryVoices::kVersionsKey, {}), true); };
 
-    const char* a = "{\"name\": \"A\"}";
-    const char* b = "{\"name\": \"B\"}";
-    const char* c = "{\"name\": \"C\"}";
-    const char* d = "{\"name\": \"D\"}";
     using Item = FactoryVoices::Item;
-    std::vector<Item> items { { "A.hfm", a, (int) strlen (a) }, { "B.hfm", b, (int) strlen (b) } };
+    auto item = [] (const char* name, const char* data) { return Item { name, data, (int) strlen (data) }; };
+    std::vector<Item> v1 { item ("A.hfm", "A1"), item ("B.hfm", "B1"), item ("C.hfm", "C1") };
 
-    int n = FactoryVoices::install (items);
-    report (U ("初回は全部書き出す"), n == 2 && dir.getChildFile ("A.hfm").loadFileAsString() == a && dir.getChildFile ("B.hfm").existsAsFile(),
+    int n = FactoryVoices::install (v1);
+    report (U ("初回は全部書き出し、音色ごとに版の指紋を覚える"),
+            n == 3 && text ("A.hfm") == "A1" && text ("C.hfm") == "C1"
+                && AppSettings::read().getProperty (FactoryVoices::kVersionsKey, {}).getProperty ("B.hfm", {}).toString()
+                       == FactoryVoices::fingerprint ("B1", 2),
+            juce::String (n) + " / " + versions());
+    const auto settingsTime = AppSettings::file().getLastModificationTime();
+    n = FactoryVoices::install (v1);
+    report (U ("2 回目は何もしない（設定も書き直さない）"), n == 0 && AppSettings::file().getLastModificationTime() == settingsTime, juce::String (n));
+
+    // 手を加えた音色: 版が変わらなければ残す
+    dir.getChildFile ("A.hfm").replaceWithText ("A edited");
+    dir.getChildFile ("B.hfm").replaceWithText ("B edited");
+    dir.getChildFile ("C.hfm").deleteFile();
+    n = FactoryVoices::install (v1);
+    report (U ("版が変わっていなければ、手を加えた音色はそのまま、消した音色も戻さない"),
+            n == 0 && text ("A.hfm") == "A edited" && text ("B.hfm") == "B edited" && ! dir.getChildFile ("C.hfm").exists(), juce::String (n));
+
+    // 新しい版: A だけ変わり、C（消した）も変わり、D が増えた
+    std::vector<Item> v2 { item ("A.hfm", "A2"), item ("B.hfm", "B1"), item ("C.hfm", "C2"), item ("D.hfm", "D1") };
+    n = FactoryVoices::install (v2);
+    report (U ("新しい版: 変わった音色は手を加えていても上書き、変わっていない音色はそのまま、消した音色は戻さない、増えた音色は足す"),
+            n == 2 && text ("A.hfm") == "A2" && text ("B.hfm") == "B edited" && ! dir.getChildFile ("C.hfm").exists() && text ("D.hfm") == "D1",
             juce::String (n));
-    report (U ("書き出した名前を設定に覚える"), AppSettings::getStringArray (FactoryVoices::kSettingsKey).joinIntoString (",") == "A.hfm,B.hfm",
-            AppSettings::getStringArray (FactoryVoices::kSettingsKey).joinIntoString (","));
-    n = FactoryVoices::install (items);
-    report (U ("2 回目は何もしない"), n == 0, juce::String (n));
+    n = FactoryVoices::install (v2);
+    report (U ("同じ版でもう一度起動しても何もしない"), n == 0 && ! dir.getChildFile ("C.hfm").exists(), juce::String (n));
 
-    dir.getChildFile ("A.hfm").deleteFile();
-    dir.getChildFile ("B.hfm").replaceWithText ("edited");
-    n = FactoryVoices::install (items);
-    report (U ("消した音色は戻さず、手を加えた音色は上書きしない"),
-            n == 0 && ! dir.getChildFile ("A.hfm").exists() && dir.getChildFile ("B.hfm").loadFileAsString() == "edited", juce::String (n));
+    // 以前の記録（書き出した名前だけ）からの移行
+    root.getChildFile ("Voices").deleteRecursively();
+    root.getChildFile ("settings.json").deleteFile();
+    dir.createDirectory();
+    dir.getChildFile ("A.hfm").replaceWithText ("A2");      // 同梱と同じ
+    dir.getChildFile ("B.hfm").replaceWithText ("B old");   // 古い版か、手を加えたもの
+    dir.getChildFile ("E.hfm").replaceWithText ("mine");    // 記録にない同じ名前のファイル
+    AppSettings::setStringArray (FactoryVoices::kSettingsKey, { "A.hfm", "B.hfm", "C.hfm" });  // C は消してある
+    std::vector<Item> v3 { item ("A.hfm", "A2"), item ("B.hfm", "B2"), item ("C.hfm", "C2"), item ("E.hfm", "E1") };
+    n = FactoryVoices::install (v3);
+    const auto after = AppSettings::read().getProperty (FactoryVoices::kVersionsKey, {});
+    report (U ("以前の記録から移る: 同じ中身は書かずに記録、違えば上書き、消した音色は戻さない、記録にないファイルも Factory なので上書き"),
+            n == 2 && text ("A.hfm") == "A2" && text ("B.hfm") == "B2" && ! dir.getChildFile ("C.hfm").exists() && text ("E.hfm") == "E1"
+                && after.getProperty ("A.hfm", {}).toString() == FactoryVoices::fingerprint ("A2", 2)
+                && after.getProperty ("C.hfm", {}).toString() == FactoryVoices::fingerprint ("C2", 2),
+            juce::String (n) + " / " + versions());
 
-    dir.getChildFile ("D.hfm").replaceWithText ("mine");
-    items.push_back ({ "C.hfm", c, (int) strlen (c) });
-    items.push_back ({ "D.hfm", d, (int) strlen (d) });
-    n = FactoryVoices::install (items);
-    report (U ("追加分だけ足す（同じ名前の自分のファイルは残す）"),
-            n == 1 && dir.getChildFile ("C.hfm").loadFileAsString() == c && dir.getChildFile ("D.hfm").loadFileAsString() == "mine"
-                && ! dir.getChildFile ("A.hfm").exists(),
-            juce::String (n) + " / " + AppSettings::getStringArray (FactoryVoices::kSettingsKey).joinIntoString (","));
+    // Factory の中かどうか
+    report (U ("Factory の中のファイルを見分ける"),
+            FactoryVoices::contains (dir.getChildFile ("A.hfm")) && FactoryVoices::contains (dir.getChildFile ("Sub/X.hfm"))
+                && ! FactoryVoices::contains (dir.getSiblingFile ("Factory 2").getChildFile ("A.hfm")) && ! FactoryVoices::contains (juce::File()),
+            "");
 
     // 埋め込んだ音色がリポジトリの Voices/Factory と一致し、どれも読める
     const auto repo = juce::File::getCurrentWorkingDirectory().getChildFile ("Voices").getChildFile (FactoryVoices::kBank);

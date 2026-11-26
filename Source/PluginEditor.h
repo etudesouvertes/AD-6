@@ -40,6 +40,8 @@ public:
     void openVoiceWithConfirm (const juce::File& file);
     void chooseBankVoice (int index);
     VoiceConfirmDialog& getConfirmDialog() { return confirmDialog; }
+    VoiceSaveDialog& getSaveDialog() { return saveDialog; }  // 確認用ツール向け
+    void saveVoice();     // つながっている .hfm に上書き（なければ・Factory の音色なら名前を付けて保存）
     void applyLanguage();  // 言語に合わせて文言を入れ直す（切り替えはタイマーで気付いて呼ぶ。テストからも呼ぶ）
     // 画面の拡大率（幅 1200 の配置を基準に、全体を同じ比率で拡大・縮小する）
     static constexpr float kMinScale = 0.6f, kMaxScale = 2.0f;
@@ -72,7 +74,6 @@ private:
     void updateEnvelopeViews();
     void refreshBankBox();
     void chooseSyxFile();
-    void saveVoice();     // つながっている .hfm に上書き（なければ名前を付けて保存）
     void openVoiceFile();
     void updateVoiceLabel();
     void chooseLibraryVoice (const juce::File& file);  // 編集中なら確認を出してから読み込む
