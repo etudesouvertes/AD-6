@@ -29,11 +29,19 @@ target_sources(Diapason
         Source/FMVoice.cpp
         Source/PluginEditor.cpp)
 
+# JUCE に入っている音声ファイルと画像の読み書きのうち、使わないもの（FLAC・Ogg Vorbis・Opus・MP3・WebP など）は外す。
+# 配布物に入る外の部品が減り、ライセンス表記（Packaging/THIRD-PARTY-header.txt）も短くなる
 target_compile_definitions(Diapason
     PUBLIC
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
-        JUCE_VST3_CAN_REPLACE_VST2=0)
+        JUCE_VST3_CAN_REPLACE_VST2=0
+        JUCE_USE_FLAC=0
+        JUCE_USE_OGGVORBIS=0
+        JUCE_USE_OPUS=0
+        JUCE_USE_MP3AUDIOFORMAT=0
+        JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+        JUCE_USE_WEBP=0)
 
 if(MSVC)
     target_compile_options(Diapason PRIVATE /utf-8)

@@ -82,6 +82,7 @@ Diapason は、GNU Affero General Public License 第 3 版（AGPLv3）で公開�
 個別のご質問への回答や、不具合の修正の時期はお約束できません。
 
 ■ ライセンス
+Diapason Copyright (C) 2026 Études ouvertes
 - Diapason: AGPLv3（LICENSE.txt）。無料で使え、改変・再配布もできます。
   改変したものを配るときは、同じ AGPLv3 でソースも公開してください。
 - 本ソフトウェアは無保証です。使ったことによる損害について、作者は責任を負いません。
@@ -173,6 +174,7 @@ The source code, the latest version, bug reports and requests (Issues) are here:
 Individual replies and the timing of fixes cannot be promised.
 
 ■ License
+Diapason Copyright (C) 2026 Études ouvertes
 - Diapason: AGPLv3 (LICENSE.txt). You may use it free of charge, and modify and redistribute it.
   If you distribute a modified version, publish its source code under the same AGPLv3.
 - This software comes with no warranty. The author is not liable for any damage arising from its use.

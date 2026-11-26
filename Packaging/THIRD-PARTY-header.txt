@@ -1,0 +1,16 @@
+Diapason @VERSION@ - third-party components / 使っている部品
+
+Diapason includes the following software. Their licence texts follow.
+Diapason は、次のソフトウェアを含んでいます。各ライセンスの全文は、この後に続きます。
+
+- JUCE 9.0.6 (https://juce.com), used under the GNU Affero General Public License v3 (see LICENSE.txt).
+  JUCE includes the components below, which are compiled into Diapason:
+  - zlib (Zlib licence)
+  - HarfBuzz (MIT-style licence)
+  - SheenBidi (Apache License 2.0)
+  - LunaSVG and PlutoVG (MIT licence)
+  - libpng (libpng licence)
+  - The Independent JPEG Group's JPEG software (IJG licence).
+    This software is based in part on the work of the Independent JPEG Group.
+- VST3 SDK (MIT licence), Copyright (c) 2025, Steinberg Media Technologies GmbH.
+  VST is a registered trademark of Steinberg Media Technologies GmbH.
