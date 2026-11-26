@@ -44,7 +44,7 @@ inline std::vector<Item> embedded()
 inline int install (const std::vector<Item>& items)
 {
     auto done = AppSettings::getStringArray (kSettingsKey);
-    const auto dir = VoiceFile::defaultFolder().getChildFile (kBank);
+    const auto dir = VoiceFile::standardFolder().getChildFile (kBank);  // 音色のフォルダーを変えても、既定の場所に
     int written = 0;
     bool changed = false;
     for (const auto& item : items)

@@ -3557,6 +3557,95 @@ bool organizerTest (DiapasonProcessor& fm, const juce::File& outDir)
 }
 
 // .syx の取り込みの検査
+// 音色のフォルダーを変える（Library の「フォルダーを変更」）
+bool voiceFolderTest (DiapasonProcessor& fm, const juce::File& outDir)
+{
+    bool ok = true;
+    auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
+    auto report = [&] (const juce::String& name, bool pass, const juce::String& detail)
+    {
+        ok &= pass;
+        std::cout << (pass ? "OK  " : "NG  ") << name << ": " << detail << "\n";
+    };
+    const auto root = outDir.getChildFile ("voice_folder");
+    root.deleteRecursively();
+    root.createDirectory();
+    const auto settings = root.getChildFile ("settings.json");
+    AppSettings::fileOverride() = settings;   // 本物の settings.json は使わない
+    VoiceFile::folderOverride() = juce::File();  // 選んだフォルダーを効かせる（本物の Voices には書き込まない）
+    const auto standard = VoiceFile::standardFolder();
+    const auto work = root.getChildFile ("work");
+    work.getChildFile ("Bank1").createDirectory();
+
+    juce::String msg;
+    fm.initVoice();
+    VoiceFile::Info info;
+    info.name = "Folder One";
+    info.category = "Pad";
+    const bool saved = fm.saveVoice (work.getChildFile ("Bank1").getChildFile ("Folder One.hfm"), info, msg);
+    info.name = "Folder Two";
+    const bool saved2 = fm.saveVoice (work.getChildFile ("Folder Two.hfm"), info, msg);
+
+    std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
+    auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
+    ed.setPage (4);
+    auto& lib = ed.getLibrary();
+    report (U ("最初は既定の場所（Documents\\Etudes ouvertes\\Diapason\\Voices）"),
+            VoiceFile::defaultFolder() == standard && standard.getFileName() == "Voices" && VoiceFile::chosenFolder() == juce::File()
+                && lib.folderCaption().isEmpty(),
+            standard.getFullPathName());
+
+    const bool changed = lib.setVoiceFolder (work);
+    const auto written = juce::JSON::parse (settings.loadFileAsString()).getProperty ("voiceFolder", {}).toString();
+    report (U ("フォルダーを選ぶと一覧がそのフォルダーになり、settings.json に覚える"),
+            saved && saved2 && changed && VoiceFile::defaultFolder() == work && lib.getContents().entries.size() == 2
+                && lib.getContents().banks.contains ("Bank1") && written == work.getFullPathName()
+                && lib.folderCaption() == work.getFullPathName(),
+            juce::String ((int) lib.getContents().entries.size()) + U (" 音色 / ") + written);
+    report (U ("同梱の音色（Factory）は既定の場所のまま"), VoiceFile::standardFolder() == standard, "");
+
+    {
+        auto png = outDir.getChildFile ("editor_voice_folder.png");
+        png.deleteFile();
+        if (auto os = png.createOutputStream())
+            juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()), *os);
+        std::cout << "PNG: " << png.getFullPathName() << "\n";
+    }
+
+    const auto moved = root.getChildFile ("work_away");
+    const bool away = work.moveFileTo (moved);
+    const bool fellBack = VoiceFile::defaultFolder() == standard && lib.folderCaption().contains (U ("見つからない"));
+    const bool kept = VoiceFile::chosenFolder() == work;
+    const bool back = moved.moveFileTo (work);
+    report (U ("選んだフォルダーが見つからないときは既定の場所を使い、設定は残す（戻せば元どおり）"),
+            away && fellBack && kept && back && VoiceFile::defaultFolder() == work, lib.folderCaption());
+
+    // ほかのプロセス（Standalone など）が設定を書き換えた分も拾う
+    const auto other = root.getChildFile ("other");
+    other.createDirectory();
+    {
+        auto v = AppSettings::read();
+        v.getDynamicObject()->setProperty ("voiceFolder", other.getFullPathName());
+        settings.replaceWithText (juce::JSON::toString (v), false, false, "\n");
+        settings.setLastModificationTime (juce::Time::getCurrentTime() + juce::RelativeTime::seconds (5));
+    }
+    report (U ("ほかのプロセスで変えた設定も読み直す"), VoiceFile::defaultFolder() == other, VoiceFile::defaultFolder().getFullPathName());
+
+    report (U ("無いフォルダーは選べない"), ! lib.setVoiceFolder (root.getChildFile ("missing")) && VoiceFile::defaultFolder() == other, "");
+
+    lib.setVoiceFolder (work);
+    const bool toDefault = lib.setVoiceFolder ({});
+    report (U ("既定に戻す"), toDefault && VoiceFile::defaultFolder() == standard && VoiceFile::chosenFolder() == juce::File()
+                && lib.folderCaption().isEmpty() && juce::JSON::parse (settings.loadFileAsString()).getProperty ("voiceFolder", {}).toString().isEmpty(), "");
+    lib.setVoiceFolder (standard);
+    report (U ("既定の場所を選んでも「既定」として覚える"), VoiceFile::chosenFolder() == juce::File(), "");
+
+    fm.editorBeingDeleted (editor.get());
+    editor.reset();
+    AppSettings::fileOverride() = juce::File();
+    return ok;
+}
+
 bool importTest (DiapasonProcessor& fm, const juce::File& outDir)
 {
     bool ok = true;
@@ -4355,7 +4444,7 @@ int main (int argc, char** argv)
     {
         const juce::File outDir { juce::String (argv[2]) };
         outDir.createDirectory();
-        const bool ok = libraryTest (fm, outDir) & organizerTest (fm, outDir) & importTest (fm, outDir) & oscColumnTest (fm, outDir) & miniKeyboardTest (fm, outDir) & factoryVoicesTest (outDir);
+        const bool ok = libraryTest (fm, outDir) & organizerTest (fm, outDir) & importTest (fm, outDir) & voiceFolderTest (fm, outDir) & oscColumnTest (fm, outDir) & miniKeyboardTest (fm, outDir) & factoryVoicesTest (outDir);
         std::cout << (ok ? "OK" : "NG") << "\n";
         return ok ? 0 : 1;
     }

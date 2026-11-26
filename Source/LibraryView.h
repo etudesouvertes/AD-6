@@ -68,14 +68,15 @@ public:
         tagViewport.setScrollBarThickness (8);
         addAndMakeVisible (tagViewport);
 
-        for (auto* b : { &clearButton, &openFolderButton, &rescanButton, &confirmSave, &confirmDiscard, &confirmCancel })
+        for (auto* b : { &clearButton, &openFolderButton, &rescanButton, &changeFolderButton, &confirmSave, &confirmDiscard, &confirmCancel })
         {
             b->setColour (juce::TextButton::buttonColourId, UIColours::background);
             b->setColour (juce::TextButton::textColourOffId, UIColours::text);
             b->setWantsKeyboardFocus (false);
         }
-        for (auto* b : { &clearButton, &openFolderButton, &rescanButton, &organizeButton, &importButton })
+        for (auto* b : { &clearButton, &openFolderButton, &rescanButton, &changeFolderButton, &organizeButton, &importButton })
             addAndMakeVisible (*b);
+        changeFolderButton.onClick = [this] { showFolderMenu(); };
         importButton.setColour (juce::TextButton::buttonColourId, UIColours::background);
         importButton.setColour (juce::TextButton::textColourOffId, UIColours::text);
         importButton.setWantsKeyboardFocus (false);
@@ -139,6 +140,8 @@ public:
         clearButton.setButtonText (tr ("条件をクリア", "Clear Filter"));
         openFolderButton.setButtonText (tr ("フォルダーを開く", "Open Folder"));
         rescanButton.setButtonText (tr ("再読込", "Rescan"));
+        changeFolderButton.setButtonText (tr ("フォルダーを変更", "Change Folder"));
+        changeFolderButton.setTooltip (tr ("音色のフォルダーを選ぶ、または既定の場所に戻す", "Choose the voice folder, or go back to the default"));
         rescanButton.setTooltip (tr ("フォルダーを読み直す（エクスプローラーで動かした分を反映）", "Read the folder again (picks up changes made in Explorer)"));
         organizeButton.setButtonText (tr ("整理", "Organize"));
         organizeButton.setTooltip (tr ("2 列の整理画面へ（バンク間の移動・コピー、タグの一括設定、タグ候補の管理）",
@@ -176,6 +179,69 @@ public:
         bankList.repaint();
         applyFilter();
         openFolderButton.setTooltip (VoiceFile::defaultFolder().getFullPathName());
+        repaint();
+    }
+
+    // 音色のフォルダーを変える（空のファイルで既定に戻す）。選んだら一覧を読み直す
+    bool setVoiceFolder (const juce::File& dir)
+    {
+        if (dir != juce::File() && ! dir.isDirectory())
+            return false;
+        const bool standard = dir == juce::File() || dir == VoiceFile::standardFolder();
+        if (! AppSettings::setVoiceFolder (standard ? juce::File() : dir))
+            return false;
+        filter.allBanks = true;
+        filter.bank.clear();
+        rescan();
+        if (isOrganizing())
+            organizer.rescan();
+        if (onStatus)
+            onStatus (Lang::tr ("音色のフォルダー: ", "Voice folder: ") + VoiceFile::defaultFolder().getFullPathName());
+        return true;
+    }
+
+    // 「フォルダーを変更」のメニュー
+    void showFolderMenu()
+    {
+        using Lang::tr;
+        juce::PopupMenu m;
+        m.addItem (1, tr ("フォルダーを選ぶ…", "Choose Folder..."));
+        m.addItem (2, tr ("既定に戻す", "Back to Default") + "  (" + VoiceFile::standardFolder().getFullPathName() + ")",
+                   VoiceFile::chosenFolder() != juce::File());
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&changeFolderButton),
+                         [safe = juce::Component::SafePointer<LibraryView> (this)] (int id)
+        {
+            if (safe == nullptr)
+                return;
+            if (id == 1)
+                safe->chooseVoiceFolder();
+            else if (id == 2)
+                safe->setVoiceFolder ({});
+        });
+    }
+
+    void chooseVoiceFolder()
+    {
+        folderChooser = std::make_unique<juce::FileChooser> (Lang::tr ("音色のフォルダーを選ぶ", "Choose the voice folder"), VoiceFile::defaultFolder());
+        folderChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                                    [this] (const juce::FileChooser& fc)
+        {
+            const auto dir = fc.getResult();
+            if (dir.isDirectory())
+                setVoiceFolder (dir);
+        });
+    }
+
+    // 一覧の上に出すフォルダーの表示（既定の場所なら空）
+    juce::String folderCaption() const
+    {
+        const auto chosen = VoiceFile::chosenFolder();
+        if (chosen == juce::File() || VoiceFile::folderOverride() != juce::File())
+            return {};
+        if (! chosen.isDirectory())
+            return Lang::tr ("選んだフォルダーが見つからないので既定の場所: ", "Chosen folder not found, using default: ")
+                   + VoiceFile::standardFolder().getFullPathName();
+        return chosen.getFullPathName();
     }
 
     // 上下キー: 前後の音色を選ぶ（読み込みは onChoose）
@@ -327,6 +393,13 @@ public:
                            : Lang::isJapanese() ? juce::String::fromUTF8 ("（読めないファイル ") + juce::String (contents.unreadable) + juce::String::fromUTF8 (" 個）")
                                                 : "  (" + juce::String (contents.unreadable) + " unreadable)"),
                     listPanel.reduced (12, 0).removeFromTop (26), juce::Justification::centredRight);
+        if (const auto caption = folderCaption(); caption.isNotEmpty())
+        {
+            // VOICES の右、数の左に、選んだフォルダー（長ければ末尾を省く）
+            g.setColour (VoiceFile::chosenFolder().isDirectory() ? textDim : juce::Colour (0xffe0a040));
+            g.drawFittedText (caption, listPanel.reduced (12, 0).removeFromTop (26).withTrimmedLeft (64).withTrimmedRight (110),
+                              juce::Justification::centredLeft, 1, 1.0f);
+        }
         g.setFont (juce::FontOptions (12.0f));
         for (const auto& [r, s] : sectionLabels)
             g.drawText (s, r, juce::Justification::centredLeft);
@@ -389,6 +462,8 @@ public:
         auto buttons = b.removeFromBottom (26);
         openFolderButton.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2 + 10).reduced (1, 0));
         rescanButton.setBounds (buttons.reduced (1, 0));
+        b.removeFromBottom (4);
+        changeFolderButton.setBounds (b.removeFromBottom (26).reduced (1, 0));
         b.removeFromBottom (6);
         bankList.setBounds (b);
 
@@ -519,7 +594,8 @@ private:
     std::vector<std::unique_ptr<juce::TextButton>> categoryButtons, oscButtons, tagButtons;
     juce::Component tagHolder;
     juce::Viewport tagViewport;
-    juce::TextButton clearButton, openFolderButton, rescanButton, organizeButton, importButton;  // 文言は applyLanguage
+    juce::TextButton clearButton, openFolderButton, rescanButton, changeFolderButton, organizeButton, importButton;  // 文言は applyLanguage
+    std::unique_ptr<juce::FileChooser> folderChooser;
     LibraryOrganizer organizer;
     SyxImportDialog importer;
     std::unique_ptr<juce::FileChooser> syxChooser;

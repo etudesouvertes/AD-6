@@ -655,7 +655,7 @@ void DiapasonProcessor::applyProgram (int index)
         if (parsed.info.name.isEmpty())
             parsed.info.name = fp.name;
         // Documents の Factory に同じファイルがあれば、そのファイルとつなぐ（Library から開いたときと同じ）
-        const auto file = VoiceFile::defaultFolder().getChildFile (FactoryVoices::kBank).getChildFile (fp.fileName);
+        const auto file = VoiceFile::standardFolder().getChildFile (FactoryVoices::kBank).getChildFile (fp.fileName);
         applyParsedVoice (parsed, file.existsAsFile() ? file : juce::File());
     }
     updateHostDisplay (ChangeDetails().withProgramChanged (true));

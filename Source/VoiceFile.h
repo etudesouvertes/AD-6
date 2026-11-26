@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "ParamDefs.h"
 #include "Lang.h"
+#include "AppSettings.h"
 #include <utility>
 #include <vector>
 
@@ -95,13 +96,30 @@ inline juce::File& folderOverride()
     return f;
 }
 
-inline juce::File defaultFolder()
+// 既定の場所（同梱の音色 Factory はいつもここに書き出す）
+inline juce::File standardFolder()
 {
     if (folderOverride() != juce::File())
         return folderOverride();
     // ドキュメントが OneDrive に移されていても、ホームフォルダー直下の Documents に置く
     return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Documents")
         .getChildFile ("Etudes ouvertes").getChildFile ("Diapason").getChildFile ("Voices");
+}
+
+// Library で選んだフォルダー（選んでいなければ空）
+inline juce::File chosenFolder()
+{
+    const auto path = AppSettings::voiceFolderPath();
+    return juce::File::isAbsolutePath (path) ? juce::File (path) : juce::File();
+}
+
+// 今使う音色のフォルダー。選んだフォルダーが見つからない（外付けのドライブを外したなど）ときは既定の場所
+inline juce::File defaultFolder()
+{
+    if (folderOverride() != juce::File())
+        return folderOverride();
+    const auto chosen = chosenFolder();
+    return chosen != juce::File() && chosen.isDirectory() ? chosen : standardFolder();
 }
 
 inline juce::String toText (const juce::var& v)

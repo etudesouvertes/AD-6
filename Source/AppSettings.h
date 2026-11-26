@@ -87,4 +87,32 @@ inline void setSyxFolder (const juce::File& dir)
     if (dir.isDirectory())
         setString ("syxFolder", dir.getFullPathName());
 }
+
+// 音色のフォルダー（空 = 既定の場所）。よく呼ばれるので、設定ファイルが変わったときだけ読み直す
+//   （ほかのプロセス、たとえば Standalone で変えた分も、ファイルの更新時刻で拾う）
+inline juce::String voiceFolderPath()
+{
+    static juce::CriticalSection lock;
+    static juce::File cachedFile;
+    static juce::Time cachedTime;
+    static juce::String cached;
+    static bool loaded = false;
+    const juce::ScopedLock sl (lock);
+    const auto f = file();
+    const auto t = f.getLastModificationTime();
+    if (! loaded || f != cachedFile || t != cachedTime)
+    {
+        cached = getString ("voiceFolder");
+        cachedFile = f;
+        cachedTime = t;
+        loaded = true;
+    }
+    return cached;
+}
+
+// 空のファイルで既定に戻す
+inline bool setVoiceFolder (const juce::File& dir)
+{
+    return setString ("voiceFolder", dir == juce::File() ? juce::String() : dir.getFullPathName());
+}
 } // namespace AppSettings
