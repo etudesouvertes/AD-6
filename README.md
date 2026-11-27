@@ -1,0 +1,112 @@
+# Diapason
+
+オペレーターごとにアナログ風の FM と DX7 と同じ位相変調を切り替えられる、6 オペレーターの FM シンセサイザーです（Windows・VST3 / Standalone・無料・オープンソース）。
+A free and open-source six-operator FM synthesizer for Windows (VST3 / Standalone). Each operator switches between analog-style FM and the DX7's phase modulation.
+
+**[日本語](#日本語) · [English](#english)**
+
+<p align="center"><img src="docs/manual/images/en/screen.png" width="720" alt="Diapason"></p>
+
+<p align="center"><a href="https://github.com/etudesouvertes/Diapason/releases/latest"><b>ダウンロード / Download</b></a></p>
+
+---
+
+## 日本語
+
+### できること
+- **Bimetal 音源:** 6 つのオペレーターそれぞれで、アナログ風の周波数変調（Analog）と、DX7 と同じ位相変調（Digital）を切り替えられます。1 つの音色の中で混ぜることもできます。
+- Analog の波形はサイン波からのこぎり波まで、Digital の波形は 5 種類。Drive で歪みや、オペレーターごとのフィードバックを足せます。
+- DX7 と同じ 32 のアルゴリズム、4 段の EG、キーボード・スケーリング、LFO、ピッチ EG。
+- DX7 の音色ファイル（.syx）を読み込んで鳴らせます。1 音色 1 ファイルの .hfm に取り込むこともできます。
+- 音色をバンク・カテゴリー・タグで整理する Library。同梱の音色は 64 種類。
+- エフェクト（Tremolo、Chorus、Delay、Reverb）、12 平均律以外の音律（.scl / .kbm にも対応）、MPE。
+- 波形とスペクトルの表示、画面の鍵盤と PC キーボードでの演奏。
+- 画面は日本語と英語です。
+
+### 動く環境
+- Windows 10 / 11（64 ビット）
+- VST3 プラグインを使える DAW（Reaper、Ableton Live、Cubase、FL Studio、Bitwig など）。DAW がなくても、同梱の Standalone 版で鳴らせます。
+
+Mac には対応していません。
+
+### 入れ方
+1. [配布ページ](https://github.com/etudesouvertes/Diapason/releases/latest)から `Diapason-<版>-win64.zip` を落とします。展開する前に、zip を右クリック →「プロパティ」→「許可する」にチェックしてください（Standalone 版の起動時の警告が出なくなります）。
+2. 展開した「VST3」の中の「Etudes ouvertes」フォルダーを、中身ごと `C:\Program Files\Common Files\VST3` にコピーします（管理者の許可を求められたら許可してください）。
+3. DAW を起動して、プラグインを探し直します。インストゥルメント（音源）の扱いで、「Etudes ouvertes」の「Diapason」として表示されます。
+
+Standalone 版は、「Standalone」の中の Diapason.exe を好きな場所に置いて起動します。
+詳しくは、zip の中の README.txt とマニュアル（HTML）をご覧ください。
+
+### 不具合の報告と質問
+[Issues](https://github.com/etudesouvertes/Diapason/issues) にお願いします（GitHub のアカウントが要ります）。日本語でも英語でも構いません。個別のご質問への回答や、修正の時期はお約束できません。
+
+### ライセンス
+Diapason は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公開しているフリーソフトウェアです。無料で使え、改変・再配布もできます。改変したものを配るときは、同じ AGPLv3 でソースも公開してください。Diapason で作った音や音色ファイルは、ご自由にお使いください。
+使っている部品（JUCE、VST3 SDK など）のライセンスは、zip の中の THIRD-PARTY.txt にあります。
+
+---
+
+## English
+
+### What it does
+- **Bimetal engine:** each of the six operators switches between analog-style frequency modulation (Analog) and the same phase modulation as the DX7 (Digital). You can mix both in one voice.
+- Analog waveforms range from sine to saw; Digital has five waveforms. Drive adds saturation, or per-operator feedback.
+- The DX7's 32 algorithms, four-stage EGs, keyboard scaling, LFO and pitch EG.
+- Loads and plays DX7 voice files (.syx), and imports them as one .hfm file per voice.
+- A Library that organizes voices by bank, category and tag. 64 bundled voices.
+- Effects (Tremolo, Chorus, Delay, Reverb), tunings other than 12-tone equal temperament (including .scl / .kbm), and MPE.
+- Waveform and spectrum display; play with the on-screen keyboard or your computer keyboard.
+- The interface is in English and Japanese.
+
+### Requirements
+- Windows 10 / 11 (64-bit)
+- A DAW that hosts VST3 plug-ins (Reaper, Ableton Live, Cubase, FL Studio, Bitwig, ...). Without a DAW, use the included Standalone version.
+
+There is no Mac version.
+
+### Installing
+1. Download `Diapason-<version>-win64.zip` from the [download page](https://github.com/etudesouvertes/Diapason/releases/latest). Before extracting it, right-click the zip → Properties → tick "Unblock" (this avoids the warning when starting the Standalone version).
+2. Copy the "Etudes ouvertes" folder inside "VST3", with its contents, to `C:\Program Files\Common Files\VST3` (allow administrator access if asked).
+3. Start your DAW and rescan plug-ins. Diapason appears as an instrument from "Etudes ouvertes".
+
+For the Standalone version, put Diapason.exe from the "Standalone" folder anywhere you like and run it.
+See README.txt and the manual (HTML) in the zip for details.
+
+### Bugs and questions
+Please use [Issues](https://github.com/etudesouvertes/Diapason/issues) (a GitHub account is needed). English or Japanese is fine. Individual replies and the timing of fixes cannot be promised.
+
+### Licence
+Diapason is free software released under the [GNU Affero General Public License v3](LICENSE) (AGPLv3). You may use it free of charge, and modify and redistribute it. If you distribute a modified version, publish its source code under the same AGPLv3. Sounds and voice files you make with Diapason are yours to use freely.
+Licences of the components used (JUCE, VST3 SDK, etc.) are in THIRD-PARTY.txt in the zip.
+
+---
+
+## Building from source
+
+Requirements: Windows, Visual Studio 2026 with the C++ desktop workload (its bundled CMake is fine), Git. Python 3 and [pandoc](https://pandoc.org/) are needed only for the manual and the release package.
+
+```
+git clone --recursive https://github.com/etudesouvertes/Diapason.git
+cd Diapason
+cmake -B build -G "Visual Studio 18 2026" -A x64
+cmake --build build --config Release
+```
+
+The VST3 and Standalone builds are in `build\Diapason_artefacts\Release\`. JUCE 9 is included as a Git submodule (`external/JUCE`); if you cloned without `--recursive`, run `git submodule update --init`.
+
+| Task | Command |
+|---|---|
+| Tests (DiapasonRender) | `build\Release\DiapasonRender.exe --voice <out>`, `--library <out>`, `--lang-switch <out>`, `--review` |
+| CPU benchmark | `build\Release\DiapasonRender.exe --bench` |
+| pluginval | `powershell -ExecutionPolicy Bypass -File scripts\validate.ps1 [-Strictness 1-10]` |
+| Manual screenshots | `build\Release\DiapasonRender.exe --manual-shots docs\manual\images` (add `--lang-en` with `docs\manual\images\en`) |
+| Manual (HTML) | `python tools\build_manual.py` |
+| Release zip | `powershell -ExecutionPolicy Bypass -File scripts\package.ps1` |
+
+Source layout: `Source/` (the plug-in), `Voices/Factory/` (bundled voices), `tools/` (test and documentation tools), `docs/` (manual and release checklist), `Packaging/` (texts for the release zip).
+
+---
+
+DX7 is a trademark of Yamaha Corporation. Diapason is a homage to its sound design and is not affiliated with Yamaha Corporation.
+VST is a registered trademark of Steinberg Media Technologies GmbH.
+© 2026 Études ouvertes

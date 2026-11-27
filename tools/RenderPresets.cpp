@@ -5030,6 +5030,8 @@ bool manualShots (DiapasonProcessor& fm, const juce::File& outDir)
     load ("Bimetal Pad");
     play ({ 60, 64, 67 }, 0.5);
     shot ("overview", [] (DiapasonEditor& ed) { ed.setPage (0); });
+    outDir.getChildFile ("screen.png").deleteFile();
+    outDir.getChildFile ("overview.png").copyFileTo (outDir.getChildFile ("screen.png"));  // 番号なし（README の画面写真）
     {
         // 図 1 に番号を描き込む（マニュアルの 2 章の番号と合わせる。位置は 100% の画面の座標）
         const auto file = outDir.getChildFile ("overview.png");
