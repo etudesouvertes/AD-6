@@ -5342,6 +5342,163 @@ bool multiInstanceTest()
     return same;
 }
 
+// 紹介動画の音: 台本（1 行 1 命令、先頭は秒）どおりに鳴らして WAV に書き出す（--video <台本> <出力.wav>）
+//   <秒> init                      … Init に戻す
+//   <秒> load <音色.hfm>            … 音色を読み込む
+//   <秒> set <id> <値>              … パラメーターを実際の値で設定
+//   <秒> ramp <id> <始め> <終わり> <長さ秒> … 一定の速さで動かす（ブロックごと）
+//   <秒> on <ノート> <ベロシティ> / <秒> off <ノート>
+//   <秒> end                       … 全体の長さ
+//   frames を渡すと、f0〜f1 秒の画面（Mini Keyboard を隠し、Mini Scope を出す）を fps ごとに PNG で保存する
+struct VideoFrames { juce::File dir; double t0 = 0, t1 = 0, fps = 30; };
+
+bool renderVideoScript (DiapasonProcessor& fm, const juce::File& script, const juce::File& outWav, const VideoFrames* frames = nullptr)
+{
+    std::unique_ptr<juce::AudioProcessorEditor> editor;
+    std::vector<ScopeView*> scopes;
+    int frameNo = 0;
+    double nextScope = 0.0;
+    auto captureUpTo = [&] (double tNow)
+    {
+        if (frames == nullptr)
+            return;
+        while (true)
+        {
+            const double tf = frames->t0 + frameNo / frames->fps;
+            if (tf > frames->t1 || tf > tNow)
+                return;
+            if (editor == nullptr)
+            {
+                // 音色を読み込んだ後で画面を作る（名前やつまみが今の音色になる）
+                fm.miniKeyboardShown = false;
+                fm.miniScopeShown = true;
+                editor.reset (fm.createEditorIfNeeded());
+                auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
+                ed.setMiniKeyboardShown (false);
+                ed.setMiniScopeShown (true);
+                ed.refreshForTest();
+                ed.tickForTest();
+                std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+                {
+                    if (auto* s = dynamic_cast<ScopeView*> (&c); s != nullptr && s->isVisible())
+                        scopes.push_back (s);
+                    for (auto* child : c.getChildren())
+                        find (*child);
+                };
+                find (*editor);
+                frames->dir.createDirectory();
+                nextScope = tf;
+            }
+            while (nextScope <= tf)  // スコープは本物と同じ 1 秒 20 回で更新
+            {
+                for (auto* s : scopes)
+                    s->refreshForTest();
+                nextScope += 1.0 / 20.0;
+            }
+            const auto img = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+            auto png = frames->dir.getChildFile (juce::String::formatted ("frame_%05d.png", frameNo));
+            png.deleteFile();
+            if (auto os = png.createOutputStream())
+                juce::PNGImageFormat().writeImageToStream (img, *os);
+            ++frameNo;
+        }
+    };
+
+    struct Cmd { double t; juce::StringArray a; };
+    std::vector<Cmd> cmds;
+    double total = 0.0;
+    for (auto line : juce::StringArray::fromLines (script.loadFileAsString()))
+    {
+        line = line.upToFirstOccurrenceOf ("#", false, false).trim();
+        if (line.isEmpty())
+            continue;
+        auto a = juce::StringArray::fromTokens (line, " \t", "\"");
+        a.removeEmptyStrings();
+        for (auto& s : a)
+            s = s.unquoted();
+        const double t = a[0].getDoubleValue();
+        if (a[1] == "end")
+            total = t;
+        cmds.push_back ({ t, a });
+    }
+    std::stable_sort (cmds.begin(), cmds.end(), [] (const Cmd& x, const Cmd& y) { return x.t < y.t; });
+    if (total <= 0.0)
+    {
+        std::cout << "NG  end がない\n";
+        return false;
+    }
+
+    auto param = [&] (const juce::String& id) -> juce::RangedAudioParameter*
+    {
+        auto* p = fm.apvts.getParameter (id);
+        if (p == nullptr)
+            std::cout << "NG  パラメーターがない: " << id << "\n";
+        return p;
+    };
+    auto setReal = [&] (const juce::String& id, float v)
+    {
+        if (auto* p = param (id))
+            p->setValueNotifyingHost (p->convertTo0to1 (v));
+    };
+
+    struct Ramp { juce::String id; double t0, dur; float from, to; };
+    std::vector<Ramp> ramps;
+    bool ok = true;
+    const int blocks = (int) std::ceil (total * kSr / kBlock);
+    juce::AudioBuffer<float> all (2, blocks * kBlock), buf (2, kBlock);
+    juce::MidiBuffer midi;
+    size_t next = 0;
+    for (int b = 0; b < blocks; ++b)
+    {
+        const double tb = (double) b * kBlock / kSr, te = (double) (b + 1) * kBlock / kSr;
+        midi.clear();
+        for (; next < cmds.size() && cmds[next].t < te; ++next)
+        {
+            const auto& c = cmds[next];
+            const auto& op = c.a[1];
+            const int pos = juce::jlimit (0, kBlock - 1, (int) ((c.t - tb) * kSr));
+            if (op == "init")
+                fm.initVoice();
+            else if (op == "load")
+            {
+                juce::String msg;
+                if (! fm.loadVoice (juce::File (c.a[2]), msg))
+                {
+                    std::cout << "NG  " << c.a[2] << ": " << msg << "\n";
+                    ok = false;
+                }
+            }
+            else if (op == "set")
+                setReal (c.a[2], c.a[3].getFloatValue());
+            else if (op == "ramp")
+                ramps.push_back ({ c.a[2], c.t, c.a[5].getDoubleValue(), c.a[3].getFloatValue(), c.a[4].getFloatValue() });
+            else if (op == "on")
+                midi.addEvent (juce::MidiMessage::noteOn (1, c.a[2].getIntValue(), (juce::uint8) c.a[3].getIntValue()), pos);
+            else if (op == "off")
+                midi.addEvent (juce::MidiMessage::noteOff (1, c.a[2].getIntValue()), pos);
+        }
+        for (const auto& r : ramps)
+            if (tb >= r.t0 && tb <= r.t0 + r.dur + (double) kBlock / kSr)
+            {
+                const double x = juce::jlimit (0.0, 1.0, (tb - r.t0) / juce::jmax (1e-6, r.dur));
+                setReal (r.id, r.from + (r.to - r.from) * (float) x);
+            }
+        buf.clear();
+        fm.processBlock (buf, midi);
+        for (int ch = 0; ch < 2; ++ch)
+            all.copyFrom (ch, b * kBlock, buf, ch, 0, kBlock);
+        captureUpTo (te);
+    }
+    if (editor != nullptr)
+        fm.editorBeingDeleted (editor.get());
+    editor.reset();
+    if (frames != nullptr)
+        std::cout << "frames " << frameNo << "\n";
+    writeWav (outWav, all);
+    std::cout << (ok ? "OK  " : "NG  ") << outWav.getFullPathName() << "\n";
+    return ok;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -5454,6 +5611,17 @@ int main (int argc, char** argv)
         snapshot (*proc, outDir, "voice_save", 0, -1, true);
         std::cout << (ok ? "OK" : "NG") << "\n";
         return ok ? 0 : 1;
+    }
+
+    // --video <台本> <出力.wav>: 紹介動画の音
+    //   続けて <画面の出力フォルダー> <開始秒> <終了秒> <fps> を渡すと、その間の画面も PNG で保存する
+    if (argc >= 4 && juce::String (argv[1]) == "--video")
+    {
+        VideoFrames vf;
+        if (argc >= 8)
+            vf = { juce::File (juce::String (argv[4])), juce::String (argv[5]).getDoubleValue(),
+                   juce::String (argv[6]).getDoubleValue(), juce::String (argv[7]).getDoubleValue() };
+        return renderVideoScript (fm, juce::File (juce::String (argv[2])), juce::File (juce::String (argv[3])), argc >= 8 ? &vf : nullptr) ? 0 : 1;
     }
 
     // --audition <.hfm のフォルダー> <出力先>: 同梱の音色の試し弾き（WAV と、保存し直した .hfm）
