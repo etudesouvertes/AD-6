@@ -136,19 +136,21 @@ void setParamValue (DiapasonProcessor& fm, const char* id, float value)
     p->setValueNotifyingHost (p->convertTo0to1 (value));
 }
 
-// CPU負荷: N音を押しっぱなしで10秒分処理し、実時間に対する割合を測る
-void benchmark (DiapasonProcessor& fm)
+// CPU負荷: N音を押しっぱなし（サステインペダルも踏む）で処理し、実時間に対する割合を測る。sr はサンプルレート
+void benchmark (DiapasonProcessor& fm, double sr = kSr)
 {
+    fm.prepareToPlay (sr, kBlock);
     setParamValue (fm, "voices", 32.0f);
     juce::AudioBuffer<float> buf (2, kBlock);
     juce::MidiBuffer midi;
-    constexpr double seconds = 10.0;
-    const int blocks = (int) (seconds * kSr / kBlock);
+    constexpr double seconds = 5.0;
+    const int blocks = (int) (seconds * sr / kBlock);
     double base = 0.0;
 
     for (int n : { 0, 1, 4, 8, 16, 32 })
     {
         midi.clear();
+        midi.addEvent (juce::MidiMessage::controllerEvent (1, 64, 127), 0);
         for (int i = 0; i < n; ++i)
             midi.addEvent (juce::MidiMessage::noteOn (1, 36 + i * 2, (juce::uint8) 100), 0);
         buf.clear();
@@ -171,14 +173,16 @@ void benchmark (DiapasonProcessor& fm)
         std::cout << "\n";
 
         midi.clear();
+        midi.addEvent (juce::MidiMessage::controllerEvent (1, 64, 0), 0);
         midi.addEvent (juce::MidiMessage::allNotesOff (1), 0);
-        for (int b = 0; b < (int) (2.0 * kSr / kBlock); ++b)
+        for (int b = 0; b < (int) (2.0 * sr / kBlock); ++b)
         {
             buf.clear();
             fm.processBlock (buf, midi);
             midi.clear();
         }
     }
+    fm.prepareToPlay (kSr, kBlock);
 }
 
 // 音の差し替え: 同時発音数4で8音を0.25秒ずつずらして押し、差し替えの瞬間の段差を調べる
@@ -5260,6 +5264,84 @@ bool manualShots (DiapasonProcessor& fm, const juce::File& outDir)
     return true;
 }
 
+// 複数のインスタンス: 3 つを同時に作って画面も開き、別々のスレッドで違う音色（1 つは別の音律）を鳴らす。
+//   1 つだけで鳴らしたときと音がビット単位で同じなら、インスタンスどうしで干渉していない
+bool multiInstanceTest()
+{
+    auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
+    const auto factory = juce::File::getCurrentWorkingDirectory().getChildFile ("Voices").getChildFile (FactoryVoices::kBank);
+    const char* names[] = { "Copper Lead", "Bimetal Pad", "Glass Tine" };
+    auto make = [&] (int i)
+    {
+        std::unique_ptr<juce::AudioProcessor> proc (createPluginFilter());
+        proc->setPlayConfigDetails (0, 2, kSr, kBlock);
+        proc->prepareToPlay (kSr, kBlock);
+        auto& fm = dynamic_cast<DiapasonProcessor&> (*proc);
+        juce::String msg;
+        fm.loadVoice (factory.getChildFile (juce::String (names[i]) + ".hfm"), msg);
+        setParamValue (fm, "playMode", 0.0f);
+        if (i == 2)
+        {
+            Tuning::Settings meantone;
+            meantone.preset = "meantone";
+            fm.setTuning (meantone, msg);
+        }
+        return proc;
+    };
+    auto play = [] (juce::AudioProcessor& proc) { return renderNotes (proc, { 48, 55, 60, 64 }, 1.0, 1.5); };
+
+    // 1 つずつ（ほかのインスタンスがない状態）
+    std::vector<juce::AudioBuffer<float>> refs;
+    for (int i = 0; i < 3; ++i)
+    {
+        auto proc = make (i);
+        refs.push_back (play (*proc));
+    }
+
+    // 3 つ同時。画面を開いたまま、3 つのスレッドで同時に鳴らす（3 回くり返す）
+    bool same = true;
+    float worst = 0.0f;
+    for (int round = 0; round < 3; ++round)
+    {
+        std::vector<std::unique_ptr<juce::AudioProcessor>> procs;
+        std::vector<std::unique_ptr<juce::AudioProcessorEditor>> editors;
+        for (int i = 0; i < 3; ++i)
+        {
+            procs.push_back (make (i));
+            editors.emplace_back (procs.back()->createEditorIfNeeded());
+        }
+        std::vector<juce::AudioBuffer<float>> outs (3);
+        std::vector<std::thread> threads;
+        for (int i = 0; i < 3; ++i)
+            threads.emplace_back ([&, i] { outs[(size_t) i] = play (*procs[(size_t) i]); });
+        for (auto& t : threads)
+            t.join();
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto& a = outs[(size_t) i];
+            const auto& b = refs[(size_t) i];
+            if (a.getNumSamples() != b.getNumSamples())
+            {
+                same = false;
+                continue;
+            }
+            for (int ch = 0; ch < 2; ++ch)
+                for (int n = 0; n < a.getNumSamples(); ++n)
+                    worst = std::max (worst, std::abs (a.getSample (ch, n) - b.getSample (ch, n)));
+        }
+        for (int i = 0; i < 3; ++i)
+        {
+            procs[(size_t) i]->editorBeingDeleted (editors[(size_t) i].get());
+            editors[(size_t) i].reset();
+        }
+    }
+    same = same && worst == 0.0f;
+    std::cout << (same ? "OK  " : "NG  ")
+              << U ("複数のインスタンス: 3 つ同時（画面あり・別スレッド・1 つは別の音律）でも、1 つずつ鳴らしたときと音がビット単位で同じ（3 回）")
+              << ": " << juce::String (worst) << "\n";
+    return same;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -5301,10 +5383,32 @@ int main (int argc, char** argv)
     argv = args.data();
 
     // ---- CPU負荷 / 差し替えテスト ----
+    // --bench: CPU 負荷。48 / 96 kHz で、Init・同梱の音色・重い設定（ユニゾン 8 とエフェクト全部）
     if (argc >= 2 && juce::String (argv[1]) == "--bench")
     {
-        fm.initVoice();
-        benchmark (fm);
+        juce::String msg;
+        const auto factory = juce::File::getCurrentWorkingDirectory().getChildFile ("Voices").getChildFile (FactoryVoices::kBank);
+        struct Case { const char* name; std::function<void()> setup; };
+        const Case cases[] = {
+            { "Init", [&] { fm.initVoice(); setParamValue (fm, "playMode", 0.0f); } },  // Init は Play Mode を残すので Poly に
+            { "Copper Lead (Analog)", [&] { fm.loadVoice (factory.getChildFile ("Copper Lead.hfm"), msg); } },
+            { "Bimetal Pad (Hybrid)", [&] { fm.loadVoice (factory.getChildFile ("Bimetal Pad.hfm"), msg); } },
+            { "Glass Tine (Digital)", [&] { fm.loadVoice (factory.getChildFile ("Glass Tine.hfm"), msg); } },
+            { "Heavy: Copper Lead + Unison 8 + all FX", [&]
+              {
+                  fm.loadVoice (factory.getChildFile ("Copper Lead.hfm"), msg);
+                  setParamValue (fm, "unison", 8.0f);
+                  for (const char* id : { "fxEnable", "tremoloOn", "chorusOn", "delayOn", "reverbOn" })
+                      setParamValue (fm, id, 1.0f);
+              } },
+        };
+        for (const double sr : { 48000.0, 96000.0 })
+            for (const auto& c : cases)
+            {
+                c.setup();
+                std::cout << "== " << c.name << "  @ " << (int) sr << " Hz ==\n";
+                benchmark (fm, sr);
+            }
         return 0;
     }
     if (argc >= 3 && juce::String (argv[1]) == "--steal")
@@ -5434,7 +5538,7 @@ int main (int argc, char** argv)
 
     if (argc >= 2 && juce::String (argv[1]) == "--review")
     {
-        const bool ok = reviewTest (fm);
+        const bool ok = reviewTest (fm) & multiInstanceTest();
         std::cout << (ok ? "OK" : "NG") << "\n";
         return ok ? 0 : 1;
     }
