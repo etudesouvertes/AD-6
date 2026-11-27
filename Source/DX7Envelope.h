@@ -1,7 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include "DX7Tables.h"
 
 // DX7方式の4段階エンベロープ（Rate 1〜4 / Level 1〜4）。
@@ -57,6 +59,22 @@ public:
     // 音が聞こえるか: 段階が終わっても Level 4 が 0 でなければ、その音量で鳴り続ける（DX7 と同じ）
     bool isAudible() const { return stage < 4 || level >= kSilentLevel; }
     int getStage() const { return stage; }  // 0〜2: 押鍵中の段階, 3: 保持または離鍵後, 4: 終了
+
+    // 鍵盤を離してから聞こえなくなるまでの時間（秒）の見積もり。next() と同じ計算で、
+    // 押している間に届くいちばん高いレベル（L1〜L3）から、Rate 4 で無音（約 -78 dB）まで下がる時間。
+    // Level 4 が聞こえる大きさなら、離しても鳴り続けるので無限大
+    static double releaseSeconds (const std::array<int, 4>& r, const std::array<int, 4>& l, int outLevel, int rateScaling)
+    {
+        auto actual = [&] (size_t i) { return (double) std::max (16, ((DX7::scaleOutLevel (l[i]) >> 1) << 6) + outLevel - 4256); };
+        const double start = std::max ({ actual (0), actual (1), actual (2) });
+        if (actual (3) >= kSilentLevel)
+            return std::numeric_limits<double>::infinity();
+        if (start <= kSilentLevel)
+            return 0.0;
+        const int q = std::min (63, ((r[3] * 41) >> 6) + rateScaling);
+        const double inc = (4 + (q & 3)) * std::exp2 (2 + (q >> 2)) / 65536.0;  // 44.1 kHz の 1 サンプルあたり
+        return (start - kSilentLevel) / inc / 44100.0;
+    }
 
     // 1サンプル進め、振幅(0〜1)を返す
     float next()

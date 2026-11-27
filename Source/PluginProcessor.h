@@ -31,7 +31,8 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override;  // ディレイの余韻
+    double getTailLengthSeconds() const override;  // EG の余韻（離鍵後）＋ディレイとリバーブの残響
+    double releaseTailSeconds() const;             // EG の余韻だけ（確認用ツールからも呼ぶ）
 
     // DAW のプログラム一覧: 0 = Init、1〜 = 同梱の音色（埋め込んだもの。カテゴリー順・名前順）
     //   今と同じ番号を選んだときは何もしない（プロジェクトを開いたときに調整した音を上書きしない）。

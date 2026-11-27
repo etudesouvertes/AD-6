@@ -846,12 +846,37 @@ Fx::Params DiapasonProcessor::fxParams() const
     return p;
 }
 
+// 鍵盤を離してから音が消えるまでの時間（秒）。ON のキャリアの EG のうち、いちばん長いもの。
+// いちばん長くなる条件（低い鍵 = Rate Scaling なし、最大のベロシティ、Level Scaling でいちばん大きくなる鍵）で見積もる
+double DiapasonProcessor::releaseTailSeconds() const
+{
+    using namespace OpParam;
+    const int alg = juce::jlimit (0, 31, (int) std::lround (algorithmRaw->load()) - 1);
+    const auto carriers = AlgorithmTable::get()[(size_t) alg].carrierMask;
+    double tail = 0.0;
+    for (size_t op = 0; op < 6; ++op)
+    {
+        const auto& r = opRaw[op];
+        if ((carriers & (1u << op)) == 0 || r[enabled]->load() <= 0.5f)
+            continue;
+        auto get = [&r] (Index i) { return (int) std::lround (r[(size_t) i]->load()); };
+        int scaling = 0;
+        for (int note = 0; note < 128; ++note)
+            scaling = std::max (scaling, DX7::scaleLevel (note, get (breakPoint), get (leftDepth), get (rightDepth), get (leftCurve), get (rightCurve)));
+        const int lv = std::min (127, DX7::scaleOutLevel (get (level)) + scaling);
+        const int out = std::max (0, (lv << 5) + DX7::scaleVelocity (127, get (velSens)));
+        tail = std::max (tail, DX7Envelope::releaseSeconds ({ get (r1), get (r2), get (r3), get (r4) }, { get (l1), get (l2), get (l3), get (l4) }, out, 0));
+    }
+    return tail;
+}
+
+// DAW に伝える余韻の長さ: EG の余韻（離鍵後）＋ディレイとリバーブの残響。上限 40 秒
 double DiapasonProcessor::getTailLengthSeconds() const
 {
+    double tail = releaseTailSeconds();
     const auto p = fxParams();
     if (! p.enabled)
-        return 0.0;
-    double tail = 0.0;
+        return juce::jmin (40.0, tail);
     if (p.delayOn && p.delayMix > 0.0f)
     {
         // 返りが -60 dB になるまで
@@ -1088,6 +1113,16 @@ void DiapasonProcessor::setStateInformation (const void* data, int sizeInBytes)
                 state.removeProperty (key, nullptr);
 
             apvts.replaceState (state);
+            // 値を段階にきっちり合わせ直す。replaceState は「段階に丸めると同じ値」なら書き戻さないので、
+            // On / Off に 0.885 のような値が入っていると、そのまま残ってしまう（音は同じでも、DAW が読む値が保存時と違う）
+            for (auto* p : getParameters())
+                if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+                {
+                    const float v = rp->getValue();
+                    const float snapped = rp->convertTo0to1 (rp->convertFrom0to1 (v));
+                    if (v != snapped)
+                        rp->setValueNotifyingHost (snapped);
+                }
             setCurrentVoice (info, file, modified);
         }
     clearHistory();  // 別のプロジェクト・状態の履歴は持ち越さない

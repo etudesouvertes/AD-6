@@ -643,6 +643,64 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
     report (U ("状態の復元: 音色名・ファイル・編集済み"),
             fm2.getVoiceInfo().name == info.name && fm2.getVoiceFile() == file && fm2.isVoiceModified(),
             fm2.getVoiceInfo().name + " / " + fm2.getVoiceFile().getFileName());
+    {
+        // On / Off と整数のパラメーターに段階の途中の値（DAW や pluginval が入れることがある）が入っていても、
+        // 状態を復元すると保存したときの値（段階の位置）にきっちり戻る（pluginval の厳しさ 10 で見つかった）
+        auto* on = fm2.apvts.getParameter ("op6_on");
+        auto* alg = fm2.apvts.getParameter ("algorithm");
+        on->setValueNotifyingHost (1.0f);
+        alg->setValueNotifyingHost (alg->convertTo0to1 (5.0f));
+        juce::MemoryBlock snap;
+        fm2.getStateInformation (snap);
+        on->setValueNotifyingHost (0.885f);   // On のまま、値だけ途中
+        alg->setValueNotifyingHost (alg->convertTo0to1 (5.0f) + 0.004f);  // 5 のまま、値だけ途中
+        fm2.setStateInformation (snap.getData(), (int) snap.getSize());
+        report (U ("状態の復元: On / Off と整数の値が段階の位置に戻る（途中の値が残らない）"),
+                on->getValue() == 1.0f && alg->getValue() == alg->convertTo0to1 (5.0f),
+                juce::String (on->getValue(), 4) + " / " + juce::String (alg->getValue(), 4));
+    }
+
+    {
+        // DAW に伝える余韻: ON のキャリアの EG（離鍵後）の見積もりが、実際に音が消えるまでの時間と合う。
+        // モジュレーターや OFF のオペレーターは数えない。L4 が聞こえる大きさなら上限 40 秒。リバーブの残響は足す
+        fm.initVoice();
+        setParamValue (fm, "fxEnable", 1.0f);
+        const double initTail = fm.releaseTailSeconds();
+        setParamValue (fm, "op1_r4", 40.0f);
+        const double est = fm.releaseTailSeconds();
+        renderNotes (fm, {}, 0.0, 0.1);
+        const auto buf = renderNotes (fm, { 60 }, 0.5, 12.0);
+        float peak = 0.0f;
+        const int holdEnd = (int) (0.5 * kSr / kBlock) * kBlock;
+        for (int i = 0; i < holdEnd; ++i)
+            peak = std::max (peak, std::abs (buf.getSample (0, i)));
+        int last = holdEnd;
+        for (int i = holdEnd; i < buf.getNumSamples(); ++i)
+            if (std::abs (buf.getSample (0, i)) > peak * 1.26e-4f)  // -78 dB
+                last = i;
+        const double actual = (last - holdEnd) / kSr;
+        setParamValue (fm, "op2_r4", 5.0f);   // モジュレーター（アルゴリズム 1）
+        setParamValue (fm, "op2_level", 99.0f);
+        const bool modIgnored = std::abs (fm.releaseTailSeconds() - est) < 1.0e-9;
+        setParamValue (fm, "op1_l4", 99.0f);
+        const double sustained = fm.getTailLengthSeconds();
+        setParamValue (fm, "op1_l4", 0.0f);
+        setParamValue (fm, "op1_on", 0.0f);
+        const double off = fm.releaseTailSeconds();
+        setParamValue (fm, "op1_on", 1.0f);
+        setParamValue (fm, "reverbOn", 1.0f);
+        setParamValue (fm, "reverbMix", 25.0f);
+        setParamValue (fm, "reverbDecay", 2.5f);
+        setParamValue (fm, "reverbPreDelay", 20.0f);
+        const double withReverb = fm.getTailLengthSeconds();
+        report (U ("DAW に伝える余韻: キャリアの EG の見積もりが実際の消えるまでの時間と合う。モジュレーター・OFF は数えない、L4 で鳴り続けるなら 40 秒、リバーブは足す"),
+                initTail < 0.2 && est >= actual * 0.95 && est <= actual * 1.5 && modIgnored && sustained == 40.0 && off == 0.0
+                    && std::abs (withReverb - (est + 2.52)) < 0.01,
+                "Init " + juce::String (initTail, 3) + " s / R4 40: " + juce::String (est, 2) + U (" s（実際 ") + juce::String (actual, 2)
+                    + U (" s）/ L4 99: ") + juce::String (sustained, 1) + U (" s / OFF ") + juce::String (off, 1) + U (" s / ＋リバーブ ")
+                    + juce::String (withReverb, 2) + " s");
+        fm.initVoice();
+    }
 
     // 5) Init と .syx の音色
     fm.initVoice();
@@ -1110,7 +1168,8 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         setParamValue (fm, "fxEnable", 0.0f);
         const auto bypass = play (1.0);
         report (U ("FX Off: 音色のエフェクトが On でも素通し（エフェクトなしと一致）"),
-                maxAbsDiff (bypass.first, dry.first) == 0.0f && maxAbsDiff (bypass.second, dry.second) == 0.0f && fm.getTailLengthSeconds() == 0.0,
+                maxAbsDiff (bypass.first, dry.first) == 0.0f && maxAbsDiff (bypass.second, dry.second) == 0.0f
+                    && fm.getTailLengthSeconds() == juce::jmin (40.0, fm.releaseTailSeconds()),  // 余韻は EG の分だけ
                 juce::String (maxAbsDiff (bypass.first, dry.first)));
         setParamValue (fm, "fxEnable", 1.0f);
         setParamValue (fm, "delayOn", 0.0f);
