@@ -30,7 +30,7 @@ A free and open-source six-operator FM synthesizer for Windows (VST3 / Standalon
 Mac には対応していません。
 
 ### 入れ方
-1. [配布ページ](https://github.com/etudesouvertes/Diapason/releases/latest)から `Diapason-<版>-win64.zip` を落とします。展開する前に、zip を右クリック →「プロパティ」→「許可する」にチェックしてください（Standalone 版の起動時の警告が出なくなります）。
+1. [配布ページ](https://github.com/etudesouvertes/Diapason/releases/latest)から `Diapason-<版>-win64.zip` を落とします。展開する前に、zip を右クリック →「プロパティ」→「全般」タブの下にある「セキュリティ」欄の「許可する」にチェックして「OK」を押してください（Standalone 版の起動時の警告が出なくなります。欄がなければ不要です）。
 2. 展開した「VST3」の中の「Etudes ouvertes」フォルダーを、中身ごと `C:\Program Files\Common Files\VST3` にコピーします（管理者の許可を求められたら許可してください）。
 3. DAW を起動して、プラグインを探し直します。インストゥルメント（音源）の扱いで、「Etudes ouvertes」の「Diapason」として表示されます。
 
@@ -65,7 +65,7 @@ Diapason は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公�
 There is no Mac version.
 
 ### Installing
-1. Download `Diapason-<version>-win64.zip` from the [download page](https://github.com/etudesouvertes/Diapason/releases/latest). Before extracting it, right-click the zip → Properties → tick "Unblock" (this avoids the warning when starting the Standalone version).
+1. Download `Diapason-<version>-win64.zip` from the [download page](https://github.com/etudesouvertes/Diapason/releases/latest). Before extracting it, right-click the zip → Properties → on the General tab, tick "Unblock" next to "Security" at the bottom and click OK (this avoids the warning when starting the Standalone version; if there is no such option, skip this step).
 2. Copy the "Etudes ouvertes" folder inside "VST3", with its contents, to `C:\Program Files\Common Files\VST3` (allow administrator access if asked).
 3. Start your DAW and rescan plug-ins. Diapason appears as an instrument from "Etudes ouvertes".
 

@@ -18,7 +18,8 @@ Diapason は、6 オペレーターの FM シンセサイザーです。
 - MIDI キーボード（なくても、画面の鍵盤や PC のキーボードで弾けます）
 
 ■ 入れ方
-zip を展開する前に、zip を右クリック →「プロパティ」→ 下の「許可する」にチェック → OK としてください。
+zip を展開する前に、zip を右クリック →「プロパティ」→「全般」タブの下にある「セキュリティ」欄の
+「許可する」にチェック →「OK」としてください（この欄がなければ不要です）。
 こうすると、Standalone 版の起動時に Windows の警告が出なくなります（下の「Standalone 版の警告」を参照）。
 
 VST3 プラグイン:
@@ -110,7 +111,8 @@ and the same phase modulation as the DX7 (Digital). It can also load DX7 voice f
 - A MIDI keyboard (optional; you can also play with the on-screen keyboard or your computer keyboard)
 
 ■ Installation
-Before extracting the zip, right-click it -> Properties -> tick "Unblock" at the bottom -> OK.
+Before extracting the zip, right-click it -> Properties -> on the General tab, tick "Unblock" next to
+"Security" at the bottom -> OK (if there is no such option, skip this step).
 This stops Windows from warning you when you start the Standalone version (see "Standalone warning" below).
 
 VST3 plug-in:

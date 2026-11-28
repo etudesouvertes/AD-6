@@ -3,9 +3,19 @@
 自動の検査（DiapasonRender のテスト、`scripts\validate.ps1` の pluginval）では確かめられない、DAW と Standalone での確認です。
 配布用の zip（`scripts\package.ps1` で作る `dist\Diapason-<版>-win64.zip`）から入れて確かめます。
 
+## 確認用の zip の準備
+
+ローカルで作った zip には、ネットから落としたファイルに付く印（Mark of the Web）がないため、「許可する」の欄や Standalone 版の警告を確かめられません。GitHub から落とした zip を使います。
+
+1. GitHub の Releases で「Draft a new release」を開き、タグ（`v<版>`）と題を入れ、`dist\Diapason-<版>-win64.zip` を上げて「Save draft」で下書きのまま保存します（公開はしない）
+2. ログインしたブラウザーで、下書きの Release から zip を落とします。2 つ用意します（2 回落とすか、エクスプローラーでコピーする）
+   - A: 「許可する」にしてから展開する（「入れる」の確認に使う）
+   - B: そのまま展開する（「Standalone」の警告の確認に使う）
+3. 確認の後で zip を作り直したときは、下書きの zip を差し替えて落とし直します
+
 ## 入れる
 
-- [ ] zip のプロパティで「許可する」にしてから展開し、README のとおりに VST3 を入れられる
+- [ ] zip A のプロパティの「全般」タブに「セキュリティ」欄と「許可する」がある。「許可する」にしてから展開し、README のとおりに VST3 を入れられる
 - [ ] DAW の再スキャンで、「Etudes ouvertes」の「Diapason」がインストゥルメントとして出る
 - [ ] 版の表示が正しい（DAW のプラグイン情報など）
 
@@ -40,7 +50,8 @@
 
 ## Standalone
 
-- [ ] 「許可する」をしていない zip から展開すると警告が出て、「詳細情報 → 実行」で起動できる
+- [ ] zip B（「許可する」をしていない）から展開した Diapason.exe で警告が出て、「詳細情報 → 実行」で起動できる
+- [ ] zip A から展開した Diapason.exe では警告が出ない
 - [ ] Options → Audio/MIDI Settings で出力と MIDI 入力を選んで鳴る
 - [ ] 終了して起動し直すと、音色・画面の状態が戻る
 - [ ] 音色のフォルダーの変更が、プラグインと共通になる
