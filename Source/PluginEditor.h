@@ -8,6 +8,7 @@
 #include "VoiceSaveDialog.h"
 #include "LibraryView.h"
 #include "VoiceConfirmDialog.h"
+#include "AboutDialog.h"
 #include "TuningKeyboard.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -41,6 +42,8 @@ public:
     void chooseBankVoice (int index);
     VoiceConfirmDialog& getConfirmDialog() { return confirmDialog; }
     VoiceSaveDialog& getSaveDialog() { return saveDialog; }  // 確認用ツール向け
+    AboutDialog& getAboutDialog() { return aboutDialog; }    // 確認用ツール向け
+    void openAbout();
     void saveVoice();     // つながっている .hfm に上書き（なければ・Factory の音色なら名前を付けて保存）
     void applyLanguage();  // 言語に合わせて文言を入れ直す（切り替えはタイマーで気付いて呼ぶ。テストからも呼ぶ）
     // 画面の拡大率（幅 1200 の配置を基準に、全体を同じ比率で拡大・縮小する）
@@ -108,6 +111,8 @@ private:
     void paintContent (juce::Graphics&);
     void layoutContent();
     juce::ComboBox scaleBox;  // 拡大率の選択（結線図の右上、JA/EN の左）
+    juce::TextButton aboutButton { "About" };  // 拡大率の左
+    AboutDialog aboutDialog { processor.wrapperType };
     void refreshScaleBox();
 
     juce::ComboBox fmModeBox, fbModeBox, syxOscBox;

@@ -34,6 +34,12 @@ Results of loading and saving are shown to the right of Save As.
 
 Choose a size (75%–200%) at the top right, or drag the bottom-right corner of the window.
 
+**About**
+
+"About", to the left of the size, shows the version, the licence, the components used and the voice folder. When you report a bug, please include the version shown here. "Open" opens the voice folder. Close it with "×", the Esc key, or a click outside the box.
+
+![Figure 2 About](images/about.png)
+
 ## 3. How FM and the Bimetal engine work
 
 ### Operators and algorithms
@@ -45,7 +51,7 @@ An operator is an oscillator paired with an EG (envelope generator) that shapes 
 
 Which operator modulates which is set by the **Algorithm** (1–32).
 
-![Figure 2 Algorithm diagram](images/algorithm.png)
+![Figure 3 Algorithm diagram](images/algorithm.png)
 
 - The operators on the bottom row (carriers) are what you hear. Each operator above modulates the operator it is connected to below.
 - An operator whose line loops back to itself modulates itself (feedback). The amount is set by the global **Feedback** (0–7).
@@ -68,11 +74,11 @@ Choose per operator with **Osc**.
 - Use **Digital** when you want the DX7 sound as it is. .syx voices play as Digital depending on your choice (chapter 12).
 - **Analog** sounds slightly unsteady and thicker, like an analog synth. Moving the wave toward a saw gets you close to an analog synth even with FM.
 
-![Figure 3 Analog Shape (Sin → Tri → Saw)](images/shape-analog.png)
+![Figure 4 Analog Shape (Sin → Tri → Saw)](images/shape-analog.png)
 
 Analog Shape is a sine wave (Sin) at 0, a triangle (Tri) at 1 and a saw (Saw) at 2. Beyond Tri, the peak leans to one side and harmonics increase.
 
-![Figure 4 Digital Shape (Sine / Half / Alt / Alt Abs / Quarter)](images/shape-digital.png)
+![Figure 5 Digital Shape (Sine / Half / Alt / Alt Abs / Quarter)](images/shape-digital.png)
 
 Digital Shape steps through five waveforms. Values in between blend neighboring waveforms.
 
@@ -121,7 +127,7 @@ These settings are part of your playing setup and are saved in the DAW project (
 
 ## 5. Main page (operators)
 
-![Figure 5 One operator row (OP1)](images/main-row.png)
+![Figure 6 One operator row (OP1)](images/main-row.png)
 
 There is one row per operator.
 
@@ -144,7 +150,7 @@ There is one row per operator.
 
 ## 6. EG page
 
-![Figure 6 EG page](images/eg.png)
+![Figure 7 EG page](images/eg.png)
 
 Each operator's EG (level over time) uses four Rates and Levels, as on the DX7.
 
@@ -157,7 +163,7 @@ When you press a key, the level moves to L1 at speed R1, then to L2 at R2, then 
 
 Click an EG graph to open the enlarged view.
 
-![Figure 7 Enlarged EG view](images/eg-zoom.png)
+![Figure 8 Enlarged EG view](images/eg-zoom.png)
 
 - Drag the points on the graph. Left / right is Rate (further right is slower), up / down is Level.
 - Hold Shift while dragging for fine control.
@@ -168,7 +174,7 @@ Click an EG graph to open the enlarged view.
 
 ## 7. Key Scaling page
 
-![Figure 8 Key Scaling page](images/key-scaling.png)
+![Figure 9 Key Scaling page](images/key-scaling.png)
 
 Changes an operator's output depending on where you play on the keyboard. For example, weaken a modulator on high notes so they do not get harsh.
 
@@ -179,7 +185,7 @@ Changes an operator's output depending on where you play on the keyboard. For ex
 
 ## 8. LFO / Pitch EG page
 
-![Figure 9 LFO / Pitch EG page](images/lfo-pitch-eg.png)
+![Figure 10 LFO / Pitch EG page](images/lfo-pitch-eg.png)
 
 ### LFO
 
@@ -237,13 +243,13 @@ You can play in tunings other than 12-tone equal temperament. The tuning is save
 - **Open .kbm / Remove .kbm:** loads a Scala keyboard mapping file, which sets the reference key and frequency, unmapped keys and so on.
 - Key frequencies are kept within 1 Hz–20 kHz. A .kbm whose reference frequency is outside this range is not loaded.
 
-![Figure 10 Keyboard with a tuning loaded](images/tuning-keyboard.png)
+![Figure 11 Keyboard with a tuning loaded](images/tuning-keyboard.png)
 
 With a tuning other than 12-tone equal temperament, the Mini Keyboard keys are tinted by how far they are from 12-tone equal temperament: reddish when higher, bluish when lower.
 
 ## 9. Scope page and Mini Scope
 
-![Figure 11 Scope page](images/scope.png)
+![Figure 12 Scope page](images/scope.png)
 
 Shows the waveform and spectrum of the output.
 
@@ -256,7 +262,7 @@ The **Mini Scope** button keeps the waveform and spectrum at the bottom of the w
 
 ## 10. Effects page
 
-![Figure 12 Effects page](images/effects.png)
+![Figure 13 Effects page](images/effects.png)
 
 The four effects run in this order: Tremolo → Chorus → Delay → Reverb. Effect settings are saved in the voice.
 
@@ -276,7 +282,7 @@ Turning **FX** in the top area off disables the effects for every voice. Use it 
 - The default voice folder is `Documents\Etudes ouvertes\Diapason\Voices`.
 - If you move files in File Explorer, press "Rescan" to update the list.
 
-![Figure 13 Library page](images/library.png)
+![Figure 14 Library page](images/library.png)
 
 ### Finding and choosing
 
@@ -292,7 +298,7 @@ Turning **FX** in the top area off disables the effects for every voice. Use it 
 - **Save:** overwrites the open voice file. For a voice without a file, or a Factory voice, the Save As dialog opens instead.
 - **Save As:** saves with a name, bank, category, tags and a comment.
 
-![Figure 14 Save As dialog](images/save-as.png)
+![Figure 15 Save As dialog](images/save-as.png)
 
 If a file with the same name exists, press "Save" again to overwrite it.
 
@@ -324,7 +330,7 @@ Tags are stored in files by their English names and shown in the display languag
 
 "Organize" above BANK opens the two-column organizer.
 
-![Figure 15 Organizer](images/organizer.png)
+![Figure 16 Organizer](images/organizer.png)
 
 - Choose a bank in each column and copy or move voices between them.
 - Set or remove a category or tags on the selected voices at once.
@@ -357,7 +363,7 @@ Open a .syx (a 32-voice bank or a single voice) with "Load .syx" in the top area
 
 "Import" above BANK on the Library page turns .syx voices into one .hfm file per voice.
 
-![Figure 16 Import dialog](images/import.png)
+![Figure 17 Import dialog](images/import.png)
 
 - Choose the voices to import (Select All / Select None).
 - Choose the destination: a new bank, an existing bank or Unsorted.

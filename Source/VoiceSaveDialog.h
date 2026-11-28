@@ -219,7 +219,7 @@ private:
         }
         else
             folder = root;
-        folderLabel.setText (Lang::tr ("保存先: ", "Save to: ") + folder.getFullPathName(), juce::dontSendNotification);
+        folderLabel.setText (Lang::tr ("保存先: ", "Save to: ") + VoiceFile::displayPath (folder), juce::dontSendNotification);
         confirmOverwrite = false;
         updateSaveButton();
     }

@@ -403,6 +403,13 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     };
     scaleBox.setWantsKeyboardFocus (false);
     content.addAndMakeVisible (scaleBox);
+    // About（拡大率の左）
+    aboutButton.setWantsKeyboardFocus (false);
+    aboutButton.setColour (juce::TextButton::buttonColourId, UIColours::widget);
+    aboutButton.setColour (juce::TextButton::textColourOffId, UIColours::textDim);
+    aboutButton.onClick = [this] { openAbout(); };
+    content.addAndMakeVisible (aboutButton);
+    content.addChildComponent (aboutDialog);
 
     addMouseListener (&clickFocus, true);
 
@@ -463,6 +470,7 @@ void DiapasonEditor::applyLanguage()
     pcKeyBox.setTooltip (tr ("PC キーボードの Z の鍵で鳴る音（← → キーでも 1 オクターブずつ変えられる）",
                              "Note played by the Z key on the PC keyboard (the Left / Right arrow keys also move it by an octave)"));
     scaleBox.setTooltip (tr ("画面の大きさ（右下の角のドラッグでも変えられます）", "Window size (you can also drag the bottom-right corner)"));
+    aboutButton.setTooltip (tr ("版・ライセンス・音色のフォルダー", "Version, licence and voice folder"));
 
     for (auto& k : globalKnobs)
         k->updateHelp();
@@ -480,6 +488,7 @@ void DiapasonEditor::applyLanguage()
     library.applyLanguage();
     saveDialog.applyLanguage();
     confirmDialog.applyLanguage();
+    aboutDialog.applyLanguage();
     egZoom.applyLanguage();
     updateVoiceLabel();
     repaint();
@@ -579,8 +588,19 @@ void DiapasonEditor::closeEgZoom()
     egZoom.setVisible (false);
 }
 
+void DiapasonEditor::openAbout()
+{
+    aboutDialog.setBounds (content.getLocalBounds());
+    aboutDialog.open();
+}
+
 bool DiapasonEditor::keyPressed (const juce::KeyPress& key)
 {
+    if (key == juce::KeyPress::escapeKey && aboutDialog.isVisible())
+    {
+        aboutDialog.close();
+        return true;
+    }
     if (key == juce::KeyPress::escapeKey && saveDialog.isVisible())
     {
         saveDialog.cancel();
@@ -1444,6 +1464,7 @@ void DiapasonEditor::layoutContent()
     algorithmView.setBounds (algPanel.reduced (6));
     languageSwitch.setBounds (algPanel.getRight() - 8 - 56, algPanel.getY() + 7, 56, 18);
     scaleBox.setBounds (languageSwitch.getX() - 6 - 70, algPanel.getY() + 5, 70, 22);
+    aboutButton.setBounds (scaleBox.getX() - 6 - 54, algPanel.getY() + 5, 54, 22);
 
     auto g = globalPanel.reduced (12, 8);
     auto header = g.removeFromTop (30);
@@ -1556,6 +1577,7 @@ void DiapasonEditor::layoutContent()
     egZoom.setBounds (r.withHeight (6 * kRowH - 4));
     saveDialog.setBounds (content.getLocalBounds());
     confirmDialog.setBounds (content.getLocalBounds());
+    aboutDialog.setBounds (content.getLocalBounds());
     for (size_t op = 0; op < 6; ++op)
     {
         auto row = r.removeFromTop (kRowH).withTrimmedBottom (4);

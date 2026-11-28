@@ -17,7 +17,8 @@
 
 - [ ] zip A のプロパティの「全般」タブに「セキュリティ」欄と「許可する」がある。「許可する」にしてから展開し、README のとおりに VST3 を入れられる
 - [ ] DAW の再スキャンで、「Etudes ouvertes」の「Diapason」がインストゥルメントとして出る
-- [ ] 版の表示が正しい（DAW のプラグイン情報など）
+- [ ] About の版が正しく、形式（VST3 / Standalone）が合っている。リンクがブラウザーで開き、「開く」で音色のフォルダーが開く
+- [ ] Standalone の Diapason.exe（エクスプローラーとタスクバー）に Études ouvertes のアイコンが出る
 
 ## REAPER（ほかの DAW でも同じ項目）
 

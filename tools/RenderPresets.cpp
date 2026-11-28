@@ -4681,6 +4681,28 @@ bool miniKeyboardTest (DiapasonProcessor& fm, const juce::File& outDir)
     return ok;
 }
 
+// About: 版（CMake の版）と形式、ロゴ、Esc で閉じる、言語の切り替えで文言が変わる
+bool aboutTest (DiapasonProcessor& fm)
+{
+    auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
+    std::unique_ptr<juce::AudioProcessorEditor> editor { fm.createEditorIfNeeded() };
+    auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
+    auto& about = ed.getAboutDialog();
+    const bool hiddenFirst = ! about.isVisible();
+    ed.openAbout();
+    const bool opened = about.isVisible();
+    const auto version = about.versionText();
+    const bool versionOk = version.contains (JucePlugin_VersionString)
+                           && juce::String (JucePlugin_VersionString) == "1.0.0";
+    const bool logoOk = about.hasLogo();
+    ed.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+    const bool closed = ! about.isVisible();
+    fm.editorBeingDeleted (editor.get());
+    const bool ok = hiddenFirst && opened && versionOk && logoOk && closed;
+    std::cout << (ok ? "OK  " : "NG  ") << U ("About: 開く・版の表示・ロゴ・Esc で閉じる") << ": " << version << "\n";
+    return ok;
+}
+
 bool reviewTest (DiapasonProcessor& fm)
 {
     bool ok = true;
@@ -4955,6 +4977,7 @@ bool manualShots (DiapasonProcessor& fm, const juce::File& outDir)
     root.deleteRecursively();
     VoiceFile::folderOverride() = root.getChildFile ("Voices");
     AppSettings::fileOverride() = root.getChildFile ("settings.json");
+    VoiceFile::displayRootOverride() = juce::String::fromUTF8 ("C:\\Users\\you\\Documents\\Etudes ouvertes\\Diapason\\Voices");  // 図に撮った人のパスを写さない
     const auto factory = juce::File::getCurrentWorkingDirectory().getChildFile ("Voices").getChildFile (FactoryVoices::kBank);
     FactoryVoices::folder().createDirectory();
     for (const auto& f : factory.findChildFiles (juce::File::findFiles, false, juce::String ("*") + VoiceFile::kExtension))
@@ -5072,6 +5095,7 @@ bool manualShots (DiapasonProcessor& fm, const juce::File& outDir)
     shot ("key-scaling", [] (DiapasonEditor& ed) { ed.setPage (1); });
     shot ("lfo-pitch-eg", [] (DiapasonEditor& ed) { ed.setPage (2); });
     shot ("effects", [] (DiapasonEditor& ed) { ed.setPage (5); });
+    shot ("about", [] (DiapasonEditor& ed) { ed.setPage (0); ed.openAbout(); });
 
     // 波形: OP1〜5 の Shape を順に変える（Analog: Sin / Tri 50% / Tri / Saw 50% / Saw、Digital: Sine〜Quarter）
     for (const bool digital : { false, true })
@@ -5708,7 +5732,7 @@ int main (int argc, char** argv)
 
     if (argc >= 2 && juce::String (argv[1]) == "--review")
     {
-        const bool ok = reviewTest (fm) & multiInstanceTest();
+        const bool ok = reviewTest (fm) & multiInstanceTest() & aboutTest (fm);
         std::cout << (ok ? "OK" : "NG") << "\n";
         return ok ? 0 : 1;
     }

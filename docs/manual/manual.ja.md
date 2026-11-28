@@ -34,6 +34,12 @@ Diapason は、6 つのオペレーターを組み合わせて音を作る FM �
 
 右上の倍率（75%〜200%）で選ぶか、ウィンドウの右下の角をドラッグして変えます。
 
+**About**
+
+倍率の左の「About」で、版、ライセンス、使っている部品、音色のフォルダーを表示します。不具合を報告するときは、ここの版をお知らせください。「開く」で音色のフォルダーを開きます。「×」、Esc キー、または枠の外のクリックで閉じます。
+
+![図 2 About](images/about.png)
+
 ## 3. FM 音源と Bimetal 音源のしくみ
 
 ### オペレーターとアルゴリズム
@@ -45,7 +51,7 @@ Diapason は、6 つのオペレーターを組み合わせて音を作る FM �
 
 どのオペレーターがどれを揺らすかを決めるのが **Algorithm**（1〜32）です。
 
-![図 2 アルゴリズムの図](images/algorithm.png)
+![図 3 アルゴリズムの図](images/algorithm.png)
 
 - 図の下の段にあるオペレーター（キャリア）が音として出ます。上のオペレーターは、線でつながった下のオペレーターを揺らします。
 - 線が自分に戻っているオペレーターは、自分自身を揺らします（フィードバック）。量は全体の **Feedback**（0〜7）で決めます。
@@ -68,11 +74,11 @@ Diapason は、6 つのオペレーターを組み合わせて音を作る FM �
 - **Digital** は DX7 の音をそのまま再現したいときに使います。.syx の音色は、選び方によって Digital で鳴ります（12 章）。
 - **Analog** は、アナログシンセのように少し揺れて太い音になります。波形をのこぎり波に寄せると、FM でもアナログシンセに近い音が作れます。
 
-![図 3 Analog の Shape（Sin → Tri → Saw）](images/shape-analog.png)
+![図 4 Analog の Shape（Sin → Tri → Saw）](images/shape-analog.png)
 
 Analog の Shape は、0 がサイン波（Sin）、1 が三角波（Tri）、2 がのこぎり波（Saw）です。Tri から先は、頂点が片側へ寄っていき倍音が増えます。
 
-![図 4 Digital の Shape（Sine / Half / Alt / Alt Abs / Quarter）](images/shape-digital.png)
+![図 5 Digital の Shape（Sine / Half / Alt / Alt Abs / Quarter）](images/shape-digital.png)
 
 Digital の Shape は 5 つの波形を順に切り替えます。途中の値では、隣どうしの波形を混ぜます。
 
@@ -121,7 +127,7 @@ Digital の **Drive** は、そのオペレーターだけのフィードバッ�
 
 ## 5. Main ページ（オペレーター）
 
-![図 5 オペレーターの 1 行（OP1）](images/main-row.png)
+![図 6 オペレーターの 1 行（OP1）](images/main-row.png)
 
 オペレーター 1 つにつき 1 行です。
 
@@ -144,7 +150,7 @@ Digital の **Drive** は、そのオペレーターだけのフィードバッ�
 
 ## 6. EG ページ
 
-![図 6 EG ページ](images/eg.png)
+![図 7 EG ページ](images/eg.png)
 
 各オペレーターの EG（音量の時間変化）を、DX7 と同じ 4 段の Rate と Level で決めます。
 
@@ -157,7 +163,7 @@ Digital の **Drive** は、そのオペレーターだけのフィードバッ�
 
 EG の図をクリックすると、拡大画面が開きます。
 
-![図 7 EG の拡大画面](images/eg-zoom.png)
+![図 8 EG の拡大画面](images/eg-zoom.png)
 
 - グラフの点をドラッグして編集します。左右が Rate（右ほど遅い）、上下が Level です。
 - Shift を押しながらドラッグすると、細かく動かせます。
@@ -168,7 +174,7 @@ EG の図をクリックすると、拡大画面が開きます。
 
 ## 7. Key Scaling ページ
 
-![図 8 Key Scaling ページ](images/key-scaling.png)
+![図 9 Key Scaling ページ](images/key-scaling.png)
 
 鍵盤の位置によって、オペレーターの出力を変えます。高い音でモジュレーターを弱めて耳に痛くならないようにする、といった使い方をします。
 
@@ -179,7 +185,7 @@ EG の図をクリックすると、拡大画面が開きます。
 
 ## 8. LFO / Pitch EG ページ
 
-![図 9 LFO / Pitch EG ページ](images/lfo-pitch-eg.png)
+![図 10 LFO / Pitch EG ページ](images/lfo-pitch-eg.png)
 
 ### LFO
 
@@ -237,13 +243,13 @@ MPE に対応した鍵盤で、1 音ずつのピッチベンド・プレッシ�
 - **.kbm を開く / .kbm を外す:** Scala の鍵盤の割り当てファイルを読みます。基準の鍵盤と周波数、鳴らさない鍵盤などを決められます。
 - 鍵盤の周波数は 1 Hz〜20 kHz の範囲に収めます。基準の周波数がこの範囲を外れた .kbm は読み込みません。
 
-![図 10 音律を読み込んだときの鍵盤](images/tuning-keyboard.png)
+![図 11 音律を読み込んだときの鍵盤](images/tuning-keyboard.png)
 
 12 平均律以外では、Mini Keyboard の鍵盤を、12 平均律からのずれで色分けします。高い鍵は赤み、低い鍵は青みを帯びます。
 
 ## 9. Scope ページと Mini Scope
 
-![図 11 Scope ページ](images/scope.png)
+![図 12 Scope ページ](images/scope.png)
 
 出ている音の波形とスペクトルを表示します。
 
@@ -256,7 +262,7 @@ MPE に対応した鍵盤で、1 音ずつのピッチベンド・プレッシ�
 
 ## 10. Effects ページ
 
-![図 12 Effects ページ](images/effects.png)
+![図 13 Effects ページ](images/effects.png)
 
 4 つのエフェクトを、Tremolo → Chorus → Delay → Reverb の順に通します。エフェクトの設定は音色に保存します。
 
@@ -276,7 +282,7 @@ MPE に対応した鍵盤で、1 音ずつのピッチベンド・プレッシ�
 - 既定の音色のフォルダーは `ドキュメント\Etudes ouvertes\Diapason\Voices` です。
 - エクスプローラーでファイルを動かしたときは、「再読込」で一覧に反映します。
 
-![図 13 Library ページ](images/library.png)
+![図 14 Library ページ](images/library.png)
 
 ### 探す・選ぶ
 
@@ -292,7 +298,7 @@ MPE に対応した鍵盤で、1 音ずつのピッチベンド・プレッシ�
 - **Save:** 開いている音色ファイルに上書きします。ファイルがない音色や、Factory の音色のときは「名前を付けて保存」の画面を開きます。
 - **Save As:** 名前、バンク、カテゴリー、タグ、メモを付けて保存します。
 
-![図 14 名前を付けて保存の画面](images/save-as.png)
+![図 15 名前を付けて保存の画面](images/save-as.png)
 
 同じ名前のファイルがあるときは、「保存」をもう一度押すと上書きします。
 
@@ -324,7 +330,7 @@ MPE に対応した鍵盤で、1 音ずつのピッチベンド・プレッシ�
 
 BANK の上の「整理」で、2 列の整理画面を開きます。
 
-![図 15 整理画面](images/organizer.png)
+![図 16 整理画面](images/organizer.png)
 
 - 左右の列でバンクを選び、音色をコピー・移動します。
 - 選んだ音色に、カテゴリーやタグをまとめて付けたり外したりします。
@@ -357,7 +363,7 @@ BANK の上の「整理」で、2 列の整理画面を開きます。
 
 Library の BANK の上の「取り込み」で、.syx の音色を 1 音色ずつ .hfm ファイルにします。
 
-![図 16 取り込みの画面](images/import.png)
+![図 17 取り込みの画面](images/import.png)
 
 - 取り込む音色を選びます（全部選ぶ / 全部外す）。
 - 取り込み先は、新しいバンク・既存のバンク・未分類から選びます。

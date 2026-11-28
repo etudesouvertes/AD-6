@@ -14,3 +14,7 @@ Diapason は、次のソフトウェアを含んでいます。各ライセン�
     This software is based in part on the work of the Independent JPEG Group.
 - VST3 SDK (MIT licence), Copyright (c) 2025, Steinberg Media Technologies GmbH.
   VST is a registered trademark of Steinberg Media Technologies GmbH.
+
+The Études ouvertes logo (the Standalone icon and the About window) is not covered by the AGPLv3.
+(C) 2026 Études ouvertes. All rights reserved.
+Études ouvertes のロゴ（Standalone 版のアイコンと About の画面）は AGPLv3 の対象外です。

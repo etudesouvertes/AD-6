@@ -21,7 +21,17 @@ juce_add_plugin(Diapason
     COPY_PLUGIN_AFTER_BUILD FALSE
     VST3_CATEGORIES Instrument Synth
     NEEDS_WEB_BROWSER FALSE
-    NEEDS_CURL FALSE)
+    NEEDS_CURL FALSE
+    # Standalone のアイコン（Études ouvertes のロゴ。AGPLv3 の対象外、Resources/Icons/README.md）
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Icons/etudesouvertes-dark.svg"
+    ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Icons/etudesouvertes-dark.svg")
+
+# About の画面のロゴ
+juce_add_binary_data(DiapasonBrand
+    HEADER_NAME BrandData.h
+    NAMESPACE BrandData
+    SOURCES Resources/Icons/etudesouvertes-mark-white.svg)
+target_link_libraries(Diapason PUBLIC DiapasonBrand)
 
 target_sources(Diapason
     PRIVATE

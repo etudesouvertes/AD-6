@@ -89,6 +89,8 @@ Diapason Copyright (C) 2026 Études ouvertes
 - 本ソフトウェアは無保証です。使ったことによる損害について、作者は責任を負いません。
 - Diapason で作った音や音色ファイルは、ご自由にお使いください（AGPLv3 は、作った音には及びません）。
 - 使っている部品（JUCE、VST3 SDK など）のライセンスは THIRD-PARTY.txt にあります。
+- Études ouvertes のロゴ（Standalone 版のアイコンと About の画面）は AGPLv3 の対象外です。
+  (C) 2026 Études ouvertes. All rights reserved. 改変版を配るときは、ロゴを外すか差し替えてください。
 
 ■ 商標など
 - DX7 は、ヤマハ株式会社の 1983 年のシンセサイザーです。Diapason はその音作りへのオマージュで、
@@ -182,6 +184,8 @@ Diapason Copyright (C) 2026 Études ouvertes
 - This software comes with no warranty. The author is not liable for any damage arising from its use.
 - Sounds and voice files you make with Diapason are yours to use freely (the AGPLv3 does not cover them).
 - Licenses of the components used (JUCE, VST3 SDK, etc.) are in THIRD-PARTY.txt.
+- The Études ouvertes logo (the Standalone icon and the About window) is not covered by the AGPLv3.
+  (C) 2026 Études ouvertes. All rights reserved. Remove or replace it if you distribute a modified version.
 
 ■ Trademarks
 - The DX7 is a 1983 synthesizer by Yamaha Corporation. Diapason is a homage to its sound design

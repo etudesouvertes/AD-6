@@ -122,6 +122,21 @@ inline juce::File defaultFolder()
     return chosen != juce::File() && chosen.isDirectory() ? chosen : standardFolder();
 }
 
+// 画面に出すパス。マニュアルの図を撮るときは、仮のフォルダー（folderOverride）の代わりに displayRootOverride の文字を見せる
+//   （撮った人のユーザー名やフォルダーが図に写らないように）
+inline juce::String& displayRootOverride()
+{
+    static juce::String s;
+    return s;
+}
+inline juce::String displayPath (const juce::File& f)
+{
+    const auto root = folderOverride();
+    if (displayRootOverride().isNotEmpty() && root != juce::File() && (f == root || f.isAChildOf (root)))
+        return displayRootOverride() + (f == root ? juce::String() : juce::File::getSeparatorString() + f.getRelativePathFrom (root));
+    return f.getFullPathName();
+}
+
 inline juce::String toText (const juce::var& v)
 {
     return juce::JSON::toString (v, juce::JSON::FormatOptions().withSpacing (juce::JSON::Spacing::multiLine).withMaxDecimalPlaces (6));

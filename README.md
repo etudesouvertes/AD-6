@@ -42,6 +42,7 @@ Standalone 版は、「Standalone」の中の Diapason.exe を好きな場所に
 
 ### ライセンス
 Diapason は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公開しているフリーソフトウェアです。無料で使え、改変・再配布もできます。改変したものを配るときは、同じ AGPLv3 でソースも公開してください。Diapason で作った音や音色ファイルは、ご自由にお使いください。
+Études ouvertes のロゴ（[Resources/Icons](Resources/Icons/README.md)）は AGPLv3 の対象外です（© 2026 Études ouvertes. All rights reserved）。改変版を配るときは、ロゴを外すか差し替えてください。
 使っている部品（JUCE、VST3 SDK など）のライセンスは、zip の中の THIRD-PARTY.txt にあります。
 
 ---
@@ -77,6 +78,7 @@ Please use [Issues](https://github.com/etudesouvertes/Diapason/issues) (a GitHub
 
 ### Licence
 Diapason is free software released under the [GNU Affero General Public License v3](LICENSE) (AGPLv3). You may use it free of charge, and modify and redistribute it. If you distribute a modified version, publish its source code under the same AGPLv3. Sounds and voice files you make with Diapason are yours to use freely.
+The Études ouvertes logo ([Resources/Icons](Resources/Icons/README.md)) is not covered by the AGPLv3 (© 2026 Études ouvertes. All rights reserved). Remove or replace it if you distribute a modified version.
 Licences of the components used (JUCE, VST3 SDK, etc.) are in THIRD-PARTY.txt in the zip.
 
 ---

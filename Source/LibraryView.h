@@ -196,7 +196,7 @@ public:
         if (isOrganizing())
             organizer.rescan();
         if (onStatus)
-            onStatus (Lang::tr ("音色のフォルダー: ", "Voice folder: ") + VoiceFile::defaultFolder().getFullPathName());
+            onStatus (Lang::tr ("音色のフォルダー: ", "Voice folder: ") + VoiceFile::displayPath (VoiceFile::defaultFolder()));
         return true;
     }
 
