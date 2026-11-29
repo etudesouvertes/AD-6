@@ -103,7 +103,7 @@ inline juce::File standardFolder()
         return folderOverride();
     // ドキュメントが OneDrive に移されていても、ホームフォルダー直下の Documents に置く
     return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Documents")
-        .getChildFile ("Etudes ouvertes").getChildFile ("Diapason").getChildFile ("Voices");
+        .getChildFile ("Etudes ouvertes").getChildFile ("AD-6").getChildFile ("Voices");
 }
 
 // Library で選んだフォルダー（選んでいなければ空）
@@ -363,7 +363,7 @@ inline juce::String toJson (juce::AudioProcessor& proc, const Info& info, const 
     auto* root = new juce::DynamicObject();
     root->setProperty ("format", kFormat);
     root->setProperty ("version", kVersion);
-    root->setProperty ("app", "Diapason " + appVersion);
+    root->setProperty ("app", "AD-6 " + appVersion);
     const auto infoVar = infoToVar (info);
     if (auto* infoObj = infoVar.getDynamicObject())
         for (const auto& prop : infoObj->getProperties())
@@ -397,7 +397,7 @@ inline bool parse (const juce::String& text, juce::AudioProcessor& proc, Parsed&
     }
     if (root.getProperty ("format", "").toString() != kFormat)
     {
-        error = Lang::tr ("Diapason の音色ファイルではありません", "Not a Diapason voice file");
+        error = Lang::tr ("AD-6 の音色ファイルではありません", "Not an AD-6 voice file");
         return false;
     }
     out.newerVersion = (int) root.getProperty ("version", 0) > kVersion;

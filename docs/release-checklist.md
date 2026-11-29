@@ -1,13 +1,13 @@
 # リリース前の確認（手作業）
 
-自動の検査（DiapasonRender のテスト、`scripts\validate.ps1` の pluginval）では確かめられない、DAW と Standalone での確認です。
-配布用の zip（`scripts\package.ps1` で作る `dist\Diapason-<版>-win64.zip`）から入れて確かめます。
+自動の検査（AD-6Render のテスト、`scripts\validate.ps1` の pluginval）では確かめられない、DAW と Standalone での確認です。
+配布用の zip（`scripts\package.ps1` で作る `dist\AD-6-<版>-win64.zip`）から入れて確かめます。
 
 ## 確認用の zip の準備
 
 ローカルで作った zip には、ネットから落としたファイルに付く印（Mark of the Web）がないため、「許可する」の欄や Standalone 版の警告を確かめられません。GitHub から落とした zip を使います。
 
-1. GitHub の Releases で「Draft a new release」を開き、タグ（`v<版>`）と題を入れ、`dist\Diapason-<版>-win64.zip` を上げて「Save draft」で下書きのまま保存します（公開はしない）
+1. GitHub の Releases で「Draft a new release」を開き、タグ（`v<版>`）と題を入れ、`dist\AD-6-<版>-win64.zip` を上げて「Save draft」で下書きのまま保存します（公開はしない）
 2. ログインしたブラウザーで、下書きの Release から zip を落とします。2 つ用意します（2 回落とすか、エクスプローラーでコピーする）
    - A: 「許可する」にしてから展開する（「入れる」の確認に使う）
    - B: そのまま展開する（「Standalone」の警告の確認に使う）
@@ -16,9 +16,9 @@
 ## 入れる
 
 - [ ] zip A のプロパティの「全般」タブに「セキュリティ」欄と「許可する」がある。「許可する」にしてから展開し、README のとおりに VST3 を入れられる
-- [ ] DAW の再スキャンで、「Etudes ouvertes」の「Diapason」がインストゥルメントとして出る
+- [ ] DAW の再スキャンで、「Etudes ouvertes」の「AD-6」がインストゥルメントとして出る
 - [ ] About の版が正しく、形式（VST3 / Standalone）が合っている。リンクがブラウザーで開き、「開く」で音色のフォルダーが開く
-- [ ] Standalone の Diapason.exe（エクスプローラーとタスクバー）に Études ouvertes のアイコンが出る
+- [ ] Standalone の AD-6.exe（エクスプローラーとタスクバー）に Études ouvertes のアイコンが出る
 
 ## REAPER（ほかの DAW でも同じ項目）
 
@@ -27,7 +27,7 @@
 - [ ] 画面の拡大・縮小（倍率の一覧と、右下の角のドラッグ）で崩れない。選べるのは画面に収まる倍率まで（使える範囲の小さい画面では、125% から上は選べない）
 - [ ] Windows の拡大率が 100% 以外（125% など）の画面でも、文字がにじまない
 - [ ] 画面を閉じて開き直しても、ページ・Mini Keyboard・Mini Scope の状態が戻る
-- [ ] Diapason の画面を選んでいる間、PC キーボードで鳴り、← → でオクターブが変わる。REAPER の画面をクリックすると、REAPER のショートカットが効く
+- [ ] AD-6 の画面を選んでいる間、PC キーボードで鳴り、← → でオクターブが変わる。REAPER の画面をクリックすると、REAPER のショートカットが効く
 
 **音色**
 - [ ] Library で音色を選ぶと切り替わる。編集中なら確認が出る
@@ -42,7 +42,7 @@
 
 **複数・負荷**
 - [ ] 3 トラック以上に別々の音色で入れても、音色と音律は互いに影響しない
-- [ ] 画面の言語（JA / EN）を 1 つで切り替えると、開いているほかの Diapason の画面も切り替わる（言語は PC で共通の設定）
+- [ ] 画面の言語（JA / EN）を 1 つで切り替えると、開いているほかの AD-6 の画面も切り替わる（言語は PC で共通の設定）
 - [ ] REAPER の Performance Meter で、32 音の和音でも音切れがない（バッファ 256 / 512）
 - [ ] プロジェクトのサンプルレートを 44.1 / 48 / 96 kHz に変えても、音程と音色が変わらない
 
@@ -53,8 +53,8 @@
 
 ## Standalone
 
-- [ ] zip B（「許可する」をしていない）から展開した Diapason.exe で警告が出て、「詳細情報 → 実行」で起動できる
-- [ ] zip A から展開した Diapason.exe では警告が出ない
+- [ ] zip B（「許可する」をしていない）から展開した AD-6.exe で警告が出て、「詳細情報 → 実行」で起動できる
+- [ ] zip A から展開した AD-6.exe では警告が出ない
 - [ ] Options → Audio/MIDI Settings で出力と MIDI 入力を選んで鳴る
 - [ ] 終了して起動し直すと、音色・画面の状態が戻る
 - [ ] 音色のフォルダーの変更が、プラグインと共通になる
@@ -62,4 +62,4 @@
 ## 文書
 
 - [ ] README とマニュアル（日英）の内容が、この版の画面・動きと合っている
-- [ ] マニュアルの図が、この版の画面と合っている（違えば `DiapasonRender --manual-shots` で撮り直す）
+- [ ] マニュアルの図が、この版の画面と合っている（違えば `AD-6Render --manual-shots` で撮り直す）

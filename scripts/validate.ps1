@@ -1,4 +1,4 @@
-﻿# pluginval（Tracktion のプラグイン自動検査ツール）で、ビルドした Diapason の VST3 を検査する。
+﻿# pluginval（Tracktion のプラグイン自動検査ツール）で、ビルドした AD-6 の VST3 を検査する。
 # 初回は pluginval を GitHub から取ってきて build\tools\pluginval に置く（リポジトリには入れない）。
 # 使い方: powershell -ExecutionPolicy Bypass -File scripts\validate.ps1 [-Config debug|release] [-Strictness 1〜10]
 param(
@@ -21,8 +21,8 @@ if (-not (Test-Path $pluginval)) {
 }
 
 $configDir = if ($Config -eq "release") { "Release" } else { "Debug" }
-$plugin = Join-Path $root "build\Diapason_artefacts\$configDir\VST3\Diapason.vst3"
-if (-not (Test-Path $plugin)) { throw "Diapason.vst3 not found. Build the $configDir configuration first." }
+$plugin = Join-Path $root "build\Diapason_artefacts\$configDir\VST3\AD-6.vst3"
+if (-not (Test-Path $plugin)) { throw "AD-6.vst3 not found. Build the $configDir configuration first." }
 $logDir = Join-Path $toolDir "logs"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 
@@ -31,5 +31,5 @@ New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 & $pluginval --strictness-level $Strictness --output-dir $logDir --validate $plugin 2>&1 | ForEach-Object { "$_" }
 $code = $LASTEXITCODE
 Write-Host ""
-Write-Host ("Diapason.vst3 (strictness {0}): {1}" -f $Strictness, $(if ($code -eq 0) { "passed" } else { "FAILED" }))
+Write-Host ("AD-6.vst3 (strictness {0}): {1}" -f $Strictness, $(if ($code -eq 0) { "passed" } else { "FAILED" }))
 exit $code

@@ -154,7 +154,7 @@ inline juce::String text (const juce::String& paramIdIn)
 
         // エフェクト
         { "fxEnable", "FX" "\n" "エフェクト全体の On / Off。Off にすると、どの音色でもエフェクトをかけない（後段に自分のエフェクトを掛けるとき）。音色には保存しない",
-                      "FX" "\n" "Turns all effects on or off. When Off, no voice uses its effects (for using your own effects after Diapason). Not saved with the voice" },
+                      "FX" "\n" "Turns all effects on or off. When Off, no voice uses its effects (for using your own effects after AD-6). Not saved with the voice" },
         { "tremoloOn", "Tremolo" "\n" "トレモロ / オートパンを使う",
                        "Tremolo" "\n" "Turns the tremolo / auto-pan on" },
         { "tremoloMode", "Tremolo Mode" "\n" "Tremolo: 左右とも音量が揺れる / Auto-Pan: 左右に振れる（モノラル出力では聞こえない）",

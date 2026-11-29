@@ -1237,11 +1237,11 @@ void DiapasonEditor::paintContent (juce::Graphics& g)
     const juce::Font titleFont (juce::FontOptions (22.0f, juce::Font::bold));
     g.setFont (titleFont);
     const auto titleArea = globalPanel.withTrimmedLeft (14).removeFromTop (44);
-    g.drawText ("Diapason", titleArea, juce::Justification::centredLeft);
+    g.drawText ("AD-6", titleArea, juce::Justification::centredLeft);
     // 音源の方式の名前を小さく添える
     g.setColour (textDim);
     g.setFont (juce::FontOptions (11.0f));
-    g.drawText ("Bimetal", titleArea.withTrimmedLeft (juce::roundToInt (juce::GlyphArrangement::getStringWidth (titleFont, "Diapason")) + 6).withTrimmedTop (6),
+    g.drawText ("Bimetal", titleArea.withTrimmedLeft (juce::roundToInt (juce::GlyphArrangement::getStringWidth (titleFont, "AD-6")) + 6).withTrimmedTop (6),
                 juce::Justification::centredLeft);
 
     // Effects ページ
@@ -1486,7 +1486,7 @@ void DiapasonEditor::layoutContent()
 
     auto g = globalPanel.reduced (12, 8);
     auto header = g.removeFromTop (30);
-    header.removeFromLeft (164); // タイトル（Diapason と小さい Bimetal）
+    header.removeFromLeft (164); // タイトル（AD-6 と小さい Bimetal）
     fmModeBox.setBounds (header.removeFromLeft (120).reduced (0, 2));
     header.removeFromLeft (6);
     fbModeBox.setBounds (header.removeFromLeft (100).reduced (0, 2));

@@ -1,13 +1,13 @@
-# Diapason
+# Études ouvertes AD-6
 
 オペレーターごとにアナログ風の FM と DX7 と同じ位相変調を切り替えられる、6 オペレーターの FM シンセサイザーです（Windows・VST3 / Standalone・無料・オープンソース）。
 A free and open-source six-operator FM synthesizer for Windows (VST3 / Standalone). Each operator switches between analog-style FM and the DX7's phase modulation.
 
 **[日本語](#日本語) · [English](#english)**
 
-<p align="center"><img src="docs/manual/images/en/screen.png" width="720" alt="Diapason"></p>
+<p align="center"><img src="docs/manual/images/en/screen.png" width="720" alt="AD-6"></p>
 
-<p align="center"><a href="https://github.com/etudesouvertes/Diapason/releases/latest"><b>ダウンロード / Download</b></a></p>
+<p align="center"><a href="https://github.com/etudesouvertes/AD-6/releases/latest"><b>ダウンロード / Download</b></a></p>
 
 ---
 
@@ -30,18 +30,18 @@ A free and open-source six-operator FM synthesizer for Windows (VST3 / Standalon
 Mac には対応していません。
 
 ### 入れ方
-1. [配布ページ](https://github.com/etudesouvertes/Diapason/releases/latest)から `Diapason-<版>-win64.zip` を落とします。展開する前に、zip を右クリック →「プロパティ」→「全般」タブの下にある「セキュリティ」欄の「許可する」にチェックして「OK」を押してください（Standalone 版の起動時の警告が出なくなります。欄がなければ不要です）。
+1. [配布ページ](https://github.com/etudesouvertes/AD-6/releases/latest)から `AD-6-<版>-win64.zip` を落とします。展開する前に、zip を右クリック →「プロパティ」→「全般」タブの下にある「セキュリティ」欄の「許可する」にチェックして「OK」を押してください（Standalone 版の起動時の警告が出なくなります。欄がなければ不要です）。
 2. 展開した「VST3」の中の「Etudes ouvertes」フォルダーを、中身ごと `C:\Program Files\Common Files\VST3` にコピーします（管理者の許可を求められたら許可してください）。
-3. DAW を起動して、プラグインを探し直します。インストゥルメント（音源）の扱いで、「Etudes ouvertes」の「Diapason」として表示されます。
+3. DAW を起動して、プラグインを探し直します。インストゥルメント（音源）の扱いで、「Etudes ouvertes」の「AD-6」として表示されます。
 
-Standalone 版は、「Standalone」の中の Diapason.exe を好きな場所に置いて起動します。
+Standalone 版は、「Standalone」の中の AD-6.exe を好きな場所に置いて起動します。
 詳しくは、zip の中の README.txt とマニュアル（HTML）をご覧ください。
 
 ### 不具合の報告と質問
-[Issues](https://github.com/etudesouvertes/Diapason/issues) にお願いします（GitHub のアカウントが要ります）。日本語でも英語でも構いません。個別のご質問への回答や、修正の時期はお約束できません。
+[Issues](https://github.com/etudesouvertes/AD-6/issues) にお願いします（GitHub のアカウントが要ります）。日本語でも英語でも構いません。個別のご質問への回答や、修正の時期はお約束できません。
 
 ### ライセンス
-Diapason は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公開しているフリーソフトウェアです。無料で使え、改変・再配布もできます。改変したものを配るときは、同じ AGPLv3 でソースも公開してください。Diapason で作った音や音色ファイルは、ご自由にお使いください。
+AD-6 は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公開しているフリーソフトウェアです。無料で使え、改変・再配布もできます。改変したものを配るときは、同じ AGPLv3 でソースも公開してください。AD-6 で作った音や音色ファイルは、ご自由にお使いください。
 Études ouvertes のロゴ（[Resources/Icons](Resources/Icons/README.md)）は AGPLv3 の対象外です（© 2026 Études ouvertes. All rights reserved）。改変版を配るときは、ロゴを外すか差し替えてください。
 使っている部品（JUCE、VST3 SDK など）のライセンスは、zip の中の THIRD-PARTY.txt にあります。
 
@@ -66,18 +66,18 @@ Diapason は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公�
 There is no Mac version.
 
 ### Installing
-1. Download `Diapason-<version>-win64.zip` from the [download page](https://github.com/etudesouvertes/Diapason/releases/latest). Before extracting it, right-click the zip → Properties → on the General tab, tick "Unblock" next to "Security" at the bottom and click OK (this avoids the warning when starting the Standalone version; if there is no such option, skip this step).
+1. Download `AD-6-<version>-win64.zip` from the [download page](https://github.com/etudesouvertes/AD-6/releases/latest). Before extracting it, right-click the zip → Properties → on the General tab, tick "Unblock" next to "Security" at the bottom and click OK (this avoids the warning when starting the Standalone version; if there is no such option, skip this step).
 2. Copy the "Etudes ouvertes" folder inside "VST3", with its contents, to `C:\Program Files\Common Files\VST3` (allow administrator access if asked).
-3. Start your DAW and rescan plug-ins. Diapason appears as an instrument from "Etudes ouvertes".
+3. Start your DAW and rescan plug-ins. AD-6 appears as an instrument from "Etudes ouvertes".
 
-For the Standalone version, put Diapason.exe from the "Standalone" folder anywhere you like and run it.
+For the Standalone version, put AD-6.exe from the "Standalone" folder anywhere you like and run it.
 See README.txt and the manual (HTML) in the zip for details.
 
 ### Bugs and questions
-Please use [Issues](https://github.com/etudesouvertes/Diapason/issues) (a GitHub account is needed). English or Japanese is fine. Individual replies and the timing of fixes cannot be promised.
+Please use [Issues](https://github.com/etudesouvertes/AD-6/issues) (a GitHub account is needed). English or Japanese is fine. Individual replies and the timing of fixes cannot be promised.
 
 ### Licence
-Diapason is free software released under the [GNU Affero General Public License v3](LICENSE) (AGPLv3). You may use it free of charge, and modify and redistribute it. If you distribute a modified version, publish its source code under the same AGPLv3. Sounds and voice files you make with Diapason are yours to use freely.
+AD-6 is free software released under the [GNU Affero General Public License v3](LICENSE) (AGPLv3). You may use it free of charge, and modify and redistribute it. If you distribute a modified version, publish its source code under the same AGPLv3. Sounds and voice files you make with AD-6 are yours to use freely.
 The Études ouvertes logo ([Resources/Icons](Resources/Icons/README.md)) is not covered by the AGPLv3 (© 2026 Études ouvertes. All rights reserved). Remove or replace it if you distribute a modified version.
 Licences of the components used (JUCE, VST3 SDK, etc.) are in THIRD-PARTY.txt in the zip.
 
@@ -88,27 +88,29 @@ Licences of the components used (JUCE, VST3 SDK, etc.) are in THIRD-PARTY.txt in
 Requirements: Windows, Visual Studio 2026 with the C++ desktop workload (its bundled CMake is fine), Git. Python 3 and [pandoc](https://pandoc.org/) are needed only for the manual and the release package.
 
 ```
-git clone --recursive https://github.com/etudesouvertes/Diapason.git
-cd Diapason
+git clone --recursive https://github.com/etudesouvertes/AD-6.git
+cd AD-6
 cmake -B build -G "Visual Studio 18 2026" -A x64
 cmake --build build --config Release
 ```
 
-The VST3 and Standalone builds are in `build\Diapason_artefacts\Release\`. JUCE 9 is included as a Git submodule (`external/JUCE`); if you cloned without `--recursive`, run `git submodule update --init`.
+The VST3 and Standalone builds are in `build\AD-6_artefacts\Release\`. JUCE 9 is included as a Git submodule (`external/JUCE`); if you cloned without `--recursive`, run `git submodule update --init`.
 
 | Task | Command |
 |---|---|
-| Tests (DiapasonRender) | `build\Release\DiapasonRender.exe --voice <out>`, `--library <out>`, `--lang-switch <out>`, `--review` |
-| CPU benchmark | `build\Release\DiapasonRender.exe --bench` |
+| Tests (AD-6Render) | `build\Release\AD-6Render.exe --voice <out>`, `--library <out>`, `--lang-switch <out>`, `--review` |
+| CPU benchmark | `build\Release\AD-6Render.exe --bench` |
 | pluginval | `powershell -ExecutionPolicy Bypass -File scripts\validate.ps1 [-Strictness 1-10]` |
-| Manual screenshots | `build\Release\DiapasonRender.exe --manual-shots docs\manual\images` (add `--lang-en` with `docs\manual\images\en`) |
+| Manual screenshots | `build\Release\AD-6Render.exe --manual-shots docs\manual\images` (add `--lang-en` with `docs\manual\images\en`) |
 | Manual (HTML) | `python tools\build_manual.py` |
 | Release zip | `powershell -ExecutionPolicy Bypass -File scripts\package.ps1` |
+
+The CMake project, the code and the voice file format use the development name *Diapason* (for example `DiapasonProcessor`, `build\Diapason_artefacts`); the product name is AD-6.
 
 Source layout: `Source/` (the plug-in), `Voices/Factory/` (bundled voices), `tools/` (test and documentation tools), `docs/` (manual and release checklist), `Packaging/` (texts for the release zip).
 
 ---
 
-DX7 is a trademark of Yamaha Corporation. Diapason is a homage to its sound design and is not affiliated with Yamaha Corporation.
+DX7 is a trademark of Yamaha Corporation. AD-6 is a homage to its sound design and is not affiliated with Yamaha Corporation.
 VST is a registered trademark of Steinberg Media Technologies GmbH.
 © 2026 Études ouvertes

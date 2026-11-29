@@ -1,10 +1,10 @@
-Diapason @VERSION@ - third-party components / 使っている部品
+AD-6 @VERSION@ - third-party components / 使っている部品
 
-Diapason includes the following software. Their licence texts follow.
-Diapason は、次のソフトウェアを含んでいます。各ライセンスの全文は、この後に続きます。
+AD-6 includes the following software. Their licence texts follow.
+AD-6 は、次のソフトウェアを含んでいます。各ライセンスの全文は、この後に続きます。
 
 - JUCE 9.0.6 (https://juce.com), used under the GNU Affero General Public License v3 (see LICENSE.txt).
-  JUCE includes the components below, which are compiled into Diapason:
+  JUCE includes the components below, which are compiled into AD-6:
   - zlib (Zlib licence)
   - HarfBuzz (MIT-style licence)
   - SheenBidi (Apache License 2.0)

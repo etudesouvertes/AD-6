@@ -1,5 +1,5 @@
-﻿# Diapason の配布用 zip を作る（VST3 と Standalone）。
-# Release でビルドし、マニュアルの HTML を作り、dist\Diapason <版>\ に集めて dist\Diapason-<版>-win64.zip にまとめる。
+﻿# AD-6（開発の名前は Diapason）の配布用 zip を作る（VST3 と Standalone）。
+# Release でビルドし、マニュアルの HTML を作り、dist\AD-6 <版>\ に集めて dist\AD-6-<版>-win64.zip にまとめる。
 # 版は CMakeLists.txt の project(Diapason VERSION ...) から取る。
 # 使い方: powershell -ExecutionPolicy Bypass -File scripts\package.ps1
 # 必要なもの: build フォルダー（CMake で構成済み）、Visual Studio の CMake、Python、pandoc
@@ -11,7 +11,7 @@ Set-Location $root
 $cmakeLists = [IO.File]::ReadAllText((Join-Path $root "CMakeLists.txt"))
 if ($cmakeLists -notmatch 'project\(\s*Diapason\s+VERSION\s+([0-9.]+)') { throw "Diapason VERSION not found in CMakeLists.txt" }
 $version = $Matches[1]
-Write-Host "Diapason $version"
+Write-Host "AD-6 $version"
 
 # 作業中の変更があれば知らせる（配布物とリポジトリの中身がずれないように）
 $dirty = & git status --porcelain --untracked-files=no
@@ -37,13 +37,13 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 & python -X utf8 tools\build_manual.py build\manual
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-$vst3 = "build\Diapason_artefacts\Release\VST3\Diapason.vst3"
-$exe = "build\Diapason_artefacts\Release\Standalone\Diapason.exe"
+$vst3 = "build\Diapason_artefacts\Release\VST3\AD-6.vst3"
+$exe = "build\Diapason_artefacts\Release\Standalone\AD-6.exe"
 $juce = "external\JUCE\modules"
 $docs = "Packaging"
 
 # 集める
-$stage = "dist\Diapason $version"
+$stage = "dist\AD-6 $version"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory $stage | Out-Null
 $stageFull = (Resolve-Path $stage).Path
@@ -55,7 +55,7 @@ Copy-Item $vst3 $vendorDir -Recurse
 $standaloneDir = Join-Path $stageFull "Standalone"
 New-Item -ItemType Directory $standaloneDir | Out-Null
 Copy-Item $exe $standaloneDir
-Get-ChildItem "build\manual\Diapason Manual (*).html" | ForEach-Object { Copy-Item $_.FullName $stageFull }
+Get-ChildItem "build\manual\AD-6 Manual (*).html" | ForEach-Object { Copy-Item $_.FullName $stageFull }
 
 # 文書は UTF-8（BOM 付き。古いメモ帳でも文字化けしない）、改行は CRLF
 $utf8Bom = New-Object System.Text.UTF8Encoding $true
@@ -86,16 +86,16 @@ foreach ($name in $licences.Keys) {
 }
 Write-Doc "THIRD-PARTY.txt" ($thirdParty + "`n")
 
-# zip。展開すると「Diapason <版>」のフォルダーが 1 つできるようにする。
+# zip。展開すると「AD-6 <版>」のフォルダーが 1 つできるようにする。
 # Windows PowerShell 5.1 の Compress-Archive は区切りを \ で書く（zip の決まりは /）ので、.NET で 1 ファイルずつ入れる。
 # 名前は UTF-8 で書く（マニュアルの名前の「日本語」が化けないように）
-$zip = "dist\Diapason-$version-win64.zip"
+$zip = "dist\AD-6-$version-win64.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $archive = [IO.Compression.ZipFile]::Open((Join-Path $root $zip), [IO.Compression.ZipArchiveMode]::Create, [Text.Encoding]::UTF8)
 try {
     Get-ChildItem $stageFull -Recurse -File | ForEach-Object {
-        $entry = "Diapason $version/" + $_.FullName.Substring($stageFull.Length + 1).Replace("\", "/")
+        $entry = "AD-6 $version/" + $_.FullName.Substring($stageFull.Length + 1).Replace("\", "/")
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $_.FullName, $entry, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
     }
 }

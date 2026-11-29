@@ -11,7 +11,7 @@
 class AboutDialog final : public juce::Component
 {
 public:
-    static constexpr const char* kRepoUrl = "https://github.com/etudesouvertes/Diapason";
+    static constexpr const char* kRepoUrl = "https://github.com/etudesouvertes/AD-6";
     static constexpr const char* kLicenseUrl = "https://www.gnu.org/licenses/agpl-3.0.html";
 
     explicit AboutDialog (juce::AudioProcessor::WrapperType type) : wrapperType (type)
@@ -64,10 +64,10 @@ public:
     }
     void close() { setVisible (false); }
 
-    // 「Diapason 1.0.0（VST3）」の行（確認用ツールからも見る）
+    // 「版 1.0.0（VST3）」の行（確認用ツールからも見る）
     juce::String versionText() const
     {
-        auto s = "Diapason " + juce::String (JucePlugin_VersionString);
+        auto s = Lang::tr ("版 ", "Version ") + juce::String (JucePlugin_VersionString);
         if (wrapperType != juce::AudioProcessor::wrapperType_Undefined)
             s << "  (" << juce::AudioProcessor::getWrapperTypeDescription (wrapperType) << ")";
         return s;
@@ -91,7 +91,7 @@ public:
         head.removeFromLeft (14);
         g.setColour (carrier);
         g.setFont (juce::FontOptions (24.0f, juce::Font::bold));
-        g.drawText ("Diapason", head.removeFromTop (30), juce::Justification::bottomLeft);
+        g.drawText ("AD-6", head.removeFromTop (30), juce::Justification::bottomLeft);
         g.setColour (text);
         g.setFont (juce::FontOptions (13.0f));
         g.drawText (versionText(), head.removeFromTop (18), juce::Justification::centredLeft);

@@ -18,7 +18,7 @@ inline juce::File file()
     if (fileOverride() != juce::File())
         return fileOverride();
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-        .getChildFile ("Etudes ouvertes").getChildFile ("Diapason").getChildFile ("settings.json");
+        .getChildFile ("Etudes ouvertes").getChildFile ("AD-6").getChildFile ("settings.json");
 }
 
 inline juce::var read()

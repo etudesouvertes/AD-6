@@ -4047,7 +4047,7 @@ bool voiceFolderTest (DiapasonProcessor& fm, const juce::File& outDir)
     auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
     ed.setPage (4);
     auto& lib = ed.getLibrary();
-    report (U ("最初は既定の場所（Documents\\Etudes ouvertes\\Diapason\\Voices）"),
+    report (U ("最初は既定の場所（Documents\\Etudes ouvertes\\AD-6\\Voices）"),
             VoiceFile::defaultFolder() == standard && standard.getFileName() == "Voices" && VoiceFile::chosenFolder() == juce::File()
                 && lib.folderCaption().isEmpty(),
             standard.getFullPathName());
@@ -4977,7 +4977,7 @@ bool manualShots (DiapasonProcessor& fm, const juce::File& outDir)
     root.deleteRecursively();
     VoiceFile::folderOverride() = root.getChildFile ("Voices");
     AppSettings::fileOverride() = root.getChildFile ("settings.json");
-    VoiceFile::displayRootOverride() = juce::String::fromUTF8 ("C:\\Users\\you\\Documents\\Etudes ouvertes\\Diapason\\Voices");  // 図に撮った人のパスを写さない
+    VoiceFile::displayRootOverride() = juce::String::fromUTF8 ("C:\\Users\\you\\Documents\\Etudes ouvertes\\AD-6\\Voices");  // 図に撮った人のパスを写さない
     const auto factory = juce::File::getCurrentWorkingDirectory().getChildFile ("Voices").getChildFile (FactoryVoices::kBank);
     FactoryVoices::folder().createDirectory();
     for (const auto& f : factory.findChildFiles (juce::File::findFiles, false, juce::String ("*") + VoiceFile::kExtension))

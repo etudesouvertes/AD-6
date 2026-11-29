@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Diapason VERSION 1.0.0)
+project(Diapason VERSION 1.0.0) # Diapason は開発の名前。製品名は AD-6（PRODUCT_NAME）
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,11 +8,11 @@ add_subdirectory(external/JUCE)
 
 juce_add_plugin(Diapason
     COMPANY_NAME "Etudes ouvertes" # DAW が化けないよう、アクセントなしの英字（Radio Gaya と同じ）
-    BUNDLE_ID "com.etudesouvertes.Diapason"
+    BUNDLE_ID "com.etudesouvertes.AD6"
     PLUGIN_MANUFACTURER_CODE Tyos # Études ouvertes の作品で共通
     PLUGIN_CODE Dpsn
     FORMATS VST3 Standalone
-    PRODUCT_NAME "Diapason"
+    PRODUCT_NAME "AD-6" # DAW では「AD-6 (Etudes ouvertes)」と出る。正式名は「Études ouvertes AD-6」
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE

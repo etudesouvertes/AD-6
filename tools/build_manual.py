@@ -17,7 +17,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs", "manual")
 LANGS = {
-    "ja": {"file": "Diapason Manual (日本語).html", "toc": "目次", "param": "パラメーター", "desc": "はたらき",
+    "ja": {"file": "AD-6 Manual (日本語).html", "toc": "目次", "param": "パラメーター", "desc": "はたらき",
            "pitchEg": "Pitch EG", "where": "図の番号", "at": "{fig}-{n}", "none": "—", "all4": {"r": "（R1〜R4）", "l": "（L1〜L4）"},
            "figures": {
                "params-main": "上段と Main ページ（オペレーターは OP1 の行）",
@@ -28,7 +28,7 @@ LANGS = {
            },
            "intro": "図の番号は、各図の丸の番号です。オペレーターのつまみは OP1 の行に振ってあります（OP2〜OP6 も同じ並びです）。"
                     "On はオペレーター名のクリックで切り替えるので、図に番号はありません。"},
-    "en": {"file": "Diapason Manual (English).html", "toc": "Contents", "param": "Parameter", "desc": "What it does",
+    "en": {"file": "AD-6 Manual (English).html", "toc": "Contents", "param": "Parameter", "desc": "What it does",
            "pitchEg": "Pitch EG", "where": "Figure", "at": "{fig}-{n}", "none": "—", "all4": {"r": " (R1–R4)", "l": " (L1–L4)"},
            "figures": {
                "params-main": "Top area and the Main page (operator controls on the OP1 row)",

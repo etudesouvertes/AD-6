@@ -1,13 +1,13 @@
-# Diapason Manual
+# Études ouvertes AD-6 Manual
 
-Version @VERSION@ · Études ouvertes
+Version @VERSION@
 
 ## 1. Introduction
 
-Diapason is an FM synthesizer that builds sounds from six operators.
+AD-6 is an FM synthesizer that builds sounds from six operators.
 
 - **Bimetal engine:** each operator can switch between analog-style frequency modulation (**Analog**) and the same phase modulation as the DX7 (**Digital**). You can mix both in one voice.
-- **DX7 voices:** load and play DX7 voice files (.syx), or import them as Diapason voice files (.hfm).
+- **DX7 voices:** load and play DX7 voice files (.syx), or import them as AD-6 voice files (.hfm).
 - **Voice management:** each voice is saved as one file and can be organized by bank, category and tag.
 - **Also:** effects (Tremolo, Chorus, Delay, Reverb), tunings other than 12-tone equal temperament, and MPE.
 
@@ -44,7 +44,7 @@ Choose a size (75%–200%) at the top right, or drag the bottom-right corner of 
 
 ### Operators and algorithms
 
-An operator is an oscillator paired with an EG (envelope generator) that shapes its level over time. Diapason has six: OP1 to OP6.
+An operator is an oscillator paired with an EG (envelope generator) that shapes its level over time. AD-6 has six: OP1 to OP6.
 
 - **Carrier:** an operator whose output you hear directly.
 - **Modulator:** an operator whose output modulates the frequency (or phase) of another operator. The more it modulates, the more harmonics you get, and the brighter and more complex the sound.
@@ -279,7 +279,7 @@ Turning **FX** in the top area off disables the effects for every voice. Use it 
 
 - Each voice is saved as one .hfm file (UTF-8 JSON).
 - Folders inside the voice folder are **banks**. Voices placed directly in the voice folder are "Unsorted".
-- The default voice folder is `Documents\Etudes ouvertes\Diapason\Voices`.
+- The default voice folder is `Documents\Etudes ouvertes\AD-6\Voices`.
 - If you move files in File Explorer, press "Rescan" to update the list.
 
 ![Figure 14 Library page](images/library.png)
@@ -349,7 +349,7 @@ Tags are stored in files by their English names and shown in the display languag
 
 ### Factory (bundled voices)
 
-- On first launch, the bundled voices are written to `Documents\Etudes ouvertes\Diapason\Voices\Factory`. Factory stays in this location even if you change the voice folder.
+- On first launch, the bundled voices are written to `Documents\Etudes ouvertes\AD-6\Voices\Factory`. Factory stays in this location even if you change the voice folder.
 - **When a new version changes a bundled voice, the Factory voice is overwritten.** Save voices you edit to another bank.
 - Voices whose bundled version has not changed are left alone. Deleted voices are not written back. New voices are added.
 
@@ -381,9 +381,9 @@ Choose with "As Analog / As Digital" in the top area ("Oscillator" when importin
 
 ### Differences from the DX7
 
-Diapason recreates the DX7's sound design, but differs from the original hardware in these points:
+AD-6 recreates the DX7's sound design, but differs from the original hardware in these points:
 
-- **EG when replaying in Mono:** Diapason restarts from 0 and crossfades from the previous note in about 5 ms. The hardware is thought to restart from the current level.
+- **EG when replaying in Mono:** AD-6 restarts from 0 and crossfades from the previous note in about 5 ms. The hardware is thought to restart from the current level.
 - **Maximum amplitude modulation depth:** the hardware value could not be confirmed from public sources, so about 60 dB is used as an approximation.
 - **Analog FB Freq:** a mode the DX7 does not have. Choosing a .syx voice resets it to FB Phase.
 
@@ -391,7 +391,7 @@ Diapason recreates the DX7's sound design, but differs from the original hardwar
 
 The **Mini Keyboard** button shows a keyboard at the bottom of the window. Click it with the mouse to play.
 
-While the Diapason window has keyboard focus, you can also play with your computer keyboard, even when the Mini Keyboard is hidden.
+While the AD-6 window has keyboard focus, you can also play with your computer keyboard, even when the Mini Keyboard is hidden.
 
 | Note | C | C♯ | D | D♯ | E | F | F♯ | G | G♯ | A | A♯ | B | C | C♯ | D | D♯ | E |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -406,7 +406,7 @@ The lower row uses the Z row (black keys on the A row above it); the upper row u
 
 | Key | What it does | When |
 |---|---|---|
-| Z row, Q row, etc. | Play notes | While the Diapason window has focus |
+| Z row, Q row, etc. | Play notes | While the AD-6 window has focus |
 | Left / Right | Move the computer keyboard's octave | While the Mini Keyboard is shown |
 | Up / Down | Choose a voice | On the Library page |
 | Ctrl+Z | Undo | Always (in a text box, the text box's own undo) |
@@ -415,9 +415,9 @@ The lower row uses the Z row (black keys on the A row above it); the upper row u
 | Shift + drag | Fine control | In the enlarged EG view |
 | Right-click | Copy / paste menu | On an operator name |
 
-**Using Diapason in a DAW**
+**Using AD-6 in a DAW**
 
-While the Diapason window has focus, Diapason receives the keys above and your DAW does not. If your DAW uses the same keys as shortcuts, click the DAW window first.
+While the AD-6 window has focus, AD-6 receives the keys above and your DAW does not. If your DAW uses the same keys as shortcuts, click the DAW window first.
 
 ## 15. Troubleshooting
 
@@ -445,13 +445,13 @@ The reason is shown to the right of Save As. A .kbm whose reference frequency is
 
 | What | Where |
 |---|---|
-| Voices (default) | `Documents\Etudes ouvertes\Diapason\Voices` |
-| Settings (voice folder, language, window size, etc.) | `%APPDATA%\Etudes ouvertes\Diapason\settings.json` |
-| Standalone audio and MIDI settings | `%APPDATA%\Diapason` |
+| Voices (default) | `Documents\Etudes ouvertes\AD-6\Voices` |
+| Settings (voice folder, language, window size, etc.) | `%APPDATA%\Etudes ouvertes\AD-6\settings.json` |
+| Standalone audio and MIDI settings | `%APPDATA%\AD-6` |
 
 **Bug reports and requests**
 
-Please post them in the Issues of https://github.com/etudesouvertes/Diapason.
+Please post them in the Issues of https://github.com/etudesouvertes/AD-6.
 
 ## Appendix A. Parameter list
 
