@@ -107,7 +107,9 @@ private:
     int scaleSaveTicks = 0;
     bool settingSize = false;  // updateSize の途中（大きさから拡大率を決め直さない）
     int baseHeight() const;   // 拡大前の高さ（Mini Keyboard / Mini Scope の表示で変わる）
-    float maxScale() const;   // 画面に収まる拡大率（2 倍まで）
+    float maxScale() const;   // ウィンドウのある画面に収まる拡大率（2 倍まで）
+    const juce::Displays::Display* currentDisplay() const;
+    float shownMaxScale = -1.0f;  // 前に見た上限（画面を移ったら選べる倍率を合わせ直す）
     void paintContent (juce::Graphics&);
     void layoutContent();
     juce::ComboBox scaleBox;  // 拡大率の選択（結線図の右上、JA/EN の左）

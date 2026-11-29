@@ -540,11 +540,21 @@ bool& DiapasonEditor::ignoreScreenLimit()
     return b;
 }
 
+// ウィンドウのある画面（まだ画面に出ていなければメイン画面）。2 つの画面にまたがるときは、重なりの大きい方
+const juce::Displays::Display* DiapasonEditor::currentDisplay() const
+{
+    const auto& displays = juce::Desktop::getInstance().getDisplays();
+    if (getPeer() != nullptr)
+        if (const auto* d = displays.getDisplayForRect (getScreenBounds()))
+            return d;
+    return displays.getPrimaryDisplay();
+}
+
 float DiapasonEditor::maxScale() const
 {
     float m = kMaxScale;
     if (! ignoreScreenLimit())
-        if (const auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        if (const auto* d = currentDisplay())
             m = juce::jmin (m, d->userBounds.getWidth() / (float) kWidth, d->userBounds.getHeight() / (float) baseHeight());
     return juce::jmax (kMinScale, m);
 }
@@ -1008,6 +1018,14 @@ void DiapasonEditor::timerCallback()
     }
     else
         scaleSaveTicks = 0;
+
+    // ウィンドウを別の画面に移したら、選べる倍率と角のドラッグの上限を、その画面に合わせる
+    if (const float m = maxScale(); std::abs (m - shownMaxScale) > 0.0005f)
+    {
+        shownMaxScale = m;
+        updateSize();
+        refreshScaleBox();
+    }
 
     if (processor.getHistoryVersion() != shownHistoryVersion)
     {
