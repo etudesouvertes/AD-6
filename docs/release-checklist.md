@@ -1,6 +1,6 @@
 # リリース前の確認（手作業）
 
-自動の検査（AD-6Render のテスト、`scripts\validate.ps1` の pluginval）では確かめられない、DAW と Standalone での確認です。
+自動の検査（DiapasonRender のテスト、`scripts\validate.ps1` の pluginval）では確かめられない、DAW と Standalone での確認です。
 配布用の zip（`scripts\package.ps1` で作る `dist\AD-6-<版>-win64.zip`）から入れて確かめます。
 
 ## 確認用の zip の準備
@@ -62,4 +62,4 @@
 ## 文書
 
 - [ ] README とマニュアル（日英）の内容が、この版の画面・動きと合っている
-- [ ] マニュアルの図が、この版の画面と合っている（違えば `AD-6Render --manual-shots` で撮り直す）
+- [ ] マニュアルの図が、この版の画面と合っている（違えば `DiapasonRender --manual-shots` で撮り直す）

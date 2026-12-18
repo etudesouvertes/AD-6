@@ -94,18 +94,18 @@ cmake -B build -G "Visual Studio 18 2026" -A x64
 cmake --build build --config Release
 ```
 
-The VST3 and Standalone builds are in `build\AD-6_artefacts\Release\`. JUCE 9 is included as a Git submodule (`external/JUCE`); if you cloned without `--recursive`, run `git submodule update --init`.
+The VST3 and Standalone builds are in `build\Diapason_artefacts\Release\`. JUCE 9 is included as a Git submodule (`external/JUCE`); if you cloned without `--recursive`, run `git submodule update --init`.
 
 | Task | Command |
 |---|---|
-| Tests (AD-6Render) | `build\Release\AD-6Render.exe --voice <out>`, `--library <out>`, `--lang-switch <out>`, `--review` |
-| CPU benchmark | `build\Release\AD-6Render.exe --bench` |
+| Tests (DiapasonRender) | `build\Release\DiapasonRender.exe --voice <out>`, `--library <out>`, `--lang-switch <out>`, `--review` |
+| CPU benchmark | `build\Release\DiapasonRender.exe --bench` |
 | pluginval | `powershell -ExecutionPolicy Bypass -File scripts\validate.ps1 [-Strictness 1-10]` |
-| Manual screenshots | `build\Release\AD-6Render.exe --manual-shots docs\manual\images` (add `--lang-en` with `docs\manual\images\en`) |
+| Manual screenshots | `build\Release\DiapasonRender.exe --manual-shots docs\manual\images` (add `--lang-en` with `docs\manual\images\en`) |
 | Manual (HTML) | `python tools\build_manual.py` |
 | Release zip | `powershell -ExecutionPolicy Bypass -File scripts\package.ps1` |
 
-The CMake project, the code and the voice file format use the development name *Diapason* (for example `DiapasonProcessor`, `build\Diapason_artefacts`); the product name is AD-6.
+The CMake project, the code and the voice file format use the development name *Diapason* (for example `DiapasonProcessor`, `build\Diapason_artefacts`, `DiapasonRender.exe`); the product name is AD-6.
 
 Source layout: `Source/` (the plug-in), `Voices/Factory/` (bundled voices), `tools/` (test and documentation tools), `docs/` (manual and release checklist), `Packaging/` (texts for the release zip).
 
