@@ -64,7 +64,7 @@ public:
     }
     void close() { setVisible (false); }
 
-    // 「版 1.0.0（VST3）」の行（確認用ツールからも見る）
+    // 「版 1.1.0（VST3）」の行（確認用ツールからも見る）
     juce::String versionText() const
     {
         auto s = Lang::tr ("版 ", "Version ") + juce::String (JucePlugin_VersionString);

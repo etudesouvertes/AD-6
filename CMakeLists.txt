@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Diapason VERSION 1.0.0) # Diapason は開発の名前。製品名は AD-6（PRODUCT_NAME）
+project(Diapason VERSION 1.1.0) # Diapason は開発の名前。製品名は AD-6（PRODUCT_NAME）
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

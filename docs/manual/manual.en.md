@@ -508,4 +508,5 @@ Please post them in the Issues of https://github.com/etudesouvertes/AD-6.
 
 ## Appendix B. Version history
 
+- 1.1.0: arpeggiator, 3D view in the Scope, 16 arpeggiator voices; fixes, including five PC keyboard keys that did not play
 - 1.0.0: first public release

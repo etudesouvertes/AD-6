@@ -4780,7 +4780,7 @@ bool aboutTest (DiapasonProcessor& fm)
     const bool opened = about.isVisible();
     const auto version = about.versionText();
     const bool versionOk = version.contains (JucePlugin_VersionString)
-                           && juce::String (JucePlugin_VersionString) == "1.0.0";
+                           && juce::String (JucePlugin_VersionString) == "1.1.0";
     const bool logoOk = about.hasLogo();
     ed.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
     const bool closed = ! about.isVisible();
