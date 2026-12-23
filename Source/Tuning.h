@@ -42,6 +42,18 @@ struct Table
         note = juce::jlimit (0, 127, note);
         return equal12 ? (double) note : 69.0 + 12.0 * std::log2 (hz[(size_t) note] / 440.0);
     }
+    // 音階の 1 周（ふつうは 1 オクターブ）が鍵盤いくつ分か。アルペジエーターのオクターブに使う
+    int keysPerPeriod() const
+    {
+        if (equal12)
+            return 12;
+        for (int base = 60; base < 128; ++base)
+            if (mapped[(size_t) base])
+                for (int k = 1; base + k < 128; ++k)
+                    if (mapped[(size_t) (base + k)] && degree[(size_t) (base + k)] - degree[(size_t) base] == steps)
+                        return k;
+        return 12;
+    }
 };
 
 // 鍵盤の周波数の範囲。極端な音律でも無限大や 0 にならないように（出力が壊れた値にならないように）

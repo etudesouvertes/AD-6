@@ -53,7 +53,7 @@ const ModSection kFxPage[] = {
 } // namespace
 
 DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
-    : AudioProcessorEditor (&p), processor (p), egZoom (p.apvts), scopeView (p.scopeTap), miniScope (p.scopeTap, true),
+    : AudioProcessorEditor (&p), processor (p), egZoom (p.apvts), scopeView (p.scopeTap), arpView (p), miniScope (p.scopeTap, true),
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
     setLookAndFeel (&lnf);
@@ -325,7 +325,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
             fxKnobs[sec].push_back (std::move (k));
         }
 
-    for (auto* b : { &mainPageButton, &egPageButton, &scalingPageButton, &modPageButton, &scopePageButton, &libraryPageButton, &fxPageButton })
+    for (auto* b : { &mainPageButton, &egPageButton, &scalingPageButton, &modPageButton, &arpPageButton, &scopePageButton, &libraryPageButton, &fxPageButton })
     {
         b->setClickingTogglesState (false);
         b->setColour (juce::TextButton::buttonColourId, UIColours::panel);
@@ -338,10 +338,14 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     egPageButton.onClick = [this] { setPage (kEgPage); };
     scalingPageButton.onClick = [this] { setPage (1); };
     modPageButton.onClick = [this] { setPage (2); };
+    arpPageButton.onClick = [this] { setPage (kArpPage); };
     scopePageButton.onClick = [this] { setPage (3); };
     libraryPageButton.onClick = [this] { setPage (4); };
     fxPageButton.onClick = [this] { setPage (5); };
+    scopeView.setView3D (processor.scope3D.load());
+    scopeView.onViewChanged = [this] (bool on) { processor.scope3D = on; };
     content.addChildComponent (scopeView);
+    content.addChildComponent (arpView);
 
     keyboard.setLowestVisibleKey (36);
     keyboard.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, UIColours::carrier);           // 押している鍵盤
@@ -349,14 +353,6 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     content.addAndMakeVisible (keyboard);
     uniformKeyboard = std::make_unique<UniformKeyboard> (processor.keyboardState);
     content.addChildComponent (*uniformKeyboard);  // 鍵盤の上に重ねる（PC キーボードの入力は下の鍵盤が受ける）
-
-    // PCキーボード: 下段 Z S X D C V G B H N J M , L . ; /  上段 Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P（1オクターブ上）
-    keyboard.clearKeyMappings();
-    const juce::String lowerRow = "zsxdcvgbhnjm,l.;/", upperRow = "q2w3er5t6y7ui9o0p";
-    for (int i = 0; i < lowerRow.length(); ++i)
-        keyboard.setKeyPressForNote (juce::KeyPress (lowerRow[i]), i);
-    for (int i = 0; i < upperRow.length(); ++i)
-        keyboard.setKeyPressForNote (juce::KeyPress (upperRow[i]), 12 + i);
 
     pcKeyLabel.setText ("PC Key", juce::dontSendNotification);
     pcKeyLabel.setColour (juce::Label::textColourId, UIColours::textDim);
@@ -485,6 +481,10 @@ void DiapasonEditor::applyLanguage()
         for (auto& k : sec)
             k->updateHelp();
 
+    arpPageButton.setTooltip (tr ("アルペジエーター（入れている間は文字が橙になります）", "Arpeggiator (the text is orange while it is on)"));
+    scopePageButton.setTooltip (tr ("波形とスペクトルを大きく表示（2D、または過去 3 秒の 3D）", "Show the waveform and spectrum large, in 2D or 3D (the last 3 seconds)"));
+    arpView.applyLanguage();
+    scopeView.applyLanguage();
     library.applyLanguage();
     saveDialog.applyLanguage();
     confirmDialog.applyLanguage();
@@ -658,7 +658,7 @@ void DiapasonEditor::undoOrRedo (bool redo)
 
 void DiapasonEditor::setPage (int newPage)
 {
-    page = juce::jlimit (0, kEgPage, newPage);
+    page = juce::jlimit (0, kLastPage, newPage);
     processor.editorPage = page;
     if (page != egZoomPage)  // 開いたページ（EG か LFO / Pitch EG）を離れたら閉じる
         closeEgZoom();
@@ -688,10 +688,12 @@ void DiapasonEditor::setPage (int newPage)
     egPageButton.setToggleState (page == kEgPage, juce::dontSendNotification);
     scalingPageButton.setToggleState (page == 1, juce::dontSendNotification);
     modPageButton.setToggleState (page == 2, juce::dontSendNotification);
+    arpPageButton.setToggleState (page == kArpPage, juce::dontSendNotification);
     scopePageButton.setToggleState (page == 3, juce::dontSendNotification);
     libraryPageButton.setToggleState (page == 4, juce::dontSendNotification);
     fxPageButton.setToggleState (page == 5, juce::dontSendNotification);
     scopeView.setVisible (page == 3);
+    arpView.setVisible (page == kArpPage);
     library.setVisible (page == 4);
     if (page != 4)
         library.hideConfirm();
@@ -704,10 +706,8 @@ void DiapasonEditor::setPage (int newPage)
 void DiapasonEditor::setPcKeyOctave (int octave)
 {
     octave = juce::jlimit (2, 8, octave);
-    if (octave != processor.pcKeyOctave.load())
-        keyboard.releaseAllKeys();
     processor.pcKeyOctave = octave;
-    keyboard.setKeyPressBaseOctave (octave);
+    keyboard.setPcOctave (octave);
     pcKeyBox.setSelectedId (octave, juce::dontSendNotification);
 }
 
@@ -996,11 +996,12 @@ void DiapasonEditor::timerCallback()
 {
     // PCキーボードで弾けるよう、鍵盤にキー入力を向けておく。
     // 取り返すのはキー入力がこの画面の中にあるときだけ（DAW の部品や他のウィンドウからは奪わない）。
-    // Standalone では、ウィンドウが手前にあってキー入力がどこにもないときも
+    // Standalone では、ウィンドウが手前にあって、キー入力がどこにもないか、ウィンドウの枠にあるときも（起動した直後はこの形）
     const auto* focused = juce::Component::getCurrentlyFocusedComponent();
     const bool focusInside = focused != nullptr && isParentOf (focused);
     const bool standaloneIdle = processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone
-                                && focused == nullptr && juce::Process::isForegroundProcess();
+                                && getPeer() != nullptr && getPeer()->isFocused()
+                                && (focused == nullptr || focused->isParentOf (this));
     if (focusInside || standaloneIdle)
         focusKeyboard();
 
@@ -1100,6 +1101,14 @@ void DiapasonEditor::timerCallback()
 
     // 状態の読み込み（ホストのプリセットなど）で変わった設定を画面に合わせる
     syxOscBox.setSelectedId (processor.getSyxOscDigital() ? 2 : 1, juce::dontSendNotification);
+    if (processor.scope3D.load() != scopeView.isView3D())
+        scopeView.setView3D (processor.scope3D.load());
+    if (const bool on = processor.apvts.getRawParameterValue ("arpOn")->load() > 0.5f; on != shownArpOn)
+    {
+        shownArpOn = on;
+        for (const int id : { (int) juce::TextButton::textColourOffId, (int) juce::TextButton::textColourOnId })
+            arpPageButton.setColour (id, on ? UIColours::carrier : id == juce::TextButton::textColourOnId ? UIColours::text : UIColours::textDim);
+    }
     if (processor.miniScopeShown.load() != miniScopeButton.getToggleState())
         setMiniScopeShown (processor.miniScopeShown.load());
     if (processor.miniKeyboardShown.load() != miniKeyboardButton.getToggleState())
@@ -1259,7 +1268,7 @@ void DiapasonEditor::paintContent (juce::Graphics& g)
         return;
     }
 
-    if (page == 3 || page == 4)  // Scope / Library
+    if (page == 3 || page == 4 || page == kArpPage)  // Scope / Library / Arp
         return;
 
     // LFO / Pitch EG ページ
@@ -1527,6 +1536,8 @@ void DiapasonEditor::layoutContent()
     bar.removeFromLeft (4);
     modPageButton.setBounds (bar.removeFromLeft (130));
     bar.removeFromLeft (4);
+    arpPageButton.setBounds (bar.removeFromLeft (70));
+    bar.removeFromLeft (4);
     scopePageButton.setBounds (bar.removeFromLeft (80));
     bar.removeFromLeft (4);
     libraryPageButton.setBounds (bar.removeFromLeft (90));
@@ -1591,6 +1602,7 @@ void DiapasonEditor::layoutContent()
     }
     const auto rowsArea = r.withHeight (6 * kRowH);
     scopeView.setBounds (rowsArea);
+    arpView.setBounds (rowsArea);
     library.setBounds (rowsArea);
     egZoom.setBounds (r.withHeight (6 * kRowH - 4));
     saveDialog.setBounds (content.getLocalBounds());

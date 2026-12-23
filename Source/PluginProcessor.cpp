@@ -64,6 +64,17 @@ DiapasonProcessor::DiapasonProcessor()
     reverbLowCutRaw = apvts.getRawParameterValue ("reverbLowCut");
     reverbWidthRaw = apvts.getRawParameterValue ("reverbWidth");
     reverbMixRaw = apvts.getRawParameterValue ("reverbMix");
+    arpOnRaw    = apvts.getRawParameterValue ("arpOn");
+    arpModeRaw  = apvts.getRawParameterValue ("arpMode");
+    arpOctRaw   = apvts.getRawParameterValue ("arpOct");
+    arpRateRaw  = apvts.getRawParameterValue ("arpRate");
+    arpLenRaw   = apvts.getRawParameterValue ("arpLen");
+    arpSwingRaw = apvts.getRawParameterValue ("arpSwing");
+    arpLatchRaw = apvts.getRawParameterValue ("arpLatch");
+    arpBpmRaw   = apvts.getRawParameterValue ("arpBpm");
+    for (int lane = 0; lane < ArpParam::kLanes; ++lane)
+        for (int k = 0; k < ArpParam::kSteps; ++k)
+            arpStepRaw[(size_t) lane][(size_t) k] = apvts.getRawParameterValue (ArpParam::stepId (lane, k));
     atPitchRaw       = apvts.getRawParameterValue ("atPitch");
     atAmpRaw         = apvts.getRawParameterValue ("atAmp");
     bcPitchRaw       = apvts.getRawParameterValue ("bcPitch");
@@ -220,7 +231,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout DiapasonProcessor::createLay
                         g->addChild (std::make_unique<AudioParameterInt> (
                             ParameterID { id, 1 }, prefix + d.name, (int) d.min, (int) d.max, (int) def,
                             AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int)
-                                { return MidiMessage::getMidiNoteName (v + 21, true, true, 3); })));
+                                { return OpParam::breakPointText (v); })
+                                .withValueFromStringFunction ([] (const String& t) { return OpParam::breakPointFromText (t); })));
                     }
                     else
                     {
@@ -247,6 +259,32 @@ juce::AudioProcessorValueTreeState::ParameterLayout DiapasonProcessor::createLay
         }
         layout.add (std::move (g));
     }
+
+    // アルペジエーター（音色に保存）
+    auto arpGroup = std::make_unique<AudioProcessorParameterGroup> ("arp", "Arpeggiator", "|");
+    arpGroup->addChild (makeSwitch ("arpOn", "Arp On", 0));
+    arpGroup->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "arpMode", 1 }, "Arp Mode",
+                                                                StringArray { "Up", "Down", "Up/Down", "Played", "Random", "Chord" }, 0));
+    arpGroup->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "arpOct", 1 }, "Arp Range",
+                                                                StringArray { "1 Oct", "2 Oct", "3 Oct", "4 Oct" }, 0));
+    arpGroup->addChild (std::make_unique<AudioParameterChoice> (ParameterID { "arpRate", 1 }, "Arp Rate", ArpParam::rateNames(), 3));
+    arpGroup->addChild (makeSwitch ("arpLatch", "Arp Latch", 0));
+    arpGroup->addChild (makeInt ("arpLen", "Arp Length", 1, ArpParam::kSteps, 16));
+    arpGroup->addChild (makeFloat ("arpSwing", "Arp Swing", { 0.0f, 100.0f, 1.0f }, 0.0f, "%"));
+    arpGroup->addChild (makeInt ("arpBpm", "Tempo", 40, 240, 120));  // DAW のテンポが分からないとき（Standalone など）
+    for (int k = 0; k < ArpParam::kSteps; ++k)
+    {
+        const String prefix = "Arp Step " + String (k + 1);
+        arpGroup->addChild (makeFloat (ArpParam::stepId (ArpParam::velocity, k), prefix + " Velocity", { 0.0f, 100.0f, 1.0f }, 100.0f, "%"));
+        arpGroup->addChild (std::make_unique<AudioParameterFloat> (ParameterID { ArpParam::stepId (ArpParam::gate, k), 1 }, prefix + " Gate",
+                                NormalisableRange<float> { 5.0f, 100.0f, 1.0f }, 50.0f,
+                                AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return ArpParam::gateText (v); })
+                                    .withValueFromStringFunction ([] (const String& t) { return ArpParam::gateFromText (t); })));
+        arpGroup->addChild (makeInt (ArpParam::stepId (ArpParam::octave, k), prefix + " Octave", -2, 2, 0));
+        arpGroup->addChild (std::make_unique<AudioParameterChoice> (ParameterID { ArpParam::stepId (ArpParam::play, k), 1 }, prefix,
+                                                                    StringArray { "Rest", "Play" }, 1));
+    }
+    layout.add (std::move (arpGroup));
     return layout;
 }
 
@@ -297,7 +335,7 @@ void DiapasonProcessor::updateVoiceParams()
     voiceParams.mpeSlide      = geti (mpeSlideRaw);
     {
         const int tempo = geti (lfoTempoRaw);
-        voiceParams.lfoHz = tempo > 0 ? hostBpm.load() / 60.0 / LfoTempo::beats (tempo) : 0.0;
+        voiceParams.lfoHz = tempo > 0 ? getHostBpm() / 60.0 / LfoTempo::beats (tempo) : 0.0;
     }
     voiceParams.pms           = geti (pmsRaw);
     voiceParams.mwPitch       = geti (mwPitchRaw);
@@ -745,7 +783,7 @@ std::vector<std::pair<juce::String, float>> DiapasonProcessor::syxVoiceValues (c
     setParam ("fbMode", 0.0f);
     setParam ("volume", 0.0f);  // DX7 には無い。前の音色の音量を残さない
     setParam ("bendRange", 2.0f);
-    for (auto* c : { "atPitch", "atAmp", "bcPitch", "bcAmp", "tremoloOn", "chorusOn", "delayOn", "reverbOn", "lfoTempo", "mpeSlide" })  // DX7 の音色データには無い
+    for (auto* c : { "atPitch", "atAmp", "bcPitch", "bcAmp", "tremoloOn", "chorusOn", "delayOn", "reverbOn", "lfoTempo", "mpeSlide", "arpOn" })  // DX7 の音色データには無い
         setParam (c, 0.0f);
 
     setParam ("lfoSpeed", at (Off::lfoSpeed, 99));
@@ -805,6 +843,17 @@ void DiapasonProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     masterSmoothed.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (gainRaw->load()));
     fxChain.prepare (sampleRate);
     fxChain.set (fxParams());
+    // 止める前に押さえていた鍵やペダルを持ち越さない（離した知らせが届かず、鳴り続けるため）
+    synth.silence();
+    keyboardState.reset();
+    arp.prepare (sampleRate);
+    arpWasOn = false;
+    arpPedal.fill (false);
+    for (auto& keys : directKeys)
+        keys.reset();
+    arpStepShown = -1;
+    arpMidi.ensureSize (8192);
+    outGainStep = (float) (1.0 / (0.01 * sampleRate));  // 10 ms
 }
 
 Fx::Params DiapasonProcessor::fxParams() const
@@ -816,7 +865,7 @@ Fx::Params DiapasonProcessor::fxParams() const
     if (const int tsync = (int) std::lround (tremoloSyncRaw->load()); tsync > 0)
     {
         const double beats = Fx::tremoloSyncBeats (tsync);
-        p.tremoloRate = hostBpm / 60.0 / beats;
+        p.tremoloRate = getHostBpm() / 60.0 / beats;
         if (hostPpq >= 0.0)
             p.tremoloPhase = hostPpq / beats;  // 曲の拍の位置に合わせる
     }
@@ -830,7 +879,9 @@ Fx::Params DiapasonProcessor::fxParams() const
     p.chorusMix = chorusMixRaw->load() * 0.01f;
     p.delayOn = delayOnRaw->load() > 0.5f;
     const int sync = (int) std::lround (delaySyncRaw->load());
-    p.delaySeconds = sync > 0 ? Fx::delaySyncBeats (sync) * 60.0 / hostBpm : delayTimeRaw->load() * 0.001;
+    p.delaySeconds = sync > 0 ? Fx::delaySyncBeats (sync) * 60.0 / getHostBpm() : delayTimeRaw->load() * 0.001;
+    while (sync > 0 && p.delaySeconds > Fx::Delay::kMaxSeconds)
+        p.delaySeconds *= 0.5;  // 遅いテンポで長さが足りないときは、半分にして拍に合わせる
     p.delayFeedback = delayFeedbackRaw->load() * 0.01f;
     p.delayTone = delayToneRaw->load();
     p.delayPingPong = delayPingPongRaw->load() > 0.5f;
@@ -894,7 +945,10 @@ bool DiapasonProcessor::isBusesLayoutSupported (const BusesLayout& layouts) cons
     return out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
 }
 
-void DiapasonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void DiapasonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) { process (buffer, midi, false); }
+void DiapasonProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) { process (buffer, midi, true); }
+
+void DiapasonProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, bool bypassed)
 {
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
@@ -925,22 +979,47 @@ void DiapasonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     keyboardState.processNextMidiBuffer (midi, 0, buffer.getNumSamples(), true);
     // DAW のテンポと再生位置（LFO・エフェクトのテンポ合わせ）。音を作る前に読む
     hostPpq = -1.0;
+    double arpPpq = std::numeric_limits<double>::quiet_NaN();
     if (auto* ph = getPlayHead())
         if (const auto pos = ph->getPosition())
         {
             if (const auto bpm = pos->getBpm(); bpm.hasValue() && *bpm > 0.0)
-                hostBpm = *bpm;
-            if (const auto ppq = pos->getPpqPosition(); ppq.hasValue() && pos->getIsPlaying() && *ppq >= 0.0)
-                hostPpq = *ppq;
+                hostTempo = *bpm;
+            if (const auto ppq = pos->getPpqPosition(); ppq.hasValue() && pos->getIsPlaying())
+            {
+                if (*ppq >= 0.0)
+                    hostPpq = *ppq;
+                if (hasHostTempo())
+                    arpPpq = *ppq;  // アルペジエーターは、曲の頭より前（カウントイン）でも拍に合わせる
+            }
         }
     for (const auto meta : midi)  // 画面の鍵盤・PC キーボードの音も含めて、直前のベロシティを覚える
         if (meta.numBytes >= 3 && (meta.data[0] & 0xf0) == 0x90 && meta.data[2] > 0)
             lastVelocity.store ((int) meta.data[2], std::memory_order_relaxed);
 
     updateVoiceParams();
+    const bool arpOn = arpOnRaw->load() > 0.5f;
+    readArpSettings();
+    arp.beginBlock (arpSettings, arpPpq);
+    if (bypassed && outGain <= 0.0f)
+    {
+        // バイパスで止まっている: ベンド・ホイール・ペダルだけ追う。弾いた鍵は鳴らさない（アルペジエーターだけが覚えておく）
+        for (const auto meta : midi)
+            if (trackKeys (meta, arpOn, [] (int, bool, int, float, int) {}))
+                if (const auto m = meta.getMessage(); ! m.isNoteOn())
+                    synth.handleMidiEvent (m);
+        arpStepShown.store (-1, std::memory_order_relaxed);
+        scopeTap.push (buffer.getReadPointer (0), buffer.getNumChannels() > 1 ? buffer.getReadPointer (1) : nullptr, buffer.getNumSamples());
+        return;
+    }
+    for (const auto meta : midi)
+        if (meta.numBytes >= 3 && (meta.data[0] & 0xf0) == 0xb0 && meta.data[1] == 120)
+            fxChain.flush();  // All Sound Off: ディレイとリバーブの余韻も止める
     // テンポに合わせた LFO: Key Sync が Off なら、再生中は曲の拍の位置に揺れを合わせる（小節の頭 = 押鍵したときの位置）
     if (const int tempo = (int) std::lround (lfoTempoRaw->load()); tempo > 0 && ! voiceParams.lfoSync && hostPpq >= 0.0)
         synth.setLfoPhase (hostPpq / LfoTempo::beats (tempo) + 0.5);
+
+    const auto& synthMidi = applyArp (midi, buffer.getNumSamples(), arpOn);
 
     // ホストが prepareToPlay より大きいブロックを渡してきても処理できるよう分割する
     juce::dsp::AudioBlock<float> whole (buffer);
@@ -948,7 +1027,7 @@ void DiapasonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     {
         const int len = juce::jmin (maxChunk, buffer.getNumSamples() - start);
         auto chunk = whole.getSubBlock ((size_t) start, (size_t) len);
-        renderChunk (chunk, midi, start);
+        renderChunk (chunk, synthMidi, start);
     }
 
     const int n = buffer.getNumSamples();
@@ -990,8 +1069,194 @@ void DiapasonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         gainSmoothed.skip (n);
     }
 
+    // バイパス: 短くフェードして止め、余韻も空にする。戻すときもフェードで入る
+    if (const float target = bypassed ? 0.0f : 1.0f; outGain != target)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            outGain = target > outGain ? juce::jmin (target, outGain + outGainStep) : juce::jmax (target, outGain - outGainStep);
+            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+                buffer.getWritePointer (ch)[i] *= outGain;
+        }
+        if (outGain <= 0.0f)
+        {
+            synth.silence();
+            arp.releaseAll ([] (int, bool, int, float, int) {});
+            for (auto& keys : directKeys)
+                keys.reset();
+            fxChain.clear();
+            oversampling->reset();
+        }
+    }
+
     if (buffer.getNumChannels() > 0)
         scopeTap.push (buffer.getReadPointer (0), buffer.getNumChannels() > 1 ? buffer.getReadPointer (1) : nullptr, buffer.getNumSamples());
+}
+
+//==============================================================================
+// アルペジエーター
+void DiapasonProcessor::readArpSettings()
+{
+    auto geti = [] (const std::atomic<float>* a) { return (int) std::lround (a->load()); };
+    auto& s = arpSettings;
+    s.mode = geti (arpModeRaw);
+    s.octaves = 1 + geti (arpOctRaw);
+    s.stepBeats = ArpParam::rateBeats (geti (arpRateRaw));
+    s.length = geti (arpLenRaw);
+    s.swing = arpSwingRaw->load() * 0.01f;
+    s.latch = arpLatchRaw->load() > 0.5f;
+    s.bpm = getHostBpm();
+    s.octaveKeys = voiceParams.tuning != nullptr ? voiceParams.tuning->keysPerPeriod() : 12;
+    for (size_t k = 0; k < (size_t) ArpParam::kSteps; ++k)
+    {
+        auto& st = s.steps[k];
+        st.vel = arpStepRaw[ArpParam::velocity][k]->load() * 0.01f;
+        st.gate = arpStepRaw[ArpParam::gate][k]->load() * 0.01f;
+        st.oct = geti (arpStepRaw[ArpParam::octave][k]);
+        st.play = arpStepRaw[ArpParam::play][k]->load() > 0.5f;
+    }
+}
+
+// 鍵とペダルをアルペジエーターに知らせる。戻り値: そのまま音源にも渡すか。emit はアルペジオの音をすぐ止めるとき
+template <typename Emit>
+bool DiapasonProcessor::trackKeys (const juce::MidiMessageMetadata& meta, bool arpOn, Emit&& emit)
+{
+    if (meta.numBytes < 3)
+        return true;
+    const int status = meta.data[0] & 0xf0, ch = (meta.data[0] & 0x0f) + 1, d1 = meta.data[1] & 0x7f, d2 = meta.data[2] & 0x7f;
+    auto updatePedal = [this] { arp.setPedal (std::find (arpPedal.begin(), arpPedal.end(), true) != arpPedal.end()); };
+
+    if (status == 0x90 && d2 > 0)
+    {
+        arp.keyDown (d1, (float) d2 / 127.0f, ch);
+        directKeys[(size_t) ch].set ((size_t) d1, ! arpOn);
+        return ! arpOn;
+    }
+    if (status == 0x80 || status == 0x90)
+    {
+        arp.keyUp (d1, ch);
+        directKeys[(size_t) ch].reset ((size_t) d1);
+        return ! arpOn;
+    }
+    if (status != 0xb0)
+        return true;
+    if (d1 == 64)
+    {
+        // アルペジエーターを入れているときは、ペダルで離した鍵も並びに残す（音を伸ばすのではなく）
+        arpPedal[(size_t) ch] = d2 >= 64;
+        updatePedal();
+        return ! arpOn;
+    }
+    if (d1 == 120 || d1 == 123)  // 全部止める。押さえている鍵もペダルも忘れる（音源と同じ）
+    {
+        arp.releaseAll (emit);
+        arp.reset();
+        arpPedal.fill (false);
+        for (auto& keys : directKeys)
+            keys.reset();
+    }
+    else if (d1 == 121)
+    {
+        if (voiceParams.mpe && ch == 1)
+            arpPedal.fill (false);
+        else
+            arpPedal[(size_t) ch] = false;
+        updatePedal();
+    }
+    return true;
+}
+
+// 音源に渡す MIDI を作る。アルペジエーターを切っていれば、受け取ったものをそのまま返す
+const juce::MidiBuffer& DiapasonProcessor::applyArp (const juce::MidiBuffer& midi, int numSamples, bool arpOn)
+{
+    if (numSamples <= 0)
+        return midi;
+    if (! arpOn && ! arpWasOn)
+    {
+        for (const auto meta : midi)
+            trackKeys (meta, false, [] (int, bool, int, float, int) {});
+        return midi;
+    }
+
+    arpMidi.clear();
+    auto play = [this] (int at, bool on, int note, float velocity, int channel)
+    {
+        const auto status = (juce::uint8) ((on ? 0x90 : 0x80) | (channel - 1));
+        const juce::uint8 bytes[] { status, (juce::uint8) note, (juce::uint8) (on ? juce::jlimit (1, 127, juce::roundToInt (velocity * 127.0f)) : 64) };
+        arpMidi.addEvent (bytes, 3, at);
+    };
+    auto pedal = [this] (int channel, bool down)
+    {
+        const juce::uint8 bytes[] { (juce::uint8) (0xb0 | (channel - 1)), 64, (juce::uint8) (down ? 127 : 0) };
+        arpMidi.addEvent (bytes, 3, 0);
+    };
+
+    if (arpOn != arpWasOn)
+    {
+        arpWasOn = arpOn;
+        if (arpOn)
+        {
+            // 入れた: じかに鳴らしていた音を止めて、押さえている鍵からアルペジオを始める
+            for (int ch = 1; ch <= 16; ++ch)
+            {
+                auto& keys = directKeys[(size_t) ch];
+                for (int n = 0; keys.any() && n < 128; ++n)
+                    if (keys[(size_t) n])
+                    {
+                        play (0, false, n, 0.0f, ch);
+                        keys.reset ((size_t) n);
+                    }
+                if (arpPedal[(size_t) ch])
+                    pedal (ch, false);
+            }
+            arp.holdPhysicalOnly();
+        }
+        else
+        {
+            // 切った: アルペジオの音を止めて、押さえている鍵をじかに鳴らす
+            arp.releaseAll (play);
+            for (int n = 0; n < 128; ++n)
+                if (arp.isDown (n))
+                {
+                    play (0, true, n, arp.downVelocity (n), arp.downChannel (n));
+                    directKeys[(size_t) arp.downChannel (n)].set ((size_t) n);
+                }
+            for (int ch = 1; ch <= 16; ++ch)
+                if (arpPedal[(size_t) ch])
+                    pedal (ch, true);
+        }
+    }
+
+    int pos = 0;
+    auto runTo = [&] (int t)
+    {
+        if (arpOn && t > pos)
+        {
+            const int base = pos;
+            arp.advance (t - pos, [&] (int offset, bool on, int note, float velocity, int channel) { play (base + offset, on, note, velocity, channel); });
+        }
+        pos = juce::jmax (pos, t);
+    };
+    for (const auto meta : midi)
+    {
+        const int t = juce::jlimit (0, numSamples - 1, meta.samplePosition);
+        runTo (t);
+        if (trackKeys (meta, arpOn, [&] (int, bool on, int note, float velocity, int channel) { play (t, on, note, velocity, channel); }))
+            arpMidi.addEvent (meta.data, meta.numBytes, t);
+    }
+    runTo (numSamples);
+    arpStepShown.store (arpOn ? arp.getCurrentStep() : -1, std::memory_order_relaxed);
+    return arpMidi;
+}
+
+void DiapasonProcessor::resetArpSteps()
+{
+    beginStep (false);
+    for (int lane = 0; lane < ArpParam::kLanes; ++lane)
+        for (int k = 0; k < ArpParam::kSteps; ++k)
+            if (auto* p = apvts.getParameter (ArpParam::stepId (lane, k)))
+                p->setValueNotifyingHost (p->getDefaultValue());
+    endStep();
 }
 
 // 2倍のサンプルレートでシンセを鳴らし、フィルターをかけて元のレートに戻す（FMの折り返しノイズ対策）
@@ -1030,6 +1295,7 @@ void DiapasonProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("pcKeyOctave", pcKeyOctave.load(), nullptr);
     state.setProperty ("syxOscDigital", syxOscDigital, nullptr);
     state.setProperty ("miniScope", miniScopeShown.load(), nullptr);
+    state.setProperty ("scope3D", scope3D.load(), nullptr);
     state.setProperty ("miniKeyboard", miniKeyboardShown.load(), nullptr);
     if (uiScale.load() > 0.0f)
         state.setProperty ("uiScale", uiScale.load(), nullptr);
@@ -1061,6 +1327,7 @@ void DiapasonProcessor::setStateInformation (const void* data, int sizeInBytes)
             pcKeyOctave = juce::jlimit (0, 9, (int) state.getProperty ("pcKeyOctave", 5));
             syxOscDigital = (bool) state.getProperty ("syxOscDigital", false);
             miniScopeShown = (bool) state.getProperty ("miniScope", true);
+            scope3D = (bool) state.getProperty ("scope3D", false);
             miniKeyboardShown = (bool) state.getProperty ("miniKeyboard", defaultMiniKeyboardShown());
             if (state.hasProperty ("uiScale"))
                 uiScale = (float) state.getProperty ("uiScale");
@@ -1109,7 +1376,7 @@ void DiapasonProcessor::setStateInformation (const void* data, int sizeInBytes)
             }
 
             for (auto key : { "program", "pcKeyOctave", "syxOscDigital", "miniScope", "syxData", "syxName", "syxVoice",
-                              "voiceInfo", "voiceFile", "voiceModified", "factoryProgram", "uiScale" })
+                              "voiceInfo", "voiceFile", "voiceModified", "factoryProgram", "uiScale", "scope3D" })
                 state.removeProperty (key, nullptr);
 
             apvts.replaceState (state);

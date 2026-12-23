@@ -619,5 +619,6 @@ void FMSynth::allNotesOff (int midiChannel, bool allowTailOff)
         heldNotes.clear();
         pedalDown.fill (false);
     }
-    juce::Synthesiser::allNotesOff (midiChannel, allowTailOff);
+    // MPE では、全体用チャンネル（1）で送られたら 1 音ずつのチャンネルの音も止める
+    juce::Synthesiser::allNotesOff (params.mpe && midiChannel == 1 ? 0 : midiChannel, allowTailOff);
 }

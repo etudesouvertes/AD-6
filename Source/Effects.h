@@ -63,6 +63,37 @@ struct Fade
     }
 };
 
+// つまみの値を、一定の時間で直線的に移す（ブロックごとの段でプチプチ鳴らないように）。着いたら設定した値そのもの
+class Glide
+{
+public:
+    void prepare (double sampleRate, double seconds) { length = juce::jmax (1, (int) (seconds * sampleRate)); }
+    void set (double v)
+    {
+        if (v == target)
+            return;
+        target = v;
+        left = length;
+        step = (target - cur) / left;
+    }
+    void snap()  // 音が出ていない間は、すぐに着く
+    {
+        cur = target;
+        left = 0;
+    }
+    double next()
+    {
+        if (left > 0)
+            cur = --left == 0 ? target : cur + step;
+        return cur;
+    }
+
+private:
+    double cur = 0.0, target = 0.0, step = 0.0;
+    int left = 0, length = 1;
+};
+constexpr double kGlideSeconds = 0.02;
+
 // トレモロ / オートパン。揺れはふだん回り続け、テンポに合わせるときは曲の拍の位置に合わせる
 class Tremolo
 {
@@ -71,12 +102,19 @@ public:
     {
         fs = sampleRate;
         phase = 0.0;
+        depth.prepare (fs, kGlideSeconds);
+        pan.prepare (fs, kGlideSeconds);
+    }
+    void snap()
+    {
+        depth.snap();
+        pan.snap();
     }
     void set (double rateHz, bool autoPanIn, float depth01, float shape01)
     {
         inc = rateHz / fs;
-        autoPan = autoPanIn;
-        depth = depth01;
+        pan.set (autoPanIn ? 1.0 : 0.0);
+        depth.set (depth01);
         k = 0.01f + shape01 * 12.0f;  // 大きいほど矩形に近い
         norm = 1.0f / std::tanh (k);
         soft = shape01 < 0.001f;
@@ -89,25 +127,30 @@ public:
         if (phase >= 1.0)
             phase -= 1.0;
         const float w = soft ? s : std::tanh (k * s) * norm;  // -1〜1
-        if (autoPan)
+        const float d = (float) depth.next(), p = (float) pan.next();
+        float gl = 1.0f, gr = 1.0f;
+        if (p > 0.0f)
         {
             // 等パワーで左右に振る（中央で左右とも 1）
-            const float angle = (depth * w + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
-            L *= juce::MathConstants<float>::sqrt2 * std::cos (angle);
-            R *= juce::MathConstants<float>::sqrt2 * std::sin (angle);
+            const float angle = (d * w + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
+            gl = juce::MathConstants<float>::sqrt2 * std::cos (angle);
+            gr = juce::MathConstants<float>::sqrt2 * std::sin (angle);
         }
-        else
+        if (p < 1.0f)
         {
-            const float g = 1.0f - depth * 0.5f * (1.0f - w);  // 1 − Depth 〜 1
-            L *= g;
-            R *= g;
+            const float g = 1.0f - d * 0.5f * (1.0f - w);  // 1 − Depth 〜 1
+            gl = p > 0.0f ? g + (gl - g) * p : g;  // Mode を変えた直後だけ、2 つの間を移る
+            gr = p > 0.0f ? g + (gr - g) * p : g;
         }
+        L *= gl;
+        R *= gr;
     }
 
 private:
     double fs = 44100.0, phase = 0.0, inc = 0.0;
-    float depth = 0.5f, k = 0.01f, norm = 1.0f;
-    bool autoPan = true, soft = true;
+    Glide depth, pan;
+    float k = 0.01f, norm = 1.0f;
+    bool soft = true;
 };
 
 // ステレオコーラス: 左右の遅延線を逆の位相で揺らす
@@ -120,6 +163,13 @@ public:
         l.prepare ((int) (0.02 * fs));
         r.prepare ((int) (0.02 * fs));
         phase = 0.0;
+        depth.prepare (fs, 0.1);  // 音程が動くつまみなので、ゆっくり
+        mix.prepare (fs, kGlideSeconds);
+    }
+    void snap()
+    {
+        depth.snap();
+        mix.snap();
     }
     void clear()
     {
@@ -129,8 +179,8 @@ public:
     void set (float rateHz, float depth01, float mix01)
     {
         inc = rateHz / fs;
-        depth = depth01 * 0.005 * fs;  // 最大 ±5 ms
-        mix = mix01;
+        depth.set (depth01 * 0.005 * fs);  // 最大 ±5 ms
+        mix.set (mix01);
     }
     void process (float& L, float& R)
     {
@@ -139,17 +189,19 @@ public:
             phase -= 1.0;
         const double s = std::sin (juce::MathConstants<double>::twoPi * phase);
         const double base = 0.007 * fs;  // 7 ms
-        const float wl = l.read (base + depth * s), wr = r.read (base - depth * s);
+        const double d = depth.next();
+        const float m = (float) mix.next();
+        const float wl = l.read (base + d * s), wr = r.read (base - d * s);
         l.push (L);
         r.push (R);
-        L += (wl - L) * mix;
-        R += (wr - R) * mix;
+        L += (wl - L) * m;
+        R += (wr - R) * m;
     }
 
 private:
     DelayLine l, r;
-    double fs = 44100.0, phase = 0.0, inc = 0.0, depth = 0.0;
-    float mix = 0.5f;
+    double fs = 44100.0, phase = 0.0, inc = 0.0;
+    Glide depth, mix;
 };
 
 // ステレオディレイ: 返りの高音を削る（Tone）。Ping-Pong では左右に交互に返る
@@ -165,6 +217,13 @@ public:
         r.prepare ((int) (kMaxSeconds * fs) + 8);
         glide = 1.0 - std::exp (-1.0 / (0.05 * fs));
         current = -1.0;
+        for (auto* g : { &fb, &mix, &cross })
+            g->prepare (fs, kGlideSeconds);
+    }
+    void snap()
+    {
+        for (auto* g : { &fb, &mix, &cross })
+            g->snap();
     }
     void clear()
     {
@@ -177,10 +236,10 @@ public:
         target = juce::jlimit (2.0, kMaxSeconds * fs, seconds * fs);
         if (current < 0.0)
             current = target;
-        fb = feedback01;
+        fb.set (feedback01);
         tone = (float) (1.0 - std::exp (-juce::MathConstants<double>::twoPi * toneHz / fs));
-        pingPong = pingPongIn;
-        mix = mix01;
+        cross.set (pingPongIn ? 1.0 : 0.0);
+        mix.set (mix01);
     }
     void process (float& L, float& R)
     {
@@ -188,25 +247,20 @@ public:
         const float yl = l.read (current), yr = r.read (current);
         lpL += (yl - lpL) * tone;
         lpR += (yr - lpR) * tone;
-        if (pingPong)
-        {
-            l.push (0.5f * (L + R) + fb * lpR);
-            r.push (fb * lpL);
-        }
-        else
-        {
-            l.push (L + fb * lpL);
-            r.push (R + fb * lpR);
-        }
-        L += (lpL - L) * mix;
-        R += (lpR - R) * mix;
+        const float f = (float) fb.next(), m = (float) mix.next(), c = (float) cross.next();
+        const float straightL = L + f * lpL, straightR = R + f * lpR;
+        const float crossL = 0.5f * (L + R) + f * lpR, crossR = f * lpL;
+        l.push (c >= 1.0f ? crossL : c <= 0.0f ? straightL : straightL + (crossL - straightL) * c);
+        r.push (c >= 1.0f ? crossR : c <= 0.0f ? straightR : straightR + (crossR - straightR) * c);
+        L += (lpL - L) * m;
+        R += (lpR - R) * m;
     }
 
 private:
     DelayLine l, r;
     double fs = 44100.0, target = 2.0, current = -1.0, glide = 0.001;
-    float fb = 0.0f, tone = 1.0f, mix = 0.0f, lpL = 0.0f, lpR = 0.0f;
-    bool pingPong = false;
+    Glide fb, mix, cross;  // cross: 0 = 左右そのまま、1 = Ping-Pong
+    float tone = 1.0f, lpL = 0.0f, lpR = 0.0f;
 };
 
 // オールパス（拡散用、長さは整数サンプル）
@@ -266,7 +320,20 @@ public:
             modC[i] = std::cos (start);
             modS[i] = std::sin (start);
         }
+        for (auto* g : { &width, &mix })
+            g->prepare (fs, kGlideSeconds);
+        preDelay.prepare (fs, 0.3);  // 長さは、音程が大きく揺れないようにゆっくり
+        size.prepare (fs, 0.3);
+        for (auto& g : gain)
+            g.prepare (fs, 0.3);
         clear();
+    }
+    void snap()
+    {
+        for (auto* g : { &width, &mix, &preDelay, &size })
+            g->snap();
+        for (auto& g : gain)
+            g.snap();
     }
     void clear()
     {
@@ -284,23 +351,26 @@ public:
     void set (float preDelaySec, float size01, float decaySec, float dampHz, float lowCutHz, float width01, float mix01)
     {
         static constexpr double baseMs[N] = { 29.7, 37.1, 41.1, 43.7, 53.3, 59.9, 67.7, 73.1 };
-        preDelay = juce::jlimit (2.0, 0.2 * fs + 2.0, (double) preDelaySec * fs + 2.0);
+        preDelay.set (juce::jlimit (2.0, 0.2 * fs + 2.0, (double) preDelaySec * fs + 2.0));
         const double scale = 0.4 + 1.2 * (double) size01;
+        size.set (scale);
         const double decay = juce::jmax (0.05, (double) decaySec);
         for (size_t i = 0; i < (size_t) N; ++i)
         {
-            len[i] = baseMs[i] * 0.001 * fs * scale;
-            gain[i] = (float) std::pow (10.0, -3.0 * (len[i] + modDepth) / (decay * fs));  // 1 周ごとの減り（−60 dB / Decay）
+            const double len = baseMs[i] * 0.001 * fs * scale;
+            baseLen[i] = baseMs[i] * 0.001 * fs;
+            gain[i].set (std::pow (10.0, -3.0 * (len + modDepth) / (decay * fs)));  // 1 周ごとの減り（−60 dB / Decay）
         }
         damp = (float) (1.0 - std::exp (-juce::MathConstants<double>::twoPi * juce::jmin ((double) dampHz, 0.45 * fs) / fs));
         hpA = (float) std::exp (-juce::MathConstants<double>::twoPi * lowCutHz / fs);
-        width = width01;
-        mix = mix01;
+        width.set (width01);
+        mix.set (mix01);
     }
     void process (float& L, float& R)
     {
         // Pre-Delay と Low Cut
-        float il = preL.read (preDelay), ir = preR.read (preDelay);
+        const double pre = preDelay.next(), scale = size.next();
+        float il = preL.read (pre), ir = preR.read (pre);
         preL.push (L);
         preR.push (R);
         hpL = hpA * (hpL + il - prevL);
@@ -324,9 +394,9 @@ public:
             const double k = 1.5 - 0.5 * (c * c + sn * sn);
             modC[i] = c * k;
             modS[i] = sn * k;
-            s[i] = lines[i].read (len[i] + modDepth * (1.0 + modS[i]));
+            s[i] = lines[i].read (baseLen[i] * scale + modDepth * (1.0 + modS[i]));
             lp[i] += (s[i] - lp[i]) * damp;
-            v[i] = lp[i] * gain[i];
+            v[i] = lp[i] * (float) gain[i].next();
         }
         // アダマール行列（8×8、大きさを保つ）
         for (int h = 1; h < N; h <<= 1)
@@ -344,9 +414,10 @@ public:
         // 左右は別の組み合わせで取り出す
         const float outL = (s[0] - s[1] + s[2] - s[3] + s[4] - s[5] + s[6] - s[7]) * kOut;
         const float outR = (s[0] + s[1] - s[2] - s[3] + s[4] + s[5] - s[6] - s[7]) * kOut;
-        const float mid = 0.5f * (outL + outR), side = 0.5f * (outL - outR) * width;
-        L += (mid + side - L) * mix;
-        R += (mid - side - R) * mix;
+        const float mid = 0.5f * (outL + outR), side = 0.5f * (outL - outR) * (float) width.next();
+        const float m = (float) mix.next();
+        L += (mid + side - L) * m;
+        R += (mid - side - R) * m;
     }
 
 private:
@@ -354,10 +425,12 @@ private:
     DelayLine preL, preR;
     std::array<DelayLine, N> lines;
     std::array<Allpass, 4> apL, apR;
-    std::array<double, N> len {}, rotC {}, rotS {}, modC {}, modS {};
-    std::array<float, N> gain {}, lp {};
-    double fs = 44100.0, preDelay = 2.0, modDepth = 10.0;
-    float damp = 1.0f, hpA = 0.99f, width = 1.0f, mix = 0.25f;
+    Glide preDelay, size, width, mix;
+    std::array<double, N> baseLen {}, rotC {}, rotS {}, modC {}, modS {};
+    std::array<Glide, N> gain;
+    std::array<float, N> lp {};
+    double fs = 44100.0, modDepth = 10.0;
+    float damp = 1.0f, hpA = 0.99f;
     float hpL = 0.0f, hpR = 0.0f, prevL = 0.0f, prevR = 0.0f;
 };
 
@@ -417,19 +490,41 @@ public:
             f->step = (float) (1.0 / (0.02 * sampleRate));  // 20 ms
             f->cur = f->target;  // 準備し直したときはフェードしない
         }
+        clear();
+        prepared = true;
     }
+    // 残っている音を空にする（出力が止まっているとき）
+    void clear()
+    {
+        chorus.clear();
+        delay.clear();
+        reverb.clear();
+        flushing = false;
+    }
+    // 余韻を止める: 短いフェードで原音だけにし、空にしてから戻す
+    void flush() { flushing = ! idle(); }
+
     void set (const Params& p)
     {
+        if (idle())
+            flushing = false;
         tremolo.set (p.tremoloRate, p.tremoloAutoPan, p.tremoloDepth, p.tremoloShape);
         if (p.tremoloPhase >= 0.0)
             tremolo.setPhase (p.tremoloPhase);
         chorus.set (p.chorusRate, p.chorusDepth, p.chorusMix);
         delay.set (p.delaySeconds, p.delayFeedback, p.delayTone, p.delayPingPong, p.delayMix);
-        setTarget (tremoloFade, p.enabled && p.tremoloOn, [] {});
-        setTarget (chorusFade, p.enabled && p.chorusOn, [this] { chorus.clear(); });
-        setTarget (delayFade, p.enabled && p.delayOn, [this] { delay.clear(); });
         reverb.set (p.reverbPreDelay, p.reverbSize, p.reverbDecay, p.reverbDamping, p.reverbLowCut, p.reverbWidth, p.reverbMix);
-        setTarget (reverbFade, p.enabled && p.reverbOn, [this] { reverb.clear(); });
+        // 鳴っていないエフェクトと、準備した直後は、つまみの値にすぐ合わせる
+        if (prepared || tremoloFade.idle()) tremolo.snap();
+        if (prepared || chorusFade.idle())  chorus.snap();
+        if (prepared || delayFade.idle())   delay.snap();
+        if (prepared || reverbFade.idle())  reverb.snap();
+        prepared = false;
+        const bool on = p.enabled && ! flushing;
+        setTarget (tremoloFade, on && p.tremoloOn, [] {});
+        setTarget (chorusFade, on && p.chorusOn, [this] { chorus.clear(); });
+        setTarget (delayFade, on && p.delayOn, [this] { delay.clear(); });
+        setTarget (reverbFade, on && p.reverbOn, [this] { reverb.clear(); });
     }
     bool idle() const { return tremoloFade.idle() && chorusFade.idle() && delayFade.idle() && reverbFade.idle(); }
     void process (float& L, float& R)
@@ -465,5 +560,6 @@ private:
     Delay delay;
     Reverb reverb;
     Fade tremoloFade, chorusFade, delayFade, reverbFade;
+    bool flushing = false, prepared = false;
 };
 } // namespace Fx

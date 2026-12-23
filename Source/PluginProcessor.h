@@ -9,6 +9,8 @@
 #include "AudioTap.h"
 #include "VoiceFile.h"
 #include "Effects.h"
+#include "Arpeggiator.h"
+#include <bitset>
 
 class DiapasonProcessor final : public juce::AudioProcessor,
                                 private juce::AudioProcessorParameter::Listener,
@@ -22,7 +24,9 @@ public:
     void releaseResources() override {}
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
+    using AudioProcessor::processBlockBypassed;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -72,7 +76,12 @@ public:
     const Tuning::Scale& getTuningScale() const { return tuningScale; }
     const Tuning::Table& getTuningTable() const { return tuningTables.back() != nullptr ? *tuningTables.back() : defaultTable; }
     int getTuningVersion() const { return tuningVersion.load(); }
-    double getHostBpm() const { return hostBpm.load(); }  // DAW のテンポ（分からなければ 120）
+    // 今のテンポ: DAW のもの。分からなければ（Standalone など）Arp ページの Tempo
+    double getHostBpm() const { const double host = hostTempo.load(); return host > 0.0 ? host : (double) arpBpmRaw->load(); }
+    bool hasHostTempo() const { return hostTempo.load() > 0.0; }
+    // アルペジエーター
+    std::atomic<int> arpStepShown { -1 };  // 鳴らしている拍（0〜31、止まっていれば -1）。Arp ページに出す
+    void resetArpSteps();                  // 全部の拍を初期値に（元に戻すは 1 回分）
     // オペレーターのコピー＆ペースト。コピーは文字（JSON）にして、クリップボードに入れる（別の Diapason にも貼れる）
     juce::String copyOperator (int op) const;
     static bool isOperatorClipboard (const juce::String& text);
@@ -83,6 +92,7 @@ public:
     std::atomic<int> pcKeyOctave { 5 }; // 5 → Z = C3 (ノート60)
     // 画面下のミニスコープを表示するか。画面の設定、状態に保存する
     std::atomic<bool> miniScopeShown { true };
+    std::atomic<bool> scope3D { false };  // Scope ページを 3D で見るか。状態に保存する
     std::atomic<float> uiScale { 0.0f };  // 画面の拡大率（0 = まだ決めていない）。状態に保存する
     std::atomic<int> editorPage { 0 };     // 表示中のページ（画面を作り直しても戻す。保存はしない）
     std::atomic<int> lastVelocity { -1 };  // 直前に弾いた音のベロシティ（0〜127、まだなら -1）。画面のベロシティの図に出す
@@ -115,8 +125,21 @@ public:
     int getHistoryVersion() const { return historyVersion.load(); }  // 履歴が変わるたびに増える
 
 private:
+    void process (juce::AudioBuffer<float>&, juce::MidiBuffer&, bool bypassed);
+    float outGain = 1.0f, outGainStep = 0.01f;  // バイパスのフェード（0 で止まっている）
     void setParam (const juce::String& id, float value);
     void resetToDefaults();
+
+    // アルペジエーター（オーディオスレッド）。押した鍵とペダルは、切っていても覚えておく（入れた・切ったときに引き継ぐ）
+    Arpeggiator arp;
+    Arpeggiator::Settings arpSettings;
+    juce::MidiBuffer arpMidi;                         // 音源に渡す MIDI（鍵の代わりにアルペジオの音を入れたもの）
+    bool arpWasOn = false;
+    std::array<std::bitset<128>, 17> directKeys {};   // チャンネルごとの、アルペジエーターを通さずに鳴らしている鍵
+    std::array<bool, 17> arpPedal {};                 // チャンネルごとのサステインペダル
+    void readArpSettings();
+    template <typename Emit> bool trackKeys (const juce::MidiMessageMetadata& meta, bool arpOn, Emit&& emit);
+    const juce::MidiBuffer& applyArp (const juce::MidiBuffer& midi, int numSamples, bool arpOn);
 
     // 元に戻す / やり直し
     struct VoiceIdentity
@@ -236,7 +259,7 @@ private:
     juce::SmoothedValue<float> volumeSmoothed, masterSmoothed;  // エフェクトを通すとき: Volume → エフェクト → Master
     Fx::Chain fxChain;
     Fx::Params fxParams() const;
-    std::atomic<double> hostBpm { 120.0 };  // 画面の LFO の図からも読む
+    std::atomic<double> hostTempo { 0.0 };  // DAW から最後に受け取ったテンポ（まだなければ 0）。画面からも読む
     // 音律: 表は作り直すたびに新しく作る。古い表は直近の数個だけ残す（音を作る側が読んでいる途中で消えないように）
     Tuning::Settings tuningSettings;
     Tuning::Scale tuningScale = Tuning::presetScale ("12tet");
@@ -249,6 +272,15 @@ private:
     std::atomic<const Tuning::Table*> activeTuning { nullptr };  // nullptr = 12 平均律
     std::atomic<int> tuningVersion { 0 };
     double hostPpq = -1.0;  // 再生中の曲の位置（拍）。止まっている・分からないときは -1
+    std::atomic<float>* arpOnRaw {};
+    std::atomic<float>* arpModeRaw {};
+    std::atomic<float>* arpOctRaw {};
+    std::atomic<float>* arpRateRaw {};
+    std::atomic<float>* arpLenRaw {};
+    std::atomic<float>* arpSwingRaw {};
+    std::atomic<float>* arpLatchRaw {};
+    std::atomic<float>* arpBpmRaw {};
+    std::array<std::array<std::atomic<float>*, ArpParam::kSteps>, ArpParam::kLanes> arpStepRaw {};
     std::atomic<float>* fxEnableRaw {};
     std::atomic<float>* tremoloOnRaw {};
     std::atomic<float>* tremoloModeRaw {};

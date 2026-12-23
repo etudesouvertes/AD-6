@@ -1,7 +1,7 @@
 #pragma once
 
 #include <array>
-#include <juce_core/juce_core.h>
+#include <juce_audio_basics/juce_audio_basics.h>
 
 // オペレーターごとのパラメーター定義（パラメーターID = "op<n>_<suffix>"）
 namespace OpParam
@@ -54,6 +54,22 @@ inline constexpr std::array<Def, count> defs { {
     { "on",         "On",            "On",      Kind::Bool,   0,  1, 1, nullptr },
     { "osc",        "Osc Type",      "Osc",     Kind::Choice, 0,  1, 0, "Analog|Digital" },
 } };
+
+// Break Point の表示は音名（0 = A-1、39 = C3 = ノート 60）
+inline juce::String breakPointText (int v) { return juce::MidiMessage::getMidiNoteName (v + 21, true, true, 3); }
+
+// 音名（C3、F#2、Bb-1 など）か、0〜99 の番号から
+inline int breakPointFromText (const juce::String& text)
+{
+    const auto t = text.trim().toLowerCase();
+    static constexpr int semitones[] = { 9, 11, 0, 2, 4, 5, 7 };  // a〜g
+    if (t.isEmpty() || t[0] < 'a' || t[0] > 'g')
+        return juce::jlimit (0, 99, t.getIntValue());
+    int note = semitones[t[0] - 'a'], pos = 1;
+    if (t[1] == '#' || t[1] == 0x266f) { ++note; ++pos; }
+    else if (t[1] == 'b' || t[1] == 0x266d) { --note; ++pos; }
+    return juce::jlimit (0, 99, note + 12 * (t.substring (pos).getIntValue() + 2) - 21);
+}
 
 // Shape の表示: 0 = Sin、1 = Tri、2 = Saw。途中は次の波形へ何 % 近づいたか（"Tri 40%" = サイン波から三角波へ 40%）
 inline juce::String shapeText (float v)
@@ -126,3 +142,32 @@ inline bool inGroup (Index i, Group g)
     return false;
 }
 } // namespace OpParam
+
+// アルペジエーターのパラメーター。拍ごとの値は 4 段 × 32 拍（ID = "arpV1" 〜 "arpS32"）
+namespace ArpParam
+{
+constexpr int kSteps = 32;
+enum Lane { velocity, gate, octave, play, kLanes };
+
+inline juce::String stepId (int lane, int step)
+{
+    static const char* prefix[] { "arpV", "arpG", "arpO", "arpS" };
+    return prefix[lane] + juce::String (step + 1);
+}
+
+inline const juce::StringArray& rateNames()
+{
+    static const juce::StringArray n { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" };
+    return n;
+}
+// 1 拍の長さ（四分音符 = 1）
+inline double rateBeats (int index)
+{
+    static constexpr double beats[] { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
+    return beats[juce::jlimit (0, 5, index)];
+}
+
+// 音の長さの文字。いちばん長いとき（100%）は Tie（次の拍とつなぐ）
+inline juce::String gateText (float v) { return v >= 99.5f ? juce::String ("Tie") : juce::String (juce::roundToInt (v)) + "%"; }
+inline float gateFromText (const juce::String& t) { return t.trim().equalsIgnoreCase ("tie") ? 100.0f : t.getFloatValue(); }
+} // namespace ArpParam

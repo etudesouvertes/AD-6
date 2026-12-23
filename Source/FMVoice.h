@@ -122,6 +122,16 @@ public:
     void channelPressure (int ch, float value);
     void channelSlide (int ch, float value);
 
+    // フェードも待たずに空にする（出力を絞りきったバイパスや、鳴らし直しの準備のとき）
+    void silence()
+    {
+        for (auto& e : state.envs)
+            e.reset();
+        for (auto& f : fades)
+            f.remaining = 0;
+        clearCurrentNote();
+    }
+
     // 次の発音をユニゾンの何番目として鳴らすか（startVoice の直前に呼ぶ）
     void setUnison (int index, int count) { nextUnisonIndex = index; nextUnisonCount = count; }
 
@@ -176,6 +186,25 @@ public:
         heldNotes.reserve (128);  // 演奏中にメモリを確保しないように
         feed.lfo.setSampleRate (newSampleRate);
         feed.lfoValues.assign ((size_t) juce::jmax (1, maxSamples), 0.5f);
+    }
+
+    // 鳴っている音・押さえている鍵・ペダルをすべて忘れる
+    void silence()
+    {
+        const juce::ScopedLock sl (lock);
+        allNotesOff (0, false);
+        forEachVoice ([] (FMVoice& v) { v.silence(); });
+    }
+
+    // CC 120（All Sound Off）は余韻も残さず止める（JUCE の標準は CC 123 と同じ扱い）。CC 121 はコントローラーを戻す
+    void handleMidiEvent (const juce::MidiMessage& m) override
+    {
+        if (m.isAllSoundOff())
+            allNotesOff (m.getChannel(), false);
+        else if (m.isResetAllControllers())
+            resetControllers (m.getChannel());
+        else
+            juce::Synthesiser::handleMidiEvent (m);
     }
 
     void handleController (int channel, int controller, int value) override
@@ -259,6 +288,19 @@ public:
     }
 
 private:
+    // ホイール・ブレス・アフタータッチ・ベンド・ペダルを初めの位置へ（CC 74 は、決まりにより戻さない）
+    void resetControllers (int channel)
+    {
+        handleController (channel, 1, 0);
+        handleController (channel, 2, 0);
+        handleChannelPressure (channel, 0);
+        handlePitchWheel (channel, 8192);
+        if (channel > 0 && channel <= 16)
+            lastPitchWheelValues[channel - 1] = 8192;
+        handleSustainPedal (channel, false);
+        handleSostenutoPedal (channel, false);
+    }
+
     template <typename F>
     void forEachVoice (F&& f)
     {

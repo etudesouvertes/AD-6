@@ -4,6 +4,7 @@
     "params-eg",
     "params-keyscaling",
     "params-lfo",
+    "params-arp",
     "params-effects"
   ],
   "params": {
@@ -19,85 +20,89 @@
       "figure": "params-main",
       "n": 3
     },
-    "algorithm": {
+    "arpS32": {
       "figure": "params-main",
       "n": 4
     },
-    "feedback": {
+    "algorithm": {
       "figure": "params-main",
       "n": 5
     },
-    "transpose": {
+    "feedback": {
       "figure": "params-main",
       "n": 6
     },
-    "drift": {
+    "transpose": {
       "figure": "params-main",
       "n": 7
     },
-    "voices": {
+    "drift": {
       "figure": "params-main",
       "n": 8
     },
-    "unison": {
+    "voices": {
       "figure": "params-main",
       "n": 9
     },
-    "uniDetune": {
+    "unison": {
       "figure": "params-main",
       "n": 10
     },
-    "uniSpread": {
+    "uniDetune": {
       "figure": "params-main",
       "n": 11
     },
-    "volume": {
+    "uniSpread": {
       "figure": "params-main",
       "n": 12
     },
-    "fxEnable": {
+    "volume": {
       "figure": "params-main",
       "n": 13
     },
-    "masterGain": {
+    "fxEnable": {
       "figure": "params-main",
       "n": 14
     },
-    "coarse": {
+    "masterGain": {
       "figure": "params-main",
       "n": 15
     },
-    "fine": {
+    "coarse": {
       "figure": "params-main",
       "n": 16
     },
-    "detune": {
+    "fine": {
       "figure": "params-main",
       "n": 17
     },
-    "level": {
+    "detune": {
       "figure": "params-main",
       "n": 18
     },
-    "velSens": {
+    "level": {
       "figure": "params-main",
       "n": 19
     },
-    "osc": {
+    "velSens": {
       "figure": "params-main",
       "n": 20
     },
-    "shape": {
+    "osc": {
       "figure": "params-main",
       "n": 21
     },
-    "drive": {
+    "shape": {
       "figure": "params-main",
       "n": 22
     },
-    "mode": {
+    "drive": {
       "figure": "params-main",
       "n": 23
+    },
+    "mode": {
+      "figure": "params-main",
+      "n": 24
     },
     "r": {
       "figure": "params-eg",
@@ -230,6 +235,38 @@
     "masterTune": {
       "figure": "params-lfo",
       "n": 24
+    },
+    "arpOn": {
+      "figure": "params-arp",
+      "n": 1
+    },
+    "arpMode": {
+      "figure": "params-arp",
+      "n": 2
+    },
+    "arpOct": {
+      "figure": "params-arp",
+      "n": 3
+    },
+    "arpRate": {
+      "figure": "params-arp",
+      "n": 4
+    },
+    "arpLatch": {
+      "figure": "params-arp",
+      "n": 5
+    },
+    "arpLen": {
+      "figure": "params-arp",
+      "n": 6
+    },
+    "arpSwing": {
+      "figure": "params-arp",
+      "n": 7
+    },
+    "arpBpm": {
+      "figure": "params-arp",
+      "n": 8
     },
     "tremoloOn": {
       "figure": "params-effects",

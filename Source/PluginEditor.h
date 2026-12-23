@@ -4,6 +4,7 @@
 #include "UIComponents.h"
 #include "EGEditor.h"
 #include "ScopeView.h"
+#include "ArpView.h"
 #include "EGZoomPanel.h"
 #include "VoiceSaveDialog.h"
 #include "LibraryView.h"
@@ -24,15 +25,18 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
-    void setPage (int page);  // 0 = Main, 1 = Key Scaling, 2 = LFO / Pitch EG, 3 = Scope, 4 = Library, 5 = Effects, 6 = EG（タブは Main の右）
-    static constexpr int kEgPage = 6;
+    void setPage (int page);  // 0 = Main, 1 = Key Scaling, 2 = LFO / Pitch EG, 3 = Scope, 4 = Library, 5 = Effects, 6 = EG（タブは Main の右）, 7 = Arp（LFO / Pitch EG の右）
+    static constexpr int kEgPage = 6, kArpPage = 7, kLastPage = kArpPage;
+    ArpView& getArpView() { return arpView; }        // 確認用ツール向け
+    ScopeView& getScopeView() { return scopeView; }  // 確認用ツール向け
+    juce::Button& getArpPageButton() { return arpPageButton; }  // 確認用ツール向け
     LibraryView& getLibrary() { return library; }
     void setPcKeyOctave (int octave);
     void openEgZoom (int target);  // 0〜5 = OP1〜6、6 = ピッチEG
     void closeEgZoom();
     void setMiniScopeShown (bool shown);
     void setMiniKeyboardShown (bool shown);
-    juce::Component& getKeyboard() { return keyboard; }  // 確認用ツール向け
+    TunedKeyboard& getKeyboard() { return keyboard; }  // 確認用ツール向け
     TunedKeyboard& getTunedKeyboard() { return keyboard; }          // 確認用ツール向け
     UniformKeyboard& getUniformKeyboard() { return *uniformKeyboard; }  // 確認用ツール向け
     void refreshKeyboardForTest() { updateKeyboardTuning(); }
@@ -129,6 +133,7 @@ private:
     VoiceSaveDialog saveDialog;
     int shownVoiceVersion = -1;
     bool shownVoiceModified = false;
+    bool shownArpOn = false;
     juce::Label statusLabel;
     juce::ToggleButton keySyncButton { "Key Sync" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> fmModeAttachment, fbModeAttachment;
@@ -137,7 +142,7 @@ private:
     VoiceFile::OscSummary shownOsc;
     AlgorithmView algorithmView;
 
-    juce::TextButton mainPageButton { "Main" }, egPageButton { "EG" }, scalingPageButton { "Key Scaling" }, modPageButton { "LFO / Pitch EG" }, scopePageButton { "Scope" },
+    juce::TextButton mainPageButton { "Main" }, egPageButton { "EG" }, scalingPageButton { "Key Scaling" }, modPageButton { "LFO / Pitch EG" }, arpPageButton { "Arp" }, scopePageButton { "Scope" },
         libraryPageButton { "Library" }, fxPageButton { "Effects" };
     LibraryView library;       // Library ページ: 音色ファイルの一覧
     juce::File pendingLoad;    // 確認待ちの音色
@@ -169,6 +174,7 @@ private:
     std::array<juce::Rectangle<int>, kFxSections> fxSectionBounds;
     EGZoomPanel egZoom;   // Main ページ: EG の拡大パネル
     ScopeView scopeView;  // Scope ページ: 出力の波形とスペクトル
+    ArpView arpView;      // Arp ページ: アルペジエーター
     ScopeView miniScope;  // 画面下に常に表示する小さいスコープ
     juce::TextButton miniScopeButton { "Mini Scope" }, miniKeyboardButton { "Mini Keyboard" };
     void updateSize();  // ミニスコープと鍵盤の表示に合わせた高さ

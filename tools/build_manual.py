@@ -24,6 +24,7 @@ LANGS = {
                "params-eg": "EG ページ（OP1 の行）",
                "params-keyscaling": "Key Scaling ページ（OP1 の行）",
                "params-lfo": "LFO / Pitch EG ページ",
+               "params-arp": "Arp ページ",
                "params-effects": "Effects ページ",
            },
            "intro": "図の番号は、各図の丸の番号です。オペレーターのつまみは OP1 の行に振ってあります（OP2〜OP6 も同じ並びです）。"
@@ -35,6 +36,7 @@ LANGS = {
                "params-eg": "EG page (OP1 row)",
                "params-keyscaling": "Key Scaling page (OP1 row)",
                "params-lfo": "LFO / Pitch EG page",
+               "params-arp": "Arp page",
                "params-effects": "Effects page",
            },
            "intro": "The numbers refer to the circled numbers in each figure. Operator controls are numbered on the OP1 row "
@@ -48,6 +50,7 @@ SECTIONS = {
     "ピッチベンドとコントローラー": ("ピッチベンドとコントローラー", "Pitch bend and controllers"),
     "演奏": ("演奏", "Playing"),
     "エフェクト": ("エフェクト", "Effects"),
+    "アルペジエーター": ("アルペジエーター", "Arpeggiator"),
 }
 
 

@@ -2,7 +2,7 @@
 
 #include <juce_core/juce_core.h>
 
-// アプリの設定（音色とは別。%APPDATA%\Etudes ouvertes\Diapason\settings.json、UTF-8 の JSON）
+// アプリの設定（音色とは別。%APPDATA%\Etudes ouvertes\AD-6\settings.json、UTF-8 の JSON）
 //   知らないキーは残したまま書き換える
 namespace AppSettings
 {

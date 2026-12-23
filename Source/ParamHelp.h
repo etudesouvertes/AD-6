@@ -112,9 +112,9 @@ inline juce::String text (const juce::String& paramIdIn)
         { "mpeSlide", "Slide" "\n" "スライド（CC74）でモジュレーターの音量を上げ下げして明るさを変える深さ。64 で変化なし。MPE では 1 音ずつ",
                       "Slide" "\n" "How much slide (CC74) raises or lowers the modulator levels to change brightness. 64 leaves it unchanged; per note with MPE" },
         { "lfoTempo", "LFO Tempo" "\n" "DAW のテンポに合わせた 1 周の長さ（D = 付点、T = 3 連）。Off なら Speed で決める。"
-                      "Sync が Off なら、再生中は曲の拍の位置に揺れを合わせる。テンポが分からないときは 120 BPM",
+                      "Sync が Off なら、再生中は曲の拍の位置に揺れを合わせる。テンポが分からないときは Arp ページの Tempo",
                       "LFO Tempo" "\n" "One cycle in note values of the DAW tempo (D = dotted, T = triplet); Off uses Speed. "
-                      "With Sync off, the LFO is locked to the beat while playing. 120 BPM when the tempo is unknown" },
+                      "With Sync off, the LFO is locked to the beat while playing. Uses Tempo on the Arp page when the DAW tempo is unknown" },
         { "lfoDelay", "LFO Delay" "\n" "弾いてから LFO がかかり始めるまでの時間（だんだん深くなる）",
                       "LFO Delay" "\n" "Time after a note starts before the LFO fades in" },
         { "lfoPmd", "LFO Pitch Mod Depth" "\n" "LFO で音程を揺らす深さ（ビブラート）。Pitch Sens と掛け合わせる",
@@ -161,8 +161,8 @@ inline juce::String text (const juce::String& paramIdIn)
                          "Tremolo Mode" "\n" "Tremolo: the level wobbles / Auto-Pan: the sound moves between left and right (not heard on a mono output)" },
         { "tremoloRate", "Tremolo Rate" "\n" "揺れの速さ（Hz）。Sync が Off のときに使う",
                          "Tremolo Rate" "\n" "Speed of the wobble (Hz), used when Sync is Off" },
-        { "tremoloSync", "Tremolo Sync" "\n" "DAW のテンポに合わせた 1 周の長さ（D = 付点、T = 3 連）。再生中は曲の拍の位置に揺れを合わせる。テンポが分からないときは 120 BPM",
-                         "Tremolo Sync" "\n" "One cycle in note values of the DAW tempo (D = dotted, T = triplet), locked to the beat while playing. 120 BPM when the tempo is unknown" },
+        { "tremoloSync", "Tremolo Sync" "\n" "DAW のテンポに合わせた 1 周の長さ（D = 付点、T = 3 連）。再生中は曲の拍の位置に揺れを合わせる。テンポが分からないときは Arp ページの Tempo",
+                         "Tremolo Sync" "\n" "One cycle in note values of the DAW tempo (D = dotted, T = triplet), locked to the beat while playing. Uses Tempo on the Arp page when the DAW tempo is unknown" },
         { "tremoloDepth", "Tremolo Depth" "\n" "揺れの深さ。100% で音量が 0 まで下がる / 左右の端まで振れる",
                           "Tremolo Depth" "\n" "Depth of the wobble. At 100% the level drops to silence / the sound reaches the far left and right" },
         { "tremoloShape", "Tremolo Shape" "\n" "揺れの形。0% でなめらか（サイン波）、上げるほどカチッと切り替わる（矩形に近い）",
@@ -179,8 +179,8 @@ inline juce::String text (const juce::String& paramIdIn)
                      "Delay" "\n" "Turns the delay on" },
         { "delayTime", "Delay Time" "\n" "返りが来るまでの時間（ms）。Sync が Off のときに使う",
                        "Delay Time" "\n" "Time until the echo (ms), used when Sync is Off" },
-        { "delaySync", "Delay Sync" "\n" "DAW のテンポに合わせた長さ（D = 付点、T = 3 連）。テンポが分からないときは 120 BPM",
-                       "Delay Sync" "\n" "Echo time in note values of the DAW tempo (D = dotted, T = triplet). 120 BPM when the tempo is unknown" },
+        { "delaySync", "Delay Sync" "\n" "DAW のテンポに合わせた長さ（D = 付点、T = 3 連）。テンポが分からないときは Arp ページの Tempo",
+                       "Delay Sync" "\n" "Echo time in note values of the DAW tempo (D = dotted, T = triplet). Uses Tempo on the Arp page when the DAW tempo is unknown" },
         { "delayFeedback", "Delay Feedback" "\n" "返りが繰り返す量。上げるほど長く続く",
                            "Delay Feedback" "\n" "How much of the echo repeats. Higher values last longer" },
         { "delayTone", "Delay Tone" "\n" "返りの高音を削る（Hz）。下げるほど返りがこもる",
@@ -205,6 +205,24 @@ inline juce::String text (const juce::String& paramIdIn)
                          "Reverb Width" "\n" "Stereo width of the reverb. 0% is mono" },
         { "reverbMix", "Reverb Mix" "\n" "残響の割合",
                        "Reverb Mix" "\n" "Amount of reverb in the output" },
+
+        // アルペジエーター
+        { "arpOn", "Arpeggiator" "\n" "押さえた和音を、1 音ずつの並びにして鳴らす。音色に保存する",
+                   "Arpeggiator" "\n" "Plays the chord you hold as a pattern of single notes. Saved with the voice" },
+        { "arpMode", "Arp Mode" "\n" "音の順番。Played は押した順、Random は順不同、Chord は毎回押さえた音を全部鳴らす",
+                     "Arp Mode" "\n" "Order of the notes. Played is the order you pressed them, Random has no fixed order, Chord plays all held notes on every step" },
+        { "arpOct", "Arp Range" "\n" "何オクターブ上まで登るか",
+                    "Arp Range" "\n" "Number of octaves the pattern climbs" },
+        { "arpRate", "Arp Rate" "\n" "1 ステップの長さ（T = 3 連）。再生中は曲の拍の位置に合わせる",
+                     "Arp Rate" "\n" "Length of one step (T = triplet), locked to the beat while the DAW plays" },
+        { "arpLatch", "Arp Latch" "\n" "鍵盤を離しても鳴らし続ける。次の和音を弾くと入れ替わる",
+                      "Arp Latch" "\n" "Keeps playing after you let go. The next chord replaces it" },
+        { "arpLen", "Arp Length" "\n" "何ステップで繰り返すか（1〜32）。ステップの番号のクリックでも決められる",
+                    "Arp Length" "\n" "Number of steps before the pattern repeats (1–32). You can also click a step number" },
+        { "arpSwing", "Arp Swing" "\n" "偶数番目のステップを遅らせて、はねさせる（100% で半ステップ）",
+                      "Arp Swing" "\n" "Delays every second step (by half a step at 100%)" },
+        { "arpBpm", "Tempo" "\n" "テンポ（BPM）。DAW のテンポが分からないとき（Standalone など）に使う。LFO・トレモロ・ディレイのテンポ合わせもこれに従う。音色に保存する",
+                    "Tempo" "\n" "Tempo (BPM), used when there is no DAW tempo (Standalone). The tempo-synced LFO, tremolo and delay follow it too. Saved with the voice" },
     };
     for (const auto& e : entries)
         if (id == e.id)

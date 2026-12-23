@@ -10,6 +10,7 @@
 //   DiapasonRender.exe --scope <出力フォルダ> [file.syx 音色番号 ノート,...] … Scope ページの画面（押鍵したまま）
 //   --syx の最後に --as-digital を付けると、音色をすべて Digital のオペレーターで鳴らす
 //   DiapasonRender.exe --review                                 … レビューで見つかった不具合の再現テスト
+//   DiapasonRender.exe --arp <出力フォルダ>                     … アルペジエーターと、Scope の 3D の検査
 //   DiapasonRender.exe --voice <出力フォルダ>                   … 音色ファイル（.hfm）の検査
 //   DiapasonRender.exe --library <出力フォルダ>                 … ライブラリー（一覧・絞り込み・Library ページ）の検査
 //   --set id=値 （複数可）: 音色を選んだ後にパラメーターを上書きする（例: --set drift=0）
@@ -566,6 +567,7 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         setParamValue (fm, "lfoSync", 1.0f);
         setParamValue (fm, "glideTime", 0.0f);  // グライドは直前に弾いた音から始まるので、比べる間は止める
         setParamValue (fm, "unison", 1.0f);   // ユニゾンの音は位相が乱数
+        setParamValue (fm, "arpOn", 0.0f);    // Random の並びは毎回違い、Latch は鍵を離しても鳴り続ける（保存と読み込みは --arp で確かめる）
     };
     auto maxDiff = [] (const std::vector<float>& a, const std::vector<float>& b, size_t& at)
     {
@@ -773,7 +775,7 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
         const auto en = VoiceFile::tagLabels ({ "Bright", "Long Tail", U ("自作タグ") });
         Lang::set (langBefore, false);
         report (U ("tagLabel: 画面の言語で出す"), ja == U ("明るい, 余韻長め, 自作タグ") && en == U ("Bright, Long Tail, 自作タグ"), ja + " / " + en);
-        report (U ("候補の初期値は言語によらず英語の名前"), jaDefaults.size() == 15 && jaDefaults[0] == "Bright" && jaDefaults.contains ("WIP"),
+        report (U ("候補の初期値は言語によらず英語の名前"), jaDefaults.size() == 16 && jaDefaults[0] == "Bright" && jaDefaults.contains ("WIP"),
                 jaDefaults.joinIntoString (","));
 
         // 日本語のタグが書かれた古いファイル → 英語の名前で読む。書き換えると英語で保存される
@@ -1042,8 +1044,8 @@ bool voiceFileTest (DiapasonProcessor& fm, const juce::File& outDir)
             prevRank = rank;
             prevName = name;
         }
-        report (U ("プログラム一覧: Init + 同梱の 64 音色、カテゴリー順・名前順"),
-                num == 65 && fm.getProgramName (0) == "Init" && sorted && unique,
+        report (U ("プログラム一覧: Init + 同梱の 80 音色、カテゴリー順・名前順"),
+                num == 81 && fm.getProgramName (0) == "Init" && sorted && unique,
                 juce::String (num) + " / " + fm.getProgramName (0) + " / " + fm.getProgramName (1) + " / " + fm.getProgramName (num - 1));
 
         const auto nameOf = [&] (int i) { return fm.getProgramName (i).fromFirstOccurrenceOf (": ", false, false); };
@@ -4328,6 +4330,33 @@ bool auditionVoices (DiapasonProcessor& fm, const juce::File& inDir, const juce:
             notes.push_back ({ label, t, t + hold + gap, note });
             t += hold + gap;
         };
+        const bool arpOn = fm.apvts.getRawParameterValue ("arpOn")->load() > 0.5f;
+        if (arpOn)
+        {
+            // アルペジオの音色は、和音を 2 小節ずつ押さえてから離す（低い音色は 2 オクターブ下。手を離すと Latch 以外は止まる）
+            const double bar = 4.0 * 60.0 / fm.apvts.getRawParameterValue ("arpBpm")->load();
+            const int shift = fm.getVoiceInfo().category == "Bass" ? -24 : 0;
+            auto chord = [&] (const char* label, std::initializer_list<int> keys, int vel)
+            {
+                double at = t;
+                for (int n : keys)
+                {
+                    ev.push_back ({ at, n + shift, vel });
+                    ev.push_back ({ t + 2.0 * bar - 0.05, n + shift, 0 });
+                    at += 0.004;  // Played の順
+                }
+                notes.push_back ({ label, t, t + 2.0 * bar, *keys.begin() + shift });
+                t += 2.0 * bar;
+            };
+            chord ("Am9", { 57, 60, 64, 71 }, 100);
+            chord ("F", { 53, 60, 65, 69 }, 100);
+            chord ("C v50", { 55, 60, 64 }, 50);
+            chord ("G v127", { 55, 59, 62, 67 }, 127);
+            notes.push_back ({ "after", t, t + 4.0, 57 });
+            t += 4.0;
+        }
+        else
+        {
         single ("C2", 36, 100, 1.0, 0.6);
         single ("C3", 48, 100, 1.0, 0.6);
         single ("C4", 60, 100, 1.0, 0.6);
@@ -4335,7 +4364,11 @@ bool auditionVoices (DiapasonProcessor& fm, const juce::File& inDir, const juce:
         single ("C6", 84, 100, 1.0, 0.6);
         single ("C4 v40", 60, 40, 1.0, 0.6);
         single ("C4 v127", 60, 127, 1.0, 0.6);
-        if (poly)
+        }
+        if (arpOn)
+        {
+        }
+        else if (poly)
         {
             for (int n : { 48, 55, 60, 64 })
             {
@@ -4638,6 +4671,60 @@ bool miniKeyboardTest (DiapasonProcessor& fm, const juce::File& outDir)
             report (U ("← → で PC キーボードのオクターブを上下（Z の鍵の音が 1 オクターブずつ）、端（C0 / C6）で止まる、Shift 付きや Mini Keyboard を隠すと効かない"),
                     l && r && low && high && shift && hidden, "");
             ed.setPcKeyOctave (before);
+        }
+        {
+            // PC キーボード: 2 つの段の 34 のキーが、それぞれ 1 つずつ正しい音を鳴らして離せる
+            auto& kb = ed.getKeyboard();
+            const auto real = kb.isKeyDown;
+            juce::String down;
+            kb.isKeyDown = [&down] (juce::juce_wchar c) { return down.containsChar (c); };
+            const auto press = [&] (const juce::String& keys)
+            {
+                down = keys;
+                kb.keyStateChanged (true);
+            };
+            const auto sounding = [&fm]
+            {
+                juce::StringArray n;
+                for (int i = 0; i < 128; ++i)
+                    if (fm.keyboardState.isNoteOn (1, i))
+                        n.add (juce::String (i));
+                return n.joinIntoString (" ");
+            };
+            const juce::String lower = "zsxdcvgbhnjm,l.;/", upper = "q2w3er5t6y7ui9o0p";
+            ed.setPcKeyOctave (5);
+            juce::String silent;
+            for (const auto* row : { &lower, &upper })
+                for (int i = 0; i < row->length(); ++i)
+                {
+                    const auto key = row->substring (i, i + 1);
+                    press (key);
+                    const bool right = sounding() == juce::String (60 + i + (row == &upper ? 12 : 0)) && kb.keyPressed (juce::KeyPress ((*row)[i]));
+                    press ({});
+                    if (! right || sounding().isNotEmpty())
+                        silent << key;
+                }
+            report (U ("PC キーボード: 下の段の , L . ; / も含めて、34 のキーがすべて鳴る"), silent.isEmpty(), silent.isEmpty() ? U ("34 個") : U ("鳴らない: ") + silent);
+            press (",q");  // 同じ音の 2 つのキー: 片方を離しても続き、両方離すと止まる
+            press ("q");
+            const bool held = sounding() == "72";
+            press ({});
+            report (U ("PC キーボード: 同じ音の 2 つのキー"), held && sounding().isEmpty(), "");
+            press ("zc");
+            ed.setPcKeyOctave (4);
+            const bool cut = sounding().isEmpty();
+            press ("z");
+            const bool moved = sounding() == "48";
+            kb.focusLost (juce::Component::focusChangedDirectly);
+            report (U ("PC キーボード: オクターブの変更とキー入力が外れたときに音が止まる"), cut && moved && sounding().isEmpty(), "");
+            ed.setPcKeyOctave (8);
+            press ("0p;");
+            report (U ("PC キーボード: いちばん上のオクターブ"), sounding() == "111 123 124", sounding());
+            press ({});
+            const bool modifier = ! kb.keyPressed (juce::KeyPress ('z', juce::ModifierKeys::ctrlModifier, 0));
+            report (U ("PC キーボード: Ctrl+Z は鍵盤が取らない"), modifier, "");
+            kb.isKeyDown = real;
+            ed.setPcKeyOctave (5);
         }
         const int keysH = ed.getKeyboard().getHeight();
         ed.setMiniKeyboardShown (false);
@@ -5115,7 +5202,54 @@ bool manualShots (DiapasonProcessor& fm, const juce::File& outDir)
 
     load ("Copper Lead");
     play ({ 57 }, 0.6);
-    shot ("scope", [] (DiapasonEditor& ed) { ed.setPage (3); });
+    // Scope は 3D。1 音ずつ重ねて、3 秒ぶんの変化を見せる
+    {
+        auto scopeShot = [&] (DiapasonEditor& ed)
+        {
+            ed.setPage (3);
+            auto& scope = ed.getScopeView();
+            scope.setView3D (true);
+            juce::AudioBuffer<float> buf (2, kBlock);
+            juce::MidiBuffer midi;
+            const int notes[] { 45, 57, 64, 69 };
+            for (int k = 0; k < 64; ++k)
+            {
+                for (int b = 0; b < (int) (0.05 * kSr / kBlock); ++b)
+                {
+                    midi.clear();
+                    if (b == 0 && k % 16 == 0)
+                    {
+                        midi.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+                        midi.addEvent (juce::MidiMessage::noteOn (1, notes[k / 16], (juce::uint8) 100), 0);
+                    }
+                    buf.clear();
+                    fm.processBlock (buf, midi);
+                }
+                scope.refreshForTest();
+            }
+            fm.scope3D = true;  // 画面の更新で 2D に戻らないように
+        };
+        shot ("scope", scopeShot);
+        fm.scope3D = false;
+    }
+
+    // Arp: 描いた並びを弾いているところ
+    {
+        load ("Felt Keys");
+        for (int k = 0; k < ArpParam::kSteps; ++k)
+        {
+            setParamValue (fm, ArpParam::stepId (ArpParam::velocity, k).toRawUTF8(), k % 4 == 0 ? 100.0f : 45.0f + 5.0f * (float) (k % 7));
+            setParamValue (fm, ArpParam::stepId (ArpParam::gate, k).toRawUTF8(), k == 5 ? 100.0f : 30.0f + 8.0f * (float) (k % 6));
+            setParamValue (fm, ArpParam::stepId (ArpParam::octave, k).toRawUTF8(), k == 3 || k == 12 ? 1.0f : k == 10 ? -1.0f : 0.0f);
+            setParamValue (fm, ArpParam::stepId (ArpParam::play, k).toRawUTF8(), k == 6 || k == 9 ? 0.0f : 1.0f);
+        }
+        setParamValue (fm, "arpMode", 2.0f);
+        setParamValue (fm, "arpOct", 1.0f);
+        setParamValue (fm, "arpOn", 1.0f);
+        play ({ 60, 64, 67 }, 0.55);
+        shot ("arp", [] (DiapasonEditor& ed) { ed.setPage (DiapasonEditor::kArpPage); });
+        fm.initVoice();
+    }
 
     play ({}, 0.5);  // ここから先は音を離した画面
 
@@ -5169,7 +5303,7 @@ bool manualShots (DiapasonProcessor& fm, const juce::File& outDir)
 
         struct Figure { const char* name; int page; };
         const Figure figures[] = { { "params-main", 0 }, { "params-eg", DiapasonEditor::kEgPage }, { "params-keyscaling", 1 },
-                                   { "params-lfo", 2 }, { "params-effects", 5 } };
+                                   { "params-lfo", 2 }, { "params-arp", DiapasonEditor::kArpPage }, { "params-effects", 5 } };
         auto* params = new juce::DynamicObject();
         juce::Array<juce::var> figureList;
         load ("Copper Lead");
@@ -5288,6 +5422,840 @@ bool manualShots (DiapasonProcessor& fm, const juce::File& outDir)
     root.deleteRecursively();
     std::cout << count << " images\n";
     return true;
+}
+
+// DAW とのやりとり（DF-8 の見直しで見つかった不具合が、AD-6 にもないか）:
+//   バイパス・停止のあとの鳴りっぱなし、CC 120 / 121、遅いテンポのディレイ、Break Point の文字入力、つまみを急に動かしたときのプチッ
+bool hostTest()
+{
+    bool ok = true;
+    auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
+    auto report = [&] (const char* name, bool pass, const juce::String& detail)
+    {
+        ok &= pass;
+        std::cout << (pass ? "OK  " : "NG  ") << U (name) << ": " << detail << "\n";
+    };
+    auto blocks = [] (double sec) { return (int) (sec * kSr / kBlock); };
+    auto on = [] (int note) { return juce::MidiMessage::noteOn (1, note, (juce::uint8) 100); };
+    auto off = [] (int note) { return juce::MidiMessage::noteOff (1, note); };
+    auto cc = [] (int number, int value) { return juce::MidiMessage::controllerEvent (1, number, value); };
+    auto make = []
+    {
+        std::unique_ptr<juce::AudioProcessor> proc (createPluginFilter());
+        proc->setPlayConfigDetails (0, 2, kSr, kBlock);
+        proc->prepareToPlay (kSr, kBlock);
+        auto& fm = dynamic_cast<DiapasonProcessor&> (*proc);
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        return proc;
+    };
+    auto peak = [] (const juce::AudioBuffer<float>& a, int fromBlock, int n) { return a.getMagnitude (fromBlock * kBlock, n * kBlock); };
+
+    // 1) バイパスのあいだに離した鍵は、戻したときに鳴り続けない。入り切りでプチッと鳴らない
+    {
+        auto proc = make();
+        juce::AudioBuffer<float> all (2, 60 * kBlock), buf (2, kBlock);
+        for (int b = 0; b < 60; ++b)
+        {
+            juce::MidiBuffer midi;
+            if (b == 0)  midi.addEvent (on (69), 0);
+            if (b == 30) midi.addEvent (off (69), 0);
+            buf.clear();
+            if (b >= 20 && b < 40)
+                proc->processBlockBypassed (buf, midi);
+            else
+                proc->processBlock (buf, midi);
+            for (int ch = 0; ch < 2; ++ch)
+                all.copyFrom (ch, b * kBlock, buf, ch, 0, kBlock);
+        }
+        const float before = peak (all, 10, 10), stopped = peak (all, 22, 18), after = peak (all, 40, 20);
+        const float normal = maxJump (all, 10 * kBlock, 20 * kBlock), sw = maxJump (all, 19 * kBlock, 24 * kBlock);
+        report ("バイパス: 止まり、あいだに離した鍵は戻しても鳴らない", before > 0.05f && stopped == 0.0f && after < 1.0e-4f, juce::String (after, 5));
+        report ("バイパス: 入れたときにプチッと鳴らない", sw < normal * 1.3f, juce::String (sw / normal, 2));
+    }
+
+    // 2) 鍵とペダルを押したまま準備し直しても、鳴り続けない
+    {
+        auto proc = make();
+        runMidi (*proc, { { 0, 0, cc (64, 127) }, { 1, 0, on (60) } }, 20);
+        proc->prepareToPlay (kSr, kBlock);
+        const auto a = runMidi (*proc, {}, 20);
+        const auto b = runMidi (*proc, { { 0, 0, on (60) }, { 10, 0, off (60) } }, blocks (1.0));
+        report ("準備し直し: 前の音とペダルが残らない", peak (a, 0, 20) < 1.0e-5f && peak (b, blocks (1.0) - 8, 8) < 1.0e-4f, juce::String (peak (a, 0, 20), 5));
+    }
+
+    // 3) CC 120 は、長い余韻とディレイ・リバーブも止める。そのあとの音は普通に鳴り、エフェクトも戻る
+    {
+        auto proc = make();
+        auto& fm = dynamic_cast<DiapasonProcessor&> (*proc);
+        setParamValue (fm, "op1_r4", 20.0f);
+        for (auto* id : { "delayOn", "reverbOn" })
+            setParamValue (fm, id, 1.0f);
+        setParamValue (fm, "delayFeedback", 90.0f);
+        const auto a = runMidi (fm, { { 0, 0, on (60) }, { 60, 0, off (60) }, { 70, 0, cc (120, 0) } }, 100);
+        const auto b = runMidi (fm, { { 0, 0, on (60) } }, 90);
+        const auto c = runMidi (fm, { { 0, 0, cc (120, 0) }, { 5, 0, on (60) }, { 40, 0, cc (120, 0) }, { 41, 0, on (64) } }, 60);
+        report ("CC 120: 余韻もエフェクトの響きもすぐ止まる", peak (a, 60, 10) > 0.02f && peak (a, 75, 25) < 1.0e-5f, juce::String (peak (a, 75, 25), 5));
+        report ("CC 120: そのあとの音は鳴る", peak (b, 20, 60) > 0.05f && peak (c, 45, 10) > 0.05f, juce::String (peak (b, 20, 60), 3));
+    }
+
+    // 4) CC 121 で、ホイール・ベンド・アフタータッチ・ペダルが戻る（音が何もしていないときとビット単位で同じ）
+    {
+        auto run = [&] (bool moved)
+        {
+            auto proc = make();
+            auto& fm = dynamic_cast<DiapasonProcessor&> (*proc);
+            setParamValue (fm, "lfoSpeed", 60.0f);
+            setParamValue (fm, "atPitch", 99.0f);
+            setParamValue (fm, "bcPitch", 99.0f);
+            std::vector<TimedMidi> e;
+            if (moved)
+                e = { { 0, 0, cc (1, 127) }, { 0, 0, cc (2, 127) }, { 0, 0, cc (64, 127) }, { 0, 0, juce::MidiMessage::pitchWheel (1, 16383) },
+                      { 0, 0, juce::MidiMessage::channelPressureChange (1, 127) }, { 1, 0, cc (121, 0) } };
+            e.push_back ({ 2, 0, on (60) });
+            e.push_back ({ 40, 0, off (60) });
+            return runMidi (fm, e, 100);
+        };
+        const auto a = run (false), b = run (true);
+        float diff = 0.0f;
+        for (int n = 0; n < a.getNumSamples(); ++n)
+            diff = juce::jmax (diff, std::abs (a.getSample (0, n) - b.getSample (0, n)));
+        report ("CC 121: ホイール・ブレス・ベンド・アフタータッチ・ペダルが戻る", diff == 0.0f, juce::String (diff, 5));
+    }
+
+    // 5) 遅いテンポでも、同期したディレイの返りが拍に合う（1/2 は 50 BPM で 2.4 秒。長さが足りないので半分の 1.2 秒）
+    {
+        struct Slow final : juce::AudioPlayHead
+        {
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo p;
+                p.setBpm (50.0);
+                return p;
+            }
+        } head;
+        auto proc = make();
+        auto& fm = dynamic_cast<DiapasonProcessor&> (*proc);
+        fm.setPlayHead (&head);
+        setParamValue (fm, "delayOn", 1.0f);
+        setParamValue (fm, "delaySync", 1.0f);
+        setParamValue (fm, "delayMix", 50.0f);
+        setParamValue (fm, "delayFeedback", 0.0f);
+        runMidi (fm, {}, 60);  // 長さが落ち着くまで
+        const auto a = runMidi (fm, { { 0, 0, on (69) }, { 6, 0, off (69) } }, blocks (2.6));
+        int first = -1;
+        for (int n = (int) (0.3 * kSr); n < a.getNumSamples() && first < 0; ++n)
+            if (std::abs (a.getSample (0, n)) > 0.01f)
+                first = n;
+        fm.setPlayHead (nullptr);
+        report ("ディレイの同期: 50 BPM の 1/2 が拍に合う", std::abs (first / kSr - 1.2) < 0.01, juce::String (first / kSr, 3) + U (" 秒"));
+    }
+
+    // 6) Break Point: 表示した音名を、そのまま読み戻せる
+    {
+        auto proc = make();
+        auto* p = dynamic_cast<DiapasonProcessor&> (*proc).apvts.getParameter ("op1_breakPoint");
+        int bad = 0;
+        for (int v = 0; v <= 99; ++v)
+        {
+            const float n = p->convertTo0to1 ((float) v);
+            bad += std::abs (p->getValueForText (p->getText (n, 64)) - n) > 1.0e-4f;
+        }
+        const auto read = [p] (const char* t) { return juce::roundToInt (p->convertFrom0to1 (p->getValueForText (t))); };
+        report ("Break Point: 音名と番号の文字を読める", bad == 0 && read ("c3") == 39 && read ("Bb2") == 37 && read ("39") == 39,
+                juce::String (bad) + U (" 個が合わない"));
+    }
+
+    // 7) 鳴らしながらつまみを端から端へ動かしても、プチッと鳴らない（2 階の差分の大きさを、動かす前と比べる）
+    {
+        struct Move { const char *id, *onId; float from, to; float with; const char* withId; };
+        const Move moves[] = {
+            { "tremoloDepth", "tremoloOn", 0, 100, 0, "tremoloMode" }, { "tremoloMode", "tremoloOn", 0, 1, 100, "tremoloDepth" },
+            { "chorusDepth", "chorusOn", 0, 100, 100, "chorusMix" },   { "chorusMix", "chorusOn", 0, 100, 50, "chorusDepth" },
+            { "delayMix", "delayOn", 0, 100, 50, "delayFeedback" },    { "delayPingPong", "delayOn", 0, 1, 100, "delayMix" },
+            { "reverbMix", "reverbOn", 0, 100, 50, "reverbSize" },     { "reverbSize", "reverbOn", 20, 80, 100, "reverbMix" },
+            { "reverbPreDelay", "reverbOn", 5, 150, 100, "reverbMix" }, { "reverbWidth", "reverbOn", 0, 100, 100, "reverbMix" },
+        };
+        for (const auto& m : moves)
+        {
+            auto proc = make();
+            auto& fm = dynamic_cast<DiapasonProcessor&> (*proc);
+            setParamValue (fm, m.onId, 1.0f);
+            setParamValue (fm, m.withId, m.with);
+            setParamValue (fm, m.id, m.from);
+            // 200 Hz あたりの正弦波。動かす前・動かしたとき・動かした後で比べる
+            const auto a = runMidi (fm, { { 0, 0, on (55) } }, 240, [&] (int b) { if (b == 120) setParamValue (fm, m.id, m.to); });
+            const auto rough = [&a] (int from, int to)
+            {
+                float worst = 0.0f;
+                for (int ch = 0; ch < 2; ++ch)
+                    for (int n = from * kBlock + 2; n < to * kBlock; ++n)
+                        worst = juce::jmax (worst, std::abs (a.getSample (ch, n) - 2.0f * a.getSample (ch, n - 1) + a.getSample (ch, n - 2)));
+                return worst;
+            };
+            const float base = juce::jmax (rough (100, 119), rough (200, 240)), moving = rough (119, 180);
+            report (m.id, moving < base * 4.0f, U ("動かしたとき / ふだん = ") + juce::String (moving / base, 1));
+        }
+    }
+    return ok;
+}
+
+// アルペジエーターの検査（--arp <出力フォルダ>）: 並びと時刻、入り切りの引き継ぎ、DAW との同期、MPE・音律、保存、Arp ページと Scope の 3D
+struct ArpEvent { long t; bool on; int note, channel; };
+
+struct ArpRun
+{
+    Arpeggiator arp;
+    Arpeggiator::Settings s;
+    std::vector<ArpEvent> events;
+    long now = 0;
+    static constexpr double kNone = std::numeric_limits<double>::quiet_NaN();
+    ArpRun() { arp.prepare (48000.0); }  // 120 BPM の 1/16 = 6000 サンプル
+    void press (std::initializer_list<int> notes) { for (int n : notes) arp.keyDown (n, 1.0f, 1); }
+    void release (std::initializer_list<int> notes) { for (int n : notes) arp.keyUp (n, 1); }
+    void run (long len, double ppq = kNone, int block = 256)
+    {
+        const long start = now;
+        while (now < start + len)
+        {
+            const int n = (int) std::min<long> (block, start + len - now);
+            arp.beginBlock (s, ppq + (double) (now - start) / 24000.0);
+            arp.advance (n, [&] (int off, bool on, int note, float, int ch) { events.push_back ({ now + off, on, note, ch }); });
+            now += n;
+        }
+    }
+    std::vector<int> notes() const { std::vector<int> v; for (auto& e : events) if (e.on) v.push_back (e.note); return v; }
+    std::vector<long> times() const { std::vector<long> v; for (auto& e : events) if (e.on) v.push_back (e.t); return v; }
+};
+
+bool arpTest (const juce::File& outDir)
+{
+    using Notes = std::vector<int>;
+    using Times = std::vector<long>;
+    using juce::MidiMessage;
+    bool ok = true;
+    auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
+    auto report = [&] (const juce::String& name, bool pass, const juce::String& detail = {})
+    {
+        ok &= pass;
+        std::cout << (pass ? "OK  " : "NG  ") << name << (detail.isEmpty() ? juce::String() : ": " + detail) << "\n";
+    };
+    auto list = [] (const auto& v) { juce::StringArray a; for (auto x : v) a.add (juce::String (x)); return a.joinIntoString (" "); };
+
+    // ---- 1) 並びと時刻（音源なし）
+    {
+        ArpRun r;
+        r.run (100);
+        r.press ({ 64, 60, 67 });
+        r.run (36000);
+        report (U ("Up: 低い順に、押した瞬間から 1/16 ごと"), r.notes() == Notes { 60, 64, 67, 60, 64, 67 } && r.times() == Times { 100, 6100, 12100, 18100, 24100, 30100 }, list (r.times()));
+        report (U ("GATE 50% は半分で止まる"), r.events.size() > 1 && ! r.events[1].on && r.events[1].note == 60 && r.events[1].t == 3100);
+        r.release ({ 60, 64, 67 });
+        r.events.clear();
+        r.run (12000);
+        const bool stopped = r.notes().empty();
+        r.press ({ 62 });
+        r.events.clear();
+        const long again = r.now;
+        r.run (12000);
+        report (U ("離すと止まり、押し直すとすぐ始まる"), stopped && r.times() == Times { again, again + 6000 }, list (r.times()));
+    }
+    {
+        const std::tuple<int, int, Notes, Notes> modes[] = {
+            { Arpeggiator::Up, 2, { 60, 64, 67 }, { 60, 64, 67, 72, 76, 79, 60 } },
+            { Arpeggiator::Down, 1, { 60, 64, 67 }, { 67, 64, 60, 67, 64, 60, 67 } },
+            { Arpeggiator::UpDown, 1, { 60, 64, 67 }, { 60, 64, 67, 64, 60, 64, 67 } },
+            { Arpeggiator::Played, 1, { 67, 60, 64 }, { 67, 60, 64, 67, 60, 64, 67 } },
+        };
+        for (const auto& [mode, octaves, keys, expected] : modes)
+        {
+            ArpRun r;
+            r.s.mode = mode;
+            r.s.octaves = octaves;
+            for (int n : keys)
+                r.arp.keyDown (n, 1.0f, 1);
+            r.run (42000);
+            report (U ("順番 ") + juce::String (mode), r.notes() == expected, list (r.notes()));
+        }
+        ArpRun c;
+        c.s.mode = Arpeggiator::Chord;
+        c.s.octaves = 2;
+        c.press ({ 60, 64 });
+        c.run (12000);
+        report (U ("Chord: 全部の音を、オクターブを替えながら"), c.notes() == Notes { 60, 64, 72, 76 } && c.times() == Times { 0, 0, 6000, 6000 }, list (c.notes()));
+        // 手で弾いた和音: 少しずれて押した鍵も最初の拍に入り、一緒に止まる。遅すぎる鍵は次の拍から
+        ArpRun j;
+        j.s.mode = Arpeggiator::Chord;
+        j.press ({ 60 });
+        j.run (500);
+        j.press ({ 64 });
+        j.run (700);
+        j.press ({ 67 });
+        j.run (1500);
+        j.press ({ 71 });
+        j.run (3700);
+        Times offs;
+        for (const auto& e : j.events)
+            if (! e.on && e.t < 6000)
+                offs.push_back (e.t);
+        report (U ("Chord: ずれて押した鍵も最初の拍に入る（50 ms まで）"), j.notes() == Notes { 60, 64, 67, 60, 64, 67, 71 }
+                    && j.times() == Times { 0, 500, 1200, 6000, 6000, 6000, 6000 } && offs == Times { 3000, 3000, 3000 },
+                list (j.times()) + " / " + list (offs));
+        // 弾いている途中の和音の替わり目では、鳴っている拍に足さない
+        ArpRun q;
+        q.s.mode = Arpeggiator::Chord;
+        q.press ({ 60 });
+        q.run (6100);
+        q.press ({ 64 });
+        q.run (6000);
+        report (U ("Chord: 途中で足した鍵は次の拍から"), q.times() == Times { 0, 6000, 12000, 12000 }, list (q.times()));
+        ArpRun e;
+        e.s.octaves = 2;
+        e.s.octaveKeys = 19;
+        e.press ({ 60, 66 });
+        e.run (24000);
+        report (U ("19 音の音律: オクターブは鍵盤 19 個分"), e.notes() == Notes { 60, 66, 79, 85 }, list (e.notes()));
+    }
+    {
+        ArpRun r;
+        r.s.length = 3;
+        r.s.steps[1].play = false;
+        r.s.steps[2].oct = 1;
+        r.press ({ 60, 64, 67 });
+        r.run (36000);
+        report (U ("長さ 3、休みとオクターブ"), r.notes() == Notes { 60, 76, 67, 72 } && r.times() == Times { 0, 12000, 18000, 30000 }, list (r.times()));
+        ArpRun w;
+        w.s.swing = 1.0f;
+        w.press ({ 60 });
+        w.run (18000);
+        report ("Swing", w.times() == Times { 0, 9000, 12000 }, list (w.times()));
+        ArpRun t;
+        t.s.steps[0].gate = 1.0f;
+        t.press ({ 60, 64 });
+        t.run (6010);
+        bool legato = false;
+        for (size_t i = 0; i + 1 < t.events.size(); ++i)
+            legato |= t.events[i].on && t.events[i].note == 64 && t.events[i].t == 6000 && ! t.events[i + 1].on && t.events[i + 1].note == 60 && t.events[i + 1].t == 6000;
+        report (U ("Tie: 次の音を鳴らしてから、前の音を止める"), legato);
+    }
+    {
+        ArpRun r;
+        r.s.latch = true;
+        r.run (1);
+        r.press ({ 60, 64 });
+        r.run (3000);
+        r.release ({ 60, 64 });
+        r.events.clear();
+        r.run (12000);
+        const bool kept = r.notes() == Notes { 64, 60 };
+        r.press ({ 48 });
+        r.events.clear();
+        r.run (12000);
+        report (U ("Latch: 離しても続き、次の和音で入れ替わる"), kept && r.notes() == Notes { 48, 48 }, list (r.notes()));
+        ArpRun p;
+        p.arp.setPedal (true);
+        p.press ({ 60, 64 });
+        p.release ({ 60, 64 });
+        p.run (12000);
+        const bool held = p.notes() == Notes { 60, 64 };
+        p.arp.setPedal (false);
+        p.events.clear();
+        p.run (12000);
+        report (U ("ペダル: 踏んでいる間は、離した鍵も並びに残る"), held && p.notes().empty());
+    }
+    {
+        ArpRun r;  // ppq 0.1 = 0.4 拍目 → 次の拍は 3600 サンプル後
+        r.press ({ 60 });
+        r.run (12000, 0.1, 400);
+        const bool wait = r.times() == Times { 3600, 9600 };
+        r.events.clear();
+        const long loop = r.now;
+        r.run (12000, 0.0, 400);  // ループで曲の頭へ戻った
+        report (U ("再生中は曲の拍に合い、ループで飛んでも合う"), wait && r.times() == Times { loop, loop + 6000 }, list (r.times()));
+    }
+    {
+        // 同じ高さの鍵が 2 つのチャンネルで重なる / アルペジオの音は、鍵のチャンネルで鳴って止まる
+        ArpRun r;
+        r.arp.keyDown (60, 1.0f, 2);
+        r.arp.keyDown (64, 1.0f, 3);
+        r.run (12000);
+        bool channels = r.events.size() >= 4;
+        for (auto& e : r.events)
+            channels &= e.channel == (e.note == 60 ? 2 : 3);
+        r.arp.keyDown (60, 1.0f, 5);
+        r.arp.keyUp (60, 2);
+        const bool still = r.arp.isDown (60);
+        r.arp.keyUp (60, 5);
+        report (U ("チャンネルを保つ"), channels && still && ! r.arp.isDown (60));
+    }
+    for (const int block : { 1, 97, 512 })
+    {
+        ArpRun r;
+        r.s.mode = Arpeggiator::Random;
+        r.s.octaves = 3;
+        r.s.length = 7;
+        for (int k = 0; k < Arpeggiator::kSteps; ++k)
+            r.s.steps[k].gate = k % 5 == 0 ? 1.0f : 0.1f + 0.03f * (float) k;
+        r.press ({ 50, 57, 62, 65 });
+        r.run (96000, ArpRun::kNone, block);
+        r.release ({ 50, 57, 62, 65 });
+        r.run (24000, ArpRun::kNone, block);
+        int balance[128] {};
+        bool good = r.events.size() > 20;
+        for (auto& e : r.events)
+        {
+            balance[e.note] += e.on ? 1 : -1;
+            good &= balance[e.note] >= 0 && balance[e.note] <= 1;
+        }
+        for (int b : balance)
+            good &= b == 0;
+        report (U ("どの音も 1 回ずつ止まる（ブロック ") + juce::String (block) + U ("）"), good, juce::String ((int) r.events.size()));
+    }
+
+    // ---- 2) 音源を通して
+    auto make = []
+    {
+        std::unique_ptr<juce::AudioProcessor> proc (createPluginFilter());
+        proc->setPlayConfigDetails (0, 2, kSr, kBlock);
+        proc->prepareToPlay (kSr, kBlock);
+        auto& fm = dynamic_cast<DiapasonProcessor&> (*proc);
+        fm.initVoice();
+        setParamValue (fm, "drift", 0.0f);
+        setParamValue (fm, "op1_r4", 90.0f);
+        return proc;
+    };
+    auto get = [] (std::unique_ptr<juce::AudioProcessor>& p) -> DiapasonProcessor& { return dynamic_cast<DiapasonProcessor&> (*p); };
+    auto on = [] (int n, int ch = 1) { return MidiMessage::noteOn (ch, n, (juce::uint8) 100); };
+    auto off = [] (int n, int ch = 1) { return MidiMessage::noteOff (ch, n); };
+    auto cc = [] (int number, int value, int ch = 1) { return MidiMessage::controllerEvent (ch, number, value); };
+    auto peak = [] (const juce::AudioBuffer<float>& a, double from, double to) { return a.getMagnitude ((int) (from * kSr), (int) ((to - from) * kSr)); };
+    auto blockAt = [] (double sec) { return (int) (sec * kSr / kBlock); };
+    auto noteAt = [] (const juce::AudioBuffer<float>& a, double t) { return 69.0 + 12.0 * std::log2 (freqAt (a, t) / 440.0); };
+    auto near = [] (double a, double b) { return std::abs (a - b) < 0.3; };
+    auto tieAll = [] (DiapasonProcessor& fm) { for (int k = 0; k < ArpParam::kSteps; ++k) setParamValue (fm, ArpParam::stepId (ArpParam::gate, k).toRawUTF8(), 100.0f); };
+    const std::vector<int> chord { 60, 64, 67 };
+    {
+        auto proc = make();
+        setParamValue (get (proc), "arpOn", 1.0f);
+        std::vector<TimedMidi> e;
+        for (int n : chord)
+            e.push_back ({ 0, 0, on (n) });
+        const auto a = runMidi (*proc, e, blockAt (1.0));
+        std::vector<int> heard;
+        for (int k = 0; k < 6; ++k)
+            heard.push_back (juce::roundToInt (noteAt (a, 0.125 * k + 0.035)));
+        report (U ("音: 120 BPM の 1/16 で C E G"), heard == Notes { 60, 64, 67, 60, 64, 67 }, list (heard));
+        report (U ("音: GATE の間は休む"), peak (a, 0.11, 0.123) < 0.02f && get (proc).arpStepShown.load() >= 0, juce::String (peak (a, 0.11, 0.123), 4));
+    }
+    {
+        // 切っている間は、拍の値が何であっても音がビット単位で同じ
+        auto run = [&] (bool changed)
+        {
+            auto proc = make();
+            auto& fm = get (proc);
+            if (changed)
+                for (int k = 0; k < ArpParam::kSteps; ++k)
+                {
+                    setParamValue (fm, ArpParam::stepId (ArpParam::velocity, k).toRawUTF8(), 10.0f);
+                    setParamValue (fm, ArpParam::stepId (ArpParam::octave, k).toRawUTF8(), 2.0f);
+                }
+            return runMidi (fm, { { 0, 7, on (60) }, { 10, 3, cc (64, 127) }, { 20, 0, off (60) }, { 30, 9, on (64) }, { 60, 0, cc (64, 0) }, { 80, 0, off (64) } }, 120);
+        };
+        const auto a = run (false), b = run (true);
+        float diff = 0.0f;
+        for (int n = 0; n < a.getNumSamples(); ++n)
+            diff = juce::jmax (diff, std::abs (a.getSample (0, n) - b.getSample (0, n)));
+        report (U ("Off: 音に影響しない"), diff == 0.0f && a.getMagnitude (0, a.getNumSamples()) > 0.05f);
+    }
+    {
+        // 入り切り: 弾いている途中で切っても、鳴り残りも鳴らない鍵もない
+        const int tOff = blockAt (0.5), tUp = blockAt (0.8), end = blockAt (1.6);
+        struct Case { const char* name; std::function<void (DiapasonProcessor&)> setup; std::vector<TimedMidi> events; int offAt; bool sounding; };
+        std::vector<TimedMidi> held, early, pedal, sost;
+        for (int n : chord)
+        {
+            held.push_back ({ 0, 0, on (n) });
+            held.push_back ({ tUp, 0, off (n) });
+            early.push_back ({ 0, 0, on (n) });
+            early.push_back ({ blockAt (0.3), 0, off (n) });
+        }
+        pedal = early;
+        pedal.insert (pedal.begin(), { 0, 0, cc (64, 127) });
+        pedal.push_back ({ tUp, 0, cc (64, 0) });
+        sost = held;
+        sost.push_back ({ blockAt (0.2), 0, cc (66, 127) });
+        sost.push_back ({ tUp, 0, cc (66, 0) });
+        const auto none = [] (DiapasonProcessor&) {};
+        const Case cases[] = {
+            { "鍵を押したまま切る", none, held, tOff, true },
+            { "離してから切る", none, early, tOff, false },
+            { "Latch の間に切る", [] (DiapasonProcessor& f) { setParamValue (f, "arpLatch", 1.0f); }, early, tOff, false },
+            { "Tie の間に切る", [&] (DiapasonProcessor& f) { tieAll (f); }, held, tOff, true },
+            { "ペダルで残した並びを切る", none, pedal, tOff, false },
+            { "ソステヌート", none, sost, tOff, true },
+            { "Mono", [] (DiapasonProcessor& f) { setParamValue (f, "playMode", 1.0f); }, held, tOff, true },
+            { "Legato と Tie", [&] (DiapasonProcessor& f) { setParamValue (f, "playMode", 2.0f); tieAll (f); }, held, tOff, true },
+            { "Unison", [] (DiapasonProcessor& f) { setParamValue (f, "unison", 4.0f); }, held, tOff, true },
+        };
+        for (const auto& c : cases)
+        {
+            auto proc = make();
+            auto& fm = get (proc);
+            c.setup (fm);
+            setParamValue (fm, "arpOn", 1.0f);
+            const auto a = runMidi (fm, c.events, end, [&] (int b) { if (b == c.offAt) setParamValue (fm, "arpOn", 0.0f); });
+            const float mid = peak (a, 0.6, 0.75), after = peak (a, 1.2, 1.55);
+            const auto b = runMidi (fm, { { 0, 0, on (72) }, { blockAt (0.3), 0, off (72) } }, blockAt (1.0));
+            report (U ("入り切り: ") + U (c.name), (mid > 0.02f) == c.sounding && after < 1.0e-4f && peak (b, 0.1, 0.25) > 0.02f && peak (b, 0.7, 0.95) < 1.0e-4f,
+                    juce::String (mid, 3) + " / " + juce::String (after, 5));
+        }
+        // 途中で入れる: じかに鳴っていた和音が止まり、並びになる。ペダルで伸ばしていた音も止まる
+        for (const bool withPedal : { false, true })
+        {
+            auto proc = make();
+            auto& fm = get (proc);
+            auto e = held;
+            if (withPedal)
+            {
+                e.push_back ({ 0, 0, cc (64, 127) });
+                e.push_back ({ 0, 0, on (40) });
+                e.push_back ({ blockAt (0.2), 0, off (40) });
+                e.push_back ({ tUp, 0, cc (64, 0) });
+            }
+            const auto a = runMidi (fm, e, end, [&] (int b) { if (b == tOff) setParamValue (fm, "arpOn", 1.0f); });
+            const double t0 = tOff * kBlock / kSr;
+            const bool line = near (noteAt (a, t0 + 0.04), 60) && near (noteAt (a, t0 + 0.165), 64) && peak (a, t0 + 0.11, t0 + 0.123) < 0.02f;
+            report (withPedal ? U ("途中で入れる（ペダルを踏んだまま）") : U ("途中で入れる"), line && peak (a, 1.3, 1.55) < 1.0e-4f, juce::String (noteAt (a, t0 + 0.04), 2));
+        }
+    }
+    {
+        // CC 123 / 120: 止まって、鍵も忘れる。そのあと弾けばまた鳴る
+        for (const int number : { 123, 120 })
+        {
+            auto proc = make();
+            auto& fm = get (proc);
+            setParamValue (fm, "arpOn", 1.0f);
+            setParamValue (fm, "arpLatch", 1.0f);
+            tieAll (fm);
+            const auto a = runMidi (fm, { { 0, 0, on (60, 3) }, { 0, 0, on (64, 4) }, { 50, 0, cc (number, 0) }, { blockAt (1.2), 0, on (67) } }, blockAt (1.6));
+            report ("CC " + juce::String (number), peak (a, 0.1, 0.25) > 0.02f && peak (a, 0.8, 1.15) < 1.0e-4f && peak (a, 1.25, 1.5) > 0.02f, juce::String (peak (a, 0.8, 1.15), 5));
+        }
+    }
+    {
+        // バイパス: あいだに離した鍵は、戻しても並びに残らない。押さえたままなら続く
+        for (const bool releaseIt : { true, false })
+        {
+            auto proc = make();
+            auto& fm = get (proc);
+            setParamValue (fm, "arpOn", 1.0f);
+            juce::AudioBuffer<float> buf (2, kBlock);
+            float stopped = 0.0f, after = 0.0f;
+            for (int b = 0; b < 240; ++b)
+            {
+                juce::MidiBuffer midi;
+                if (b == 0) midi.addEvent (on (60), 0);
+                if (b == 100 && releaseIt) midi.addEvent (off (60), 0);
+                buf.clear();
+                if (b >= 60 && b < 140) fm.processBlockBypassed (buf, midi);
+                else fm.processBlock (buf, midi);
+                if (b >= 65 && b < 140) stopped = juce::jmax (stopped, buf.getMagnitude (0, kBlock));
+                if (b >= 145) after = juce::jmax (after, buf.getMagnitude (0, kBlock));
+            }
+            report (releaseIt ? U ("バイパス: あいだに離した鍵は残らない") : U ("バイパス: 押さえていた鍵は続く"), stopped == 0.0f && (after > 0.02f) != releaseIt, juce::String (after, 4));
+        }
+        // 準備し直しで、Latch の並びも忘れる
+        auto proc = make();
+        auto& fm = get (proc);
+        setParamValue (fm, "arpOn", 1.0f);
+        setParamValue (fm, "arpLatch", 1.0f);
+        runMidi (fm, { { 0, 0, on (60) }, { 20, 0, off (60) } }, 60);
+        fm.prepareToPlay (kSr, kBlock);
+        const auto a = runMidi (fm, {}, 60);
+        report (U ("準備し直し: 並びが残らない"), a.getMagnitude (0, a.getNumSamples()) < 1.0e-5f);
+    }
+    {
+        // DAW の拍とテンポ。テンポが分からないときは Tempo のつまみ（ディレイの同期も同じ）
+        struct Head final : juce::AudioPlayHead
+        {
+            double bpm = 90.0, ppq = 0.1;
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo p;
+                p.setBpm (bpm);
+                p.setPpqPosition (ppq);
+                p.setIsPlaying (true);
+                return p;
+            }
+        } head;
+        auto firstSound = [] (const juce::AudioBuffer<float>& a, int from)
+        {
+            for (int n = from; n < a.getNumSamples(); ++n)
+                if (std::abs (a.getSample (0, n)) > 0.004f)
+                    return n / kSr;
+            return -1.0;
+        };
+        auto proc = make();
+        auto& fm = get (proc);
+        fm.setPlayHead (&head);
+        setParamValue (fm, "arpOn", 1.0f);
+        const auto a = runMidi (fm, { { 0, 0, on (69) } }, blockAt (0.5), [&] (int b) { head.ppq = 0.1 + b * kBlock / kSr * 1.5; });
+        fm.setPlayHead (nullptr);
+        const double first = firstSound (a, 0), second = firstSound (a, (int) (0.23 * kSr));  // 次の 1/16 = ppq 0.25 → 0.1 秒、その次は 0.2667 秒
+        report (U ("DAW の拍に合う（90 BPM）"), std::abs (first - 0.1) < 0.003 && std::abs (second - 0.26667) < 0.003 && fm.hasHostTempo() && std::abs (fm.getHostBpm() - 90.0) < 1.0e-6,
+                juce::String (first, 4) + ", " + juce::String (second, 4));
+
+        auto solo = make();
+        auto& f2 = get (solo);
+        const bool def = f2.getHostBpm() == 120.0 && ! f2.hasHostTempo();
+        setParamValue (f2, "arpOn", 1.0f);
+        setParamValue (f2, "arpBpm", 60.0f);
+        const auto b = runMidi (f2, { { 0, 0, on (69) } }, blockAt (0.6));
+        const double next = firstSound (b, (int) (0.2 * kSr));
+        report (U ("Tempo のつまみ（60 BPM の 1/16 は 0.25 秒）"), def && std::abs (next - 0.25) < 0.003, juce::String (next, 4));
+        setParamValue (f2, "arpOn", 0.0f);
+        runMidi (f2, { { 0, 0, cc (120, 0) } }, 40);
+        setParamValue (f2, "delayOn", 1.0f);
+        setParamValue (f2, "delaySync", (float) Fx::delaySyncNames().indexOf ("1/4"));
+        setParamValue (f2, "delayMix", 50.0f);
+        setParamValue (f2, "delayFeedback", 0.0f);
+        runMidi (f2, {}, 60);
+        const auto d = runMidi (f2, { { 0, 0, on (69) }, { 6, 0, off (69) } }, blockAt (1.4));
+        const double echo = firstSound (d, (int) (0.4 * kSr));
+        report (U ("ディレイの同期も Tempo のつまみに合う（60 BPM の 1/4 は 1 秒）"), std::abs (echo - 1.0) < 0.01, juce::String (echo, 4));
+    }
+    {
+        // MPE: その鍵のベンドは、その鍵から作った音だけに掛かる。離した後も鳴り残らない
+        auto proc = make();
+        auto& fm = get (proc);
+        setParamValue (fm, "mpe", 1.0f);
+        setParamValue (fm, "arpOn", 1.0f);
+        const auto bend = MidiMessage::pitchWheel (2, 8192 + 8192 * 2 / 48);  // 2 半音
+        const auto a = runMidi (fm, { { 0, 0, on (60, 2) }, { 0, 1, bend }, { 0, 2, on (67, 3) }, { blockAt (0.5), 0, off (60, 2) }, { blockAt (0.5), 0, off (67, 3) } }, blockAt (1.0));
+        report (U ("MPE: 鍵ごとのベンド"), near (noteAt (a, 0.035), 62) && near (noteAt (a, 0.16), 67) && peak (a, 0.75, 0.95) < 1.0e-4f,
+                juce::String (noteAt (a, 0.035), 2) + ", " + juce::String (noteAt (a, 0.16), 2));
+        // 19 平均律: Range 2 は 1 オクターブ上（鍵盤 19 個分）
+        auto edo = make();
+        auto& f2 = get (edo);
+        juce::String err;
+        Tuning::Settings ts;
+        ts.preset = "19edo";
+        f2.setTuning (ts, err);
+        setParamValue (f2, "arpOn", 1.0f);
+        setParamValue (f2, "arpOct", 1.0f);
+        const auto b = runMidi (f2, { { 0, 0, on (60) } }, blockAt (0.4));
+        const double low = freqAt (b, 0.035), high = freqAt (b, 0.16);
+        report (U ("19 平均律: Range がちょうど 1 オクターブ"), std::abs (high / low - 2.0) < 0.02, juce::String (high / low, 3));
+    }
+
+    // ---- 3) 保存・Init・元に戻す
+    {
+        auto proc = make();
+        auto& fm = get (proc);
+        auto raw = [&fm] (const juce::String& id) { return fm.apvts.getRawParameterValue (id)->load(); };
+        const std::pair<const char*, float> values[] = { { "arpOn", 1 }, { "arpMode", 4 }, { "arpOct", 2 }, { "arpRate", 1 }, { "arpLatch", 1 }, { "arpLen", 11 }, { "arpSwing", 35 },
+                                                         { "arpBpm", 97 }, { "arpV3", 42 }, { "arpG5", 100 }, { "arpO7", -2 }, { "arpS32", 0 } };
+        auto apply = [&] { for (const auto& [id, v] : values) setParamValue (fm, id, v); };
+        auto matches = [&] { bool m = true; for (const auto& [id, v] : values) m &= std::abs (raw (id) - v) < 0.01f; return m; };
+        auto isDefault = [&]
+        {
+            for (auto* p : fm.getParameters())
+                if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p); rp != nullptr && rp->getParameterID().startsWith ("arp") && std::abs (rp->getValue() - rp->getDefaultValue()) > 1.0e-6f)
+                    return false;
+            return true;
+        };
+        const auto file = outDir.getChildFile ("arp_voice.hfm");
+        juce::String msg;
+        VoiceFile::Info info;
+        info.name = "Arp Test";
+        info.tags.add ("Arp");
+        apply();
+        fm.saveVoice (file, info, msg);
+        fm.initVoice();
+        const bool init = isDefault();
+        fm.loadVoice (file, msg);
+        report (U ("音色に保存して読み込む、Init で初期値"), init && matches() && fm.getVoiceInfo().tags.contains ("Arp"), msg);
+
+        auto json = juce::JSON::parse (file.loadFileAsString());
+        auto* params = json.getProperty ("params", {}).getDynamicObject();
+        juce::StringArray remove;
+        for (const auto& p : params->getProperties())
+            if (p.name.toString().startsWith ("arp"))
+                remove.add (p.name.toString());
+        for (const auto& n : remove)
+            params->removeProperty (juce::Identifier (n));
+        const auto oldFile = outDir.getChildFile ("arp_old.hfm");
+        oldFile.replaceWithText (juce::JSON::toString (json));
+        fm.loadVoice (oldFile, msg);
+        report (U ("値の無い古いファイルは Off、足りない値として知らせない"), remove.size() == 136 && isDefault() && ! msg.contains (U ("足りない")), juce::String (remove.size()) + ", " + msg);
+
+        apply();
+        fm.scope3D = true;
+        juce::MemoryBlock state;
+        fm.getStateInformation (state);
+        auto other = make();
+        auto& fb = get (other);
+        fb.setStateInformation (state.getData(), (int) state.getSize());
+        bool same = true;
+        for (const auto& [id, v] : values)
+            same &= std::abs (fb.apvts.getRawParameterValue (id)->load() - v) < 0.01f;
+        report (U ("プロジェクトに保存（アルペジエーターと Scope の 3D）"), same && fb.scope3D.load() && ! fb.apvts.state.hasProperty ("scope3D"));
+        fm.scope3D = false;
+
+        DX7Sysex::Voice v {};
+        bool arpOff = false;
+        for (const auto& [id, value] : DiapasonProcessor::syxVoiceValues (v, false))
+            arpOff |= id == "arpOn" && value == 0.0f;
+        report (U (".syx の音色では Off"), arpOff);
+
+        fm.clearHistory();
+        fm.resetArpSteps();
+        const bool reset = raw ("arpV3") == 100.0f && raw ("arpG5") == 50.0f && raw ("arpO7") == 0.0f && raw ("arpS32") == 1.0f && raw ("arpLen") == 11.0f;
+        fm.undo();
+        report (U ("Reset Steps は拍だけを戻し、元に戻すは 1 回"), reset && matches() && ! fm.canUndo());
+        auto* gate = fm.apvts.getParameter ("arpG1");
+        report (U ("GATE の文字"), gate->getText (1.0f, 16) == "Tie" && gate->getValueForText ("tie") == 1.0f && std::abs (gate->convertFrom0to1 (gate->getValueForText ("30%")) - 30.0f) < 0.01f, gate->getText (0.3f, 16));
+        file.deleteFile();
+        oldFile.deleteFile();
+    }
+
+    // ---- 4) 画面
+    {
+        auto proc = make();
+        auto& fm = get (proc);
+        auto raw = [&fm] (const juce::String& id) { return fm.apvts.getRawParameterValue (id)->load(); };
+        std::unique_ptr<juce::AudioProcessorEditor> editor (fm.createEditorAndMakeActive());
+        auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
+        auto shot = [&] (const char* name)
+        {
+            auto png = outDir.getChildFile (juce::String (name) + ".png");
+            png.deleteFile();
+            if (auto os = png.createOutputStream())
+                juce::PNGImageFormat().writeImageToStream (ed.createComponentSnapshot (ed.getLocalBounds()), *os);
+            std::cout << "PNG: " << png.getFullPathName() << "\n";
+        };
+        ed.setPage (DiapasonEditor::kArpPage);
+        auto& page = ed.getArpView();
+        auto& grid = page.getGrid();
+        report (U ("Arp ページが開き、拍の並びが収まる"), page.isVisible() && ! ed.getScopeView().isVisible() && fm.editorPage.load() == DiapasonEditor::kArpPage
+                    && grid.laneArea (ArpParam::play).getBottom() <= grid.getHeight(),
+                juce::String (grid.laneArea (ArpParam::play).getBottom()) + " / " + juce::String (grid.getHeight()));
+
+        auto mouse = [&] (juce::Point<float> p, int clicks = 1)
+        {
+            return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0,
+                                     &grid, &grid, juce::Time::getCurrentTime(), p, juce::Time::getCurrentTime(), clicks, false);
+        };
+        auto at = [&] (int lane, int step, float height) { const auto c = grid.cell (lane, step).reduced (0.0f, 3.0f); return juce::Point<float> (c.getCentreX(), c.getBottom() - height * c.getHeight()); };
+        fm.clearHistory();
+        grid.mouseDown (mouse (at (ArpParam::velocity, 0, 0.99f)));
+        grid.mouseDrag (mouse (at (ArpParam::velocity, 8, 0.2f)));
+        grid.mouseUp (mouse (at (ArpParam::velocity, 8, 0.2f)));
+        const float mid = raw ("arpV5");
+        report (U ("なぞって描く: 飛ばした拍も埋まり、元に戻すは 1 回"), raw ("arpV1") > 95.0f && std::abs (raw ("arpV9") - 20.0f) < 3.0f && mid > 50.0f && mid < 70.0f && raw ("arpV10") == 100.0f
+                    && fm.undo() && raw ("arpV5") == 100.0f && raw ("arpV9") == 100.0f && ! fm.canUndo(), juce::String (mid, 1));
+        grid.mouseDown (mouse (at (ArpParam::play, 2, 0.5f)));
+        grid.mouseDrag (mouse (at (ArpParam::play, 4, 0.5f)));
+        grid.mouseUp (mouse (at (ArpParam::play, 4, 0.5f)));
+        grid.mouseDown (mouse (at (ArpParam::octave, 1, 1.0f)));
+        grid.mouseUp (mouse (at (ArpParam::octave, 1, 1.0f)));
+        grid.mouseDown (mouse (at (ArpParam::gate, 0, 1.0f)));
+        grid.mouseUp (mouse (at (ArpParam::gate, 0, 1.0f)));
+        const juce::Point<float> number (grid.cell (0, 11).getCentreX(), 8.0f);
+        grid.mouseDown (mouse (number));
+        grid.mouseUp (mouse (number));
+        report (U ("休み・オクターブ・Tie・長さをクリックで"), raw ("arpS2") == 1.0f && raw ("arpS3") + raw ("arpS4") + raw ("arpS5") == 0.0f && raw ("arpO2") == 2.0f && raw ("arpG1") == 100.0f && raw ("arpLen") == 12.0f,
+                juce::String (raw ("arpO2")) + ", " + juce::String (raw ("arpG1")) + ", " + juce::String (raw ("arpLen")));
+        grid.mouseDoubleClick (mouse (at (ArpParam::octave, 1, 1.0f), 2));
+        grid.mouseUp (mouse (at (ArpParam::octave, 1, 1.0f), 2));
+        const bool back = raw ("arpO2") == 0.0f;
+        page.getResetButton().onClick();
+        report (U ("ダブルクリックと Reset Steps"), back && raw ("arpG1") == 50.0f && raw ("arpS3") == 1.0f && raw ("arpLen") == 12.0f);
+
+        const auto offColour = ed.getArpPageButton().findColour (juce::TextButton::textColourOnId);
+        setParamValue (fm, "arpOn", 1.0f);
+        ed.tickForTest();
+        report (U ("入れている間はページ名が橙"), offColour != UIColours::carrier && ed.getArpPageButton().findColour (juce::TextButton::textColourOnId) == UIColours::carrier);
+
+        // 描いた並びを弾いている画面
+        setParamValue (fm, "arpMode", 2.0f);
+        setParamValue (fm, "arpOct", 1.0f);
+        setParamValue (fm, "arpLen", 16.0f);
+        for (int k = 0; k < ArpParam::kSteps; ++k)
+        {
+            setParamValue (fm, ArpParam::stepId (ArpParam::velocity, k).toRawUTF8(), k % 4 == 0 ? 100.0f : 45.0f + 5.0f * (float) (k % 7));
+            setParamValue (fm, ArpParam::stepId (ArpParam::gate, k).toRawUTF8(), k == 5 ? 100.0f : 20.0f + 10.0f * (float) (k % 6));
+            setParamValue (fm, ArpParam::stepId (ArpParam::octave, k).toRawUTF8(), k == 3 ? 1.0f : k == 10 ? -1.0f : k == 7 ? 2.0f : 0.0f);
+            setParamValue (fm, ArpParam::stepId (ArpParam::play, k).toRawUTF8(), k == 6 || k == 9 ? 0.0f : 1.0f);
+        }
+        std::vector<TimedMidi> e;
+        for (int n : chord)
+            e.push_back ({ 0, 0, on (n) });
+        runMidi (fm, e, blockAt (0.55));
+        page.refreshForTest();
+        report (U ("今の拍"), fm.arpStepShown.load() == 4, juce::String (fm.arpStepShown.load()));
+        shot ("arp_ja");
+        Lang::set (Lang::Id::en, false);
+        ed.applyLanguage();
+        shot ("arp_en");
+        Lang::set (Lang::Id::ja, false);
+        ed.applyLanguage();
+
+        // Scope: 2D ↔ 3D。3 秒ぶんの履歴。消えた音が奥へ流れ去るまで描き続け、そのあとは休む
+        ed.setPage (3);
+        auto& scope = ed.getScopeView();
+        for (int k = 0; k < 70; ++k)
+        {
+            runMidi (fm, {}, 5);
+            scope.refreshForTest();
+        }
+        report (U ("Scope: 3 秒ぶんの履歴"), scope.getHistorySize() == 60, juce::String (scope.getHistorySize()));
+        shot ("scope_2d");
+        auto& sw = scope.getViewSwitch();
+        auto click = [&] (bool right)
+        {
+            const juce::Point<float> p ((float) sw.getWidth() * (right ? 0.75f : 0.25f), (float) sw.getHeight() * 0.5f);
+            sw.mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &sw, &sw,
+                                            juce::Time::getCurrentTime(), p, juce::Time::getCurrentTime(), 1, false));
+        };
+        click (true);
+        const bool to3D = scope.isView3D() && fm.scope3D.load();
+        shot ("scope_3d");
+        // 描く時間（20 回/秒で描くので、画面の仕事をふさがない長さに）。2D と比べる
+        auto paintMs = [&scope]
+        {
+            // 画面の GPU の描画を使わず、CPU だけで描かせる（画像の書き出しの時間を含めないように。いちばん遅い場合の目安）
+            juce::Image image (juce::Image::ARGB, scope.getWidth(), scope.getHeight(), true, juce::SoftwareImageType());
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            for (int k = 0; k < 20; ++k)
+            {
+                juce::Graphics g (image);
+                scope.paintEntireComponent (g, true);
+            }
+            return (juce::Time::getMillisecondCounterHiRes() - t0) / 20.0;
+        };
+        paintMs();
+        const double ms3 = paintMs();
+        scope.setView3D (false);
+        const double ms2 = paintMs();
+        scope.setView3D (true);
+        report (U ("Scope: 3D を描く時間"), ms3 < 25.0, juce::String (ms3, 1) + " ms (2D " + juce::String (ms2, 1) + " ms)");
+        fm.scope3D = false;
+        ed.tickForTest();
+        const bool follows = ! scope.isView3D();
+        click (true);
+        click (false);
+        report (U ("Scope: クリックで切り替え、プロジェクトの設定にも従う"), to3D && follows && ! scope.isView3D() && ! fm.scope3D.load());
+        runMidi (fm, { { 0, 0, cc (120, 0) } }, 200);
+        int refreshed = 0;
+        for (int k = 0; k < 120; ++k)
+        {
+            runMidi (fm, {}, 5);
+            refreshed += scope.refreshForTest() ? 1 : 0;
+        }
+        report (U ("Scope: 音が流れ去ってから休む"), refreshed >= 60 && refreshed < 119, juce::String (refreshed));
+        fm.editorBeingDeleted (editor.get());
+    }
+    return ok;
 }
 
 // 複数のインスタンス: 3 つを同時に作って画面も開き、別々のスレッドで違う音色（1 つは別の音律）を鳴らす。
@@ -5730,9 +6698,18 @@ int main (int argc, char** argv)
         return ok ? 0 : 1;
     }
 
+    if (argc >= 3 && juce::String (argv[1]) == "--arp")
+    {
+        const juce::File outDir { juce::String (argv[2]) };
+        outDir.createDirectory();
+        const bool ok = arpTest (outDir);
+        std::cout << (ok ? "OK" : "NG") << "\n";
+        return ok ? 0 : 1;
+    }
+
     if (argc >= 2 && juce::String (argv[1]) == "--review")
     {
-        const bool ok = reviewTest (fm) & multiInstanceTest() & aboutTest (fm);
+        const bool ok = reviewTest (fm) & hostTest() & multiInstanceTest() & aboutTest (fm);
         std::cout << (ok ? "OK" : "NG") << "\n";
         return ok ? 0 : 1;
     }

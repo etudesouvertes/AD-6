@@ -9,6 +9,7 @@ AD-6 is an FM synthesizer that builds sounds from six operators.
 - **Bimetal engine:** each operator can switch between analog-style frequency modulation (**Analog**) and the same phase modulation as the DX7 (**Digital**). You can mix both in one voice.
 - **DX7 voices:** load and play DX7 voice files (.syx), or import them as AD-6 voice files (.hfm).
 - **Voice management:** each voice is saved as one file and can be organized by bank, category and tag.
+- **Arpeggiator:** draw a pattern of up to 32 steps, including the velocity, length and octave of each step.
 - **Also:** effects (Tremolo, Chorus, Delay, Reverb), tunings other than 12-tone equal temperament, and MPE.
 
 **How to read this manual**
@@ -22,11 +23,11 @@ AD-6 is an FM synthesizer that builds sounds from six operators.
 ![Figure 1 Overview of the window](images/overview.png)
 
 1. **Voice controls:** the current voice name, Init, Undo / Redo, Open, Save and Save As. Click the voice name to go to the Library page.
-2. **Loading a .syx:** open a DX7 voice file with "Load .syx" and pick a voice in the box to its right (chapter 12).
+2. **Loading a .syx:** open a DX7 voice file with "Load .syx" and pick a voice in the box to its right (chapter 13).
 3. **Global knobs:** settings for the whole voice, such as Algorithm, Feedback, Transpose, Drift, Voices and Unison (chapter 4).
 4. **Algorithm diagram:** how the six operators are connected (chapter 3).
-5. **Page tabs:** Main / EG / Key Scaling / LFO / Pitch EG / Scope / Library / Effects.
-6. **Mini Keyboard / Mini Scope:** show a keyboard and a waveform and spectrum display at the bottom of the window (chapters 9 and 13).
+5. **Page tabs:** Main / EG / Key Scaling / LFO / Pitch EG / Arp / Scope / Library / Effects.
+6. **Mini Keyboard / Mini Scope:** show a keyboard and a waveform and spectrum display at the bottom of the window (chapters 10 and 14).
 
 Results of loading and saving are shown to the right of Save As.
 
@@ -71,7 +72,7 @@ Choose per operator with **Osc**.
 | Drift (pitch wander) | Applies | No effect |
 | FM Mode / Analog FB Mode | Apply | No effect |
 
-- Use **Digital** when you want the DX7 sound as it is. .syx voices play as Digital depending on your choice (chapter 12).
+- Use **Digital** when you want the DX7 sound as it is. .syx voices play as Digital depending on your choice (chapter 13).
 - **Analog** sounds slightly unsteady and thicker, like an analog synth. Moving the wave toward a saw gets you close to an analog synth even with FM.
 
 ![Figure 4 Analog Shape (Sin → Tri → Saw)](images/shape-analog.png)
@@ -114,7 +115,7 @@ Above the knobs there are these switches:
 
 - **FM Mode / FB Mode:** see chapter 3.
 - **Key Sync:** when on, the oscillator phase restarts from 0 on every note, so attacks are consistent.
-- **As Analog / As Digital:** whether a .syx voice plays its operators as Analog or Digital when you choose it (chapter 12).
+- **As Analog / As Digital:** whether a .syx voice plays its operators as Analog or Digital when you choose it (chapter 13).
 
 **Settings not saved in the voice**
 
@@ -192,7 +193,7 @@ Changes an operator's output depending on where you play on the keyboard. For ex
 A slow oscillation that moves the pitch (vibrato) or the volume (tremolo).
 
 - **Wave:** Triangle, Saw Down, Saw Up, Square, Sine, S&H (random steps).
-- **Speed / Tempo:** the speed. Choosing a Tempo follows the DAW tempo (D = dotted, T = triplet). When the tempo is unknown, 120 BPM is used.
+- **Speed / Tempo:** the speed. Choosing a Tempo follows the DAW tempo (D = dotted, T = triplet). When there is no DAW tempo (as in the Standalone version), it follows Tempo on the Arp page (chapter 9).
 - **Delay:** the time from the note start until the LFO comes in, fading in gradually.
 - **PMD:** depth of pitch modulation, multiplied by **Pitch Sens** (0–7).
 - **AMD:** depth of amplitude modulation. It has no effect on operators whose **AMS** (0–3) is 0.
@@ -209,6 +210,7 @@ A slow oscillation that moves the pitch (vibrato) or the volume (tremolo).
 All of them use the LFO. Pitch sets the vibrato depth, Amp the tremolo depth. Amp has no effect on operators whose AMS is 0.
 
 - **Bend Range:** the pitch bend range (semitones, 0–12).
+- **Stop and reset:** All Sound Off (CC120) stops the sound at once, including delay and reverb tails. Reset All Controllers (CC121) returns the wheels, breath, aftertouch, pitch bend and pedals to rest.
 
 ### Playing
 
@@ -247,22 +249,64 @@ You can play in tunings other than 12-tone equal temperament. The tuning is save
 
 With a tuning other than 12-tone equal temperament, the Mini Keyboard keys are tinted by how far they are from 12-tone equal temperament: reddish when higher, bluish when lower.
 
-## 9. Scope page and Mini Scope
+## 9. Arp page (arpeggiator)
 
-![Figure 12 Scope page](images/scope.png)
+![Figure 12 Arp page](images/arp.png)
+
+Plays the chord you hold as a pattern of single notes. Turn it on with **On** at the top left. The **Arp** page tab is orange while it is on.
+
+| Knob | What it does |
+|---|---|
+| **Mode** | Order of the notes: Up, Down, Up/Down, Played (the order you pressed them), Random, or Chord (all of them on every step) |
+| **Range** | How many octaves the pattern climbs |
+| **Rate** | Length of one step (T = triplet) |
+| **Latch** | Keeps playing after you let go. The next chord replaces it |
+| **Length** | Number of steps before the pattern repeats (1–32) |
+| **Swing** | Delays every second step |
+| **Tempo** | Tempo. In a DAW, AD-6 follows the DAW's tempo and this knob is not used |
+
+### Drawing the steps
+
+Draw in the four lanes with the mouse.
+
+| Lane | What it sets |
+|---|---|
+| **VEL** | How hard the note is played |
+| **GATE** | How long the note is. At the very top it becomes a Tie, joined to the next step |
+| **OCT** | Octave up or down (-2 to +2) |
+| **STEP** | Play or rest |
+
+- Click a step number to end the pattern there.
+- Double-click in VEL, GATE or OCT to reset one step.
+- **Reset Steps** resets every step.
+
+### Good to know
+
+- While your DAW plays, the pattern keeps to the beat of the song. When it is stopped, and in the Standalone version, the pattern starts the moment you play.
+- While the arpeggiator is on, the sustain pedal does not hold notes; it keeps the keys you let go in the pattern.
+- With Play Mode on Legato and GATE set to Tie, only the pitch moves, without a new attack.
+- In tunings that do not have 12 notes, Range and OCT move by one full scale (19 keys in 19-EDO).
+- **Tempo** also drives the tempo-synced LFO, Tremolo and Delay in the Standalone version.
+- The settings and the pattern are saved in the voice.
+- Factory includes 16 voices that use the arpeggiator. Their names start with "Arp", and the **Arp** tag in the Library lists them. Just hold some keys to hear a phrase.
+
+## 10. Scope page and Mini Scope
+
+![Figure 13 Scope page](images/scope.png)
 
 Shows the waveform and spectrum of the output.
 
+- **2D / 3D:** 3D shows the last three seconds in depth, with the newest in front.
 - **Span:** the time shown in the waveform: Auto (2 cycles), 2 / 5 / 10 / 20 / 50 ms.
 - **Normalize:** enlarges the waveform to fill the frame, even for quiet sounds. The zoom factor is shown at the top right.
 - **Freeze:** stops the display so you can study the waveform.
-- **Spectrum:** hover to see the frequency of the nearest peak.
+- **Spectrum:** hover to see the frequency of the nearest peak (in 2D).
 
 The **Mini Scope** button keeps the waveform and spectrum at the bottom of the window on other pages too, which is handy while you shape a sound.
 
-## 10. Effects page
+## 11. Effects page
 
-![Figure 13 Effects page](images/effects.png)
+![Figure 14 Effects page](images/effects.png)
 
 The four effects run in this order: Tremolo → Chorus → Delay → Reverb. Effect settings are saved in the voice.
 
@@ -273,7 +317,7 @@ The four effects run in this order: Tremolo → Chorus → Delay → Reverb. Eff
 
 Turning **FX** in the top area off disables the effects for every voice. Use it when you want to use your own effects in the DAW.
 
-## 11. Managing voices (Library page)
+## 12. Managing voices (Library page)
 
 ### Voice files and banks
 
@@ -282,7 +326,7 @@ Turning **FX** in the top area off disables the effects for every voice. Use it 
 - The default voice folder is `Documents\Etudes ouvertes\AD-6\Voices`.
 - If you move files in File Explorer, press "Rescan" to update the list.
 
-![Figure 14 Library page](images/library.png)
+![Figure 15 Library page](images/library.png)
 
 ### Finding and choosing
 
@@ -298,7 +342,7 @@ Turning **FX** in the top area off disables the effects for every voice. Use it 
 - **Save:** overwrites the open voice file. For a voice without a file, or a Factory voice, the Save As dialog opens instead.
 - **Save As:** saves with a name, bank, category, tags and a comment.
 
-![Figure 15 Save As dialog](images/save-as.png)
+![Figure 16 Save As dialog](images/save-as.png)
 
 If a file with the same name exists, press "Save" again to overwrite it.
 
@@ -322,6 +366,7 @@ If a file with the same name exists, press "Save" again to overwrite it.
 | Evolving | 変化する |
 | Mono | モノ |
 | Unison | ユニゾン |
+| Arp | アルペジオ |
 | WIP | 作りかけ |
 
 Tags are stored in files by their English names and shown in the display language. Tags you add yourself are shown as they are, without translation.
@@ -330,7 +375,7 @@ Tags are stored in files by their English names and shown in the display languag
 
 "Organize" above BANK opens the two-column organizer.
 
-![Figure 16 Organizer](images/organizer.png)
+![Figure 17 Organizer](images/organizer.png)
 
 - Choose a bank in each column and copy or move voices between them.
 - Set or remove a category or tags on the selected voices at once.
@@ -353,7 +398,7 @@ Tags are stored in files by their English names and shown in the display languag
 - **When a new version changes a bundled voice, the Factory voice is overwritten.** Save voices you edit to another bank.
 - Voices whose bundled version has not changed are left alone. Deleted voices are not written back. New voices are added.
 
-## 12. DX7 voices (.syx)
+## 13. DX7 voices (.syx)
 
 ### Opening and playing
 
@@ -363,7 +408,7 @@ Open a .syx (a 32-voice bank or a single voice) with "Load .syx" in the top area
 
 "Import" above BANK on the Library page turns .syx voices into one .hfm file per voice.
 
-![Figure 17 Import dialog](images/import.png)
+![Figure 18 Import dialog](images/import.png)
 
 - Choose the voices to import (Select All / Select None).
 - Choose the destination: a new bank, an existing bank or Unsorted.
@@ -387,7 +432,7 @@ AD-6 recreates the DX7's sound design, but differs from the original hardware in
 - **Maximum amplitude modulation depth:** the hardware value could not be confirmed from public sources, so about 60 dB is used as an approximation.
 - **Analog FB Freq:** a mode the DX7 does not have. Choosing a .syx voice resets it to FB Phase.
 
-## 13. Keyboard and computer keyboard
+## 14. Keyboard and computer keyboard
 
 The **Mini Keyboard** button shows a keyboard at the bottom of the window. Click it with the mouse to play.
 
@@ -402,7 +447,7 @@ The lower row uses the Z row (black keys on the A row above it); the upper row u
 
 - Choose the note of the Z key (C0–C6) with "PC Key" at the bottom left. While the Mini Keyboard is shown, the Left / Right arrow keys also move it by an octave.
 
-## 14. Keyboard shortcuts
+## 15. Keyboard shortcuts
 
 | Key | What it does | When |
 |---|---|---|
@@ -419,13 +464,17 @@ The lower row uses the Z row (black keys on the A row above it); the upper row u
 
 While the AD-6 window has focus, AD-6 receives the keys above and your DAW does not. If your DAW uses the same keys as shortcuts, click the DAW window first.
 
-## 15. Troubleshooting
+## 16. Troubleshooting
 
 **No sound**
 
 - DAW: check that the track's MIDI input is set to your keyboard.
 - Standalone: choose the audio output and MIDI input under "Options" → "Audio/MIDI Settings..." at the top left.
 - Check that Master and Volume in the top area are not too low, and that the carrier operators are on.
+
+**The sound does not stop**
+
+With **Latch** on in the Arp page, AD-6 keeps playing after you let go of the keys.
 
 **A warning appears when starting the Standalone version**
 

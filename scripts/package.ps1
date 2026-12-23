@@ -29,16 +29,25 @@ if (-not $cmake) {
 if (-not $cmake) { throw "cmake.exe not found" }
 if (-not (Test-Path "build\CMakeCache.txt")) { throw "build folder is not configured (run CMake first)" }
 
+if (-not (Get-Command pandoc -ErrorAction SilentlyContinue)) { throw "pandoc not found" }  # ビルドのあとで止まらないように
+
 # ビルド
 & $cmake --build build --config Release --target Diapason_VST3 Diapason_Standalone
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+$vst3 = "build\Diapason_artefacts\Release\VST3\AD-6.vst3"
+$exe = "build\Diapason_artefacts\Release\Standalone\AD-6.exe"
+
+# Visual C++ のランタイムが要る作りになっていないか（入っていない PC で動かないため。CMakeLists.txt の CMAKE_MSVC_RUNTIME_LIBRARY）
+foreach ($binary in $exe, "$vst3\Contents\x86_64-win\AD-6.vst3") {
+    $bytes = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes((Join-Path $root $binary)))
+    if ($bytes -match '(?i)(MSVCP|VCRUNTIME)140[_0-9a-z]*\.dll') { throw "$binary needs $($Matches[0]) (the C++ runtime must be built in)" }
+}
 
 # マニュアル（日本語と英語の HTML）
 & python -X utf8 tools\build_manual.py build\manual
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-$vst3 = "build\Diapason_artefacts\Release\VST3\AD-6.vst3"
-$exe = "build\Diapason_artefacts\Release\Standalone\AD-6.exe"
 $juce = "external\JUCE\modules"
 $docs = "Packaging"
 

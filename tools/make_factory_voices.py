@@ -1180,9 +1180,286 @@ ROUND10 = [
             op5_r1=99, op5_r2=55, op5_l1=99, op5_l2=0, op5_l3=0),
 ]
 
-ROUNDS = {1: ROUND1, 2: ROUND2, 3: ROUND3, 4: ROUND4, 5: ROUND5, 6: ROUND6, 7: ROUND7, 8: ROUND8, 9: ROUND9,
-          10: ROUND10}
 VOICES = VOICES + ROUND10
+
+
+def arp(mode, rng, rate, bpm, steps, vel=(100,), gate=(50,), octave=(0,), swing=0, latch=False):
+    """アルペジエーターの値。steps は "x" = 鳴らす・"." = 休み（この長さが Length）。
+    vel・gate（5〜100、100 は Tie）・octave は、steps の長さまで繰り返す。Length より先のステップは初期値のまま"""
+    n = len(steps)
+    assert 1 <= n <= 32 and set(steps) <= set("x.")
+    p = dict(arpOn="On", arpMode=mode, arpOct="%d Oct" % rng, arpRate=rate, arpBpm=bpm, arpLen=n,
+             arpSwing=swing, arpLatch="On" if latch else "Off")
+    for i in range(n):
+        p["arpV%d" % (i + 1)] = vel[i % len(vel)]
+        p["arpG%d" % (i + 1)] = gate[i % len(gate)]
+        p["arpO%d" % (i + 1)] = octave[i % len(octave)]
+        p["arpS%d" % (i + 1)] = "Play" if steps[i] == "x" else "Rest"
+    return p
+
+
+def delay(sync, mix, fb=35, tone=5000, pingpong=True):
+    return dict(delayOn="On", delaySync=sync, delayMix=mix, delayFeedback=fb, delayTone=tone,
+                delayPingPong="On" if pingpong else "Off")
+
+
+def reverb(mix, decay=2.0, size=50, damp=6000, lowcut=200):
+    return dict(reverbOn="On", reverbMix=mix, reverbDecay=decay, reverbSize=size, reverbDamping=damp, reverbLowCut=lowcut)
+
+
+def chorus(mix, rate=0.6, depth=45):
+    return dict(chorusOn="On", chorusMix=mix, chorusRate=rate, chorusDepth=depth)
+
+
+# アルペジエーターを使う音色（2026-12-24）。カテゴリーごとに 1 つ（Pluck だけ 2 つ）。鍵を押さえるだけでフレーズになる
+ROUND11 = [
+    # 和音を 3-3-4-3-3 のリズムで刻む。22 = 2>1、6>3・4・5
+    voice("Arp Stab Brass", "Brass", ["Fat", "Punchy", "Arp"],
+          "Arp, Chord mode: hold a chord and it plays a 3-3-4-3-3 stab rhythm.",
+          22, [
+              op((0, 0), 82, vel=1, r=(88, 48, 30, 68), l=(99, 88, 80, 0), osc=A, shape=0.3),
+              op((1, 0), 68, vel=4, r=(82, 52, 30, 68), l=(95, 70, 60, 0), osc=D),
+              op((1, 0), 97, vel=2, r=(88, 48, 30, 66), l=(99, 90, 82, 0), detune=-3, osc=A, shape=1.2, drive=0.2),
+              op((1, 0), 95, vel=2, r=(88, 48, 30, 66), l=(99, 90, 82, 0), osc=A, shape=1.0),
+              op((1, 0), 95, vel=2, r=(88, 48, 30, 66), l=(99, 90, 82, 0), detune=3, osc=A, shape=1.2, drive=0.2),
+              op((1, 0), 82, vel=5, r=(80, 50, 30, 66), l=(99, 72, 60, 0), osc=D),
+          ], volume=-2.0, feedback=5, drift=0.3, unison=2, uniDetune=9.0, uniSpread=60.0, keySync=False,
+          **arp("Chord", 1, "1/16", 116, "x..x..x...x..x..", vel=[100, 0, 0, 80, 0, 0, 92, 0, 0, 0, 85, 0, 0, 95, 0, 0],
+                gate=[70, 50, 50, 55, 50, 50, 100, 50, 50, 50, 55, 50, 50, 80]),
+          **reverb(18, 1.6)),
+
+    # 短い弓。3+3+2 のアクセントで上り下り
+    voice("Arp Spiccato", "Strings", ["Soft", "Punchy", "Arp"],
+          "Arp, Up/Down over two octaves: short bowed strings with a 3+3+2 accent.",
+          5, [
+              op((1, 0), 96, vel=4, r=(92, 46, 36, 60), l=(99, 82, 60, 0), detune=-3, osc=A, shape=1.5, rs=2),
+              op((1, 0), 58, vel=5, r=(94, 54, 36, 60), l=(99, 60, 40, 0), osc=A),
+              op((1, 0), 94, vel=4, r=(91, 46, 36, 58), l=(99, 82, 60, 0), detune=4, osc=A, shape=1.4, rs=2),
+              op((2, 0), 54, vel=5, r=(94, 58, 36, 60), l=(99, 50, 30, 0), osc=A),
+              op((2, 0), 76, vel=4, r=(92, 52, 36, 60), l=(99, 70, 40, 0), osc=A, shape=1.0, rs=2),
+              op((3, 0), 60, vel=6, r=(92, 70, 40, 60), l=(99, 20, 0, 0), osc=D),
+          ], volume=1.5, feedback=0, drift=0.45, unison=3, uniDetune=11.0, uniSpread=90.0, keySync=False,
+          **arp("Up/Down", 2, "1/16", 108, "xxxxxxxx", vel=[100, 58, 62, 90, 58, 62, 84, 60], gate=[50, 36, 36, 46, 36, 36, 46, 36]),
+          **reverb(28, 2.6, 65)),
+
+    # 三連の速い上行。1 段目だけ少し長く
+    voice("Arp Reed Run", "Woodwind", ["Bright", "Thin", "Arp"],
+          "Arp: quick sixteenth-triplet runs up two octaves on a small reed.",
+          5, [
+              op((1, 0), 95, vel=2, r=(84, 50, 35, 64), l=(99, 90, 86, 0), osc=A, shape=0.2),
+              op((2, 0), 72, vel=3, r=(80, 52, 35, 64), l=(95, 80, 76, 0), osc=D),
+              op((3, 0), 74, vel=3, r=(82, 50, 35, 64), l=(99, 84, 80, 0), detune=2, osc=D),
+              op((1, 0), 58, vel=3, r=(82, 52, 35, 64), l=(95, 76, 70, 0), osc=A),
+              op((1, 0), 74, vel=4, r=(92, 66, 40, 64), l=(99, 40, 34, 0), osc=A),
+              op((1, 0), 95, r=(92, 60, 40, 64), l=(99, 90, 88, 0), osc=A),
+          ], volume=4.0, feedback=7, drift=0.25, keySync=False,
+          **arp("Up", 2, "1/16T", 96, "xxxxxx", vel=[100, 66, 72, 86, 66, 74], gate=[85, 65, 65, 75, 65, 65]),
+          **delay("1/8", 16, 25, 4500), **reverb(22, 1.8)),
+
+    # 押さえた和音を 32 ステップで刻む。Tie で長い所を作る。変調の LFO で少しずつ明るさが変わる
+    voice("Arp Gate Pad", "Pad", ["Warm", "Evolving", "Arp"],
+          "Arp, Chord mode: a pad cut into a two-bar gate rhythm, with ties for the long notes.",
+          5, [
+              op((1, 0), 94, vel=2, r=(78, 40, 30, 58), l=(99, 95, 93, 0), detune=-3, osc=A, shape=1.3),
+              op((1, 0), 62, vel=3, r=(70, 40, 30, 58), l=(92, 86, 82, 0), osc=D, ams=2),
+              op((1, 0), 92, vel=2, r=(78, 40, 30, 58), l=(99, 95, 93, 0), detune=3, osc=A, shape=1.1),
+              op((3, 0), 52, vel=3, r=(72, 40, 30, 58), l=(92, 84, 80, 0), osc=D, ams=3),
+              op((2, 0), 78, vel=2, r=(80, 40, 30, 60), l=(99, 92, 90, 0), osc=A, shape=0.5),
+              op((5, 0), 46, vel=4, r=(82, 45, 30, 60), l=(95, 80, 74, 0), osc=D, ams=2),
+          ], volume=1.0, feedback=0, drift=0.5, unison=2, uniDetune=9.0, uniSpread=100.0, keySync=False,
+          lfoWave="Triangle", lfoSpeed=8, lfoAmd=45, lfoPmd=0, pms=0, lfoSync=False,
+          **arp("Chord", 1, "1/16", 120, "xx.xx.x.xx.xx.xxxx.xx.x.x.xx.xxx",
+                vel=[100, 70, 0, 88, 70, 0, 94, 0], gate=[100, 60, 50, 100, 60, 50, 60, 50]),
+          **chorus(35), **reverb(32, 3.8, 70)),
+
+    # 押した順に、はねた 16 分で。クラビ風
+    voice("Arp Swing Clav", "Keys", ["Hard", "Punchy", "Arp"],
+          "Arp, Played order: swung sixteenths on a biting clav. Try changing the order of the keys.",
+          5, [
+              op((1, 0), 96, vel=3, r=(99, 50, 36, 80), l=(99, 74, 0, 0), osc=A, shape=0.8, drive=0.3, rs=3),
+              op((3, 0), 76, vel=5, r=(99, 58, 38, 80), l=(99, 50, 0, 0), osc=A, rs=3),
+              op((1, 0), 88, vel=3, r=(99, 50, 36, 80), l=(99, 70, 0, 0), detune=-2, osc=A, shape=1.4, rs=3),
+              op((5, 0), 70, vel=5, r=(99, 64, 40, 80), l=(99, 36, 0, 0), osc=D, rs=3),
+              op((2, 0), 76, vel=4, r=(99, 56, 38, 80), l=(99, 50, 0, 0), osc=A, rs=3),
+              op((1, 0), 74, vel=5, r=(99, 60, 40, 80), l=(99, 40, 0, 0), osc=A, rs=3),
+          ], volume=3.0, feedback=3, drift=0.2, keySync=True,
+          **arp("Played", 1, "1/16", 100, "x.xxx.x.xx.xx.xx", vel=[100, 0, 66, 84, 95, 0, 72, 0, 90, 60, 0, 88, 98, 0, 64, 78],
+                gate=[60, 50, 35, 40, 60, 50, 40, 50, 45, 35, 50, 40, 65, 50, 35, 45], swing=45),
+          **chorus(25, 0.9, 35), **reverb(12, 1.2, 35)),
+
+    # 付点 8 分のディレイが間を埋める
+    voice("Arp Echo Tine", "E.Piano", ["Soft", "Long Tail", "Arp"],
+          "Arp: unhurried eighths on a mellow electric piano. A dotted-eighth echo fills the gaps.",
+          5, [
+              op((1, 0), 95, vel=2, r=(96, 38, 26, 50), l=(99, 82, 0, 0), osc=A, shape=0.2, rs=3),
+              op((1, 0), 62, vel=5, r=(95, 46, 30, 55), l=(99, 56, 0, 0), osc=D, rs=3),
+              op((1, 0), 86, vel=2, r=(96, 38, 26, 50), l=(99, 78, 0, 0), detune=3, osc=A, rs=3),
+              op((14, 0), 62, vel=6, r=(99, 60, 42, 60), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((2, 0), 70, vel=3, r=(96, 44, 30, 52), l=(99, 60, 0, 0), detune=-2, osc=A, rs=3),
+              op((1, 0), 44, vel=5, r=(96, 50, 30, 55), l=(99, 40, 0, 0), osc=D, rs=3),
+          ], volume=5.0, feedback=0, drift=0.25, keySync=False,
+          **arp("Up", 2, "1/8", 88, "xxx.xx.x", vel=[100, 70, 80, 0, 90, 68, 0, 76], gate=[90, 70, 70, 50, 90, 70, 50, 80]),
+          **delay("1/8 D", 30, 42, 3500), **chorus(28), **reverb(24, 2.4)),
+
+    # 下りの 8 分三連。足鍵盤ではなく引き手のドローバー風
+    voice("Arp Drawbar Fall", "Organ", ["Bright", "Hard", "Arp"],
+          "Arp, Down: falling triplets on a clicky drawbar organ.",
+          5, [
+              op((0, 0), 86, r=(97, 60, 40, 88), l=(99, 95, 94, 0), osc=D),
+              op((6, 0), 58, vel=3, r=(99, 84, 50, 90), l=(99, 0, 0, 0), osc=D),
+              op((1, 0), 92, r=(97, 60, 40, 88), l=(99, 95, 94, 0), osc=A, drive=0.35),
+              op((1, 0), 56, vel=2, r=(97, 60, 40, 88), l=(95, 88, 86, 0), osc=A),
+              op((3, 0), 80, r=(98, 60, 40, 88), l=(99, 93, 92, 0), osc=D),
+              op((4, 0), 60, vel=2, r=(99, 66, 40, 88), l=(99, 72, 70, 0), osc=D),
+          ], volume=4.0, feedback=0, drift=0.2, keySync=False,
+          lfoWave="Sine", lfoSpeed=60, lfoPmd=5, pms=2, lfoSync=False,
+          **arp("Down", 2, "1/8T", 112, "xxxxxx", vel=[100, 72, 72, 90, 72, 72], gate=[80, 60, 60, 80, 60, 60]),
+          **chorus(45, 1.6, 40), **reverb(20, 1.8)),
+
+    # オクターブの跳びと Tie のグライドで動く 16 分。低い所で和音を押さえる
+    voice("Arp Runner Bass", "Bass", ["Punchy", "Mono", "Arp"],
+          "Arp: a driving sixteenth bass with octave jumps and a few slides. Hold a chord low on the keyboard.",
+          5, [
+              op((1, 0), 97, vel=2, r=(99, 52, 36, 74), l=(99, 84, 78, 0), osc=A, shape=1.3, drive=0.45),
+              op((1, 0), 84, vel=6, r=(99, 62, 40, 74), l=(99, 46, 34, 0), osc=A),
+              op((0, 0), 88, vel=1, r=(99, 52, 36, 74), l=(99, 90, 86, 0), osc=A, shape=0.3),
+              op((1, 0), 50, vel=4, r=(99, 66, 40, 74), l=(99, 30, 20, 0), osc=A),
+              op((1, 0), 80, vel=3, r=(99, 56, 38, 74), l=(99, 76, 70, 0), detune=4, osc=A, shape=1.0),
+              op((3, 0), 70, vel=6, r=(99, 72, 44, 74), l=(99, 20, 0, 0), osc=D),
+          ], feedback=0, drift=0.25, keySync=True, playMode="Legato", glideTime=0.05, glideMode="Fingered",
+          **arp("Up", 1, "1/16", 124, "xxxxxxx.xxxxxxxx",
+                vel=[100, 55, 72, 55, 95, 55, 82, 0, 100, 55, 72, 90, 60, 95, 70, 80],
+                gate=[60, 35, 45, 35, 60, 35, 100, 50, 60, 35, 45, 60, 35, 100, 50, 45],
+                octave=[0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -1])),
+
+    # 8 分のリード。2 小節で山を作り、Tie の所だけグライドでつながる
+    voice("Arp Octave Lead", "Lead", ["Bright", "Mono", "Arp"],
+          "Arp: a two-bar lead line that leaps between octaves. Tied steps glide.",
+          5, [
+              op((1, 0), 95, vel=1, r=(99, 50, 32, 64), l=(99, 92, 90, 0), osc=A, shape=1.5, drive=0.25),
+              op((1, 0), 70, vel=4, r=(99, 52, 32, 64), l=(99, 80, 74, 0), osc=A),
+              op((1, 0), 92, vel=1, r=(99, 50, 32, 64), l=(99, 92, 90, 0), detune=5, osc=A, shape=1.3),
+              op((2, 0), 64, vel=5, r=(99, 56, 32, 64), l=(99, 74, 66, 0), osc=D),
+              op((2, 0), 76, vel=2, r=(99, 50, 32, 64), l=(99, 88, 84, 0), detune=-3, osc=A, shape=1.0),
+              op((1, 0), 66, vel=4, r=(99, 54, 32, 64), l=(99, 76, 70, 0), osc=A),
+          ], volume=1.5, feedback=4, drift=0.35, unison=2, uniDetune=8.0, uniSpread=45.0, keySync=False,
+          playMode="Legato", glideTime=0.07, glideMode="Fingered",
+          **arp("Up", 1, "1/8", 126, "xxxxxxx.xxxxxxxx",
+                vel=[100, 78, 88, 78, 100, 78, 92, 0, 100, 78, 88, 78, 100, 85, 92, 80],
+                gate=[75, 50, 100, 60, 75, 50, 90, 50, 75, 50, 100, 60, 100, 100, 70, 50],
+                octave=[0, 0, 1, 0, 0, -1, 1, 0, 0, 0, 1, 0, 2, 1, 1, 0]),
+          **delay("1/8 D", 22, 35, 4000), **reverb(16, 1.8)),
+
+    # まばらな鐘。Random で 3 オクターブに散る
+    voice("Arp Glass Rain", "Bell", ["Bright", "Long Tail", "Arp"],
+          "Arp, Random over three octaves: scattered glass drops in a long hall.",
+          5, [
+              op((1, 0), 92, vel=2, r=(99, 40, 28, 42), l=(99, 70, 0, 0), osc=D, rs=2),
+              op((3, 50), 62, vel=5, r=(99, 52, 34, 46), l=(99, 30, 0, 0), osc=D, rs=2),
+              op((2, 0), 80, vel=3, r=(99, 42, 30, 42), l=(99, 60, 0, 0), detune=2, osc=D, rs=2),
+              op((7, 0), 54, vel=6, r=(99, 62, 40, 50), l=(99, 0, 0, 0), osc=D, rs=2),
+              op((5, 40), 66, vel=5, r=(99, 58, 40, 48), l=(99, 0, 0, 0), osc=A, rs=3),
+              op((1, 0), 50, vel=4, r=(99, 60, 40, 48), l=(99, 0, 0, 0), osc=D, rs=3),
+          ], volume=3.5, feedback=0, drift=0.1, keySync=True,
+          **arp("Random", 3, "1/16T", 84, "x.xx..xx.x..", vel=[100, 0, 58, 80, 0, 0, 90, 55, 0, 72, 0, 0], gate=[60]),
+          **delay("1/4", 26, 45, 6000), **reverb(38, 5.0, 80, 9000)),
+
+    # 12 ステップの反復。和音の音の数と周期がずれて、少しずつ表情が変わる
+    voice("Arp Phase Marimba", "Mallet", ["Soft", "Punchy", "Arp"],
+          "Arp: a repeating 12-step mallet pattern. With 3, 4 or 5 keys the accents fall on different notes.",
+          5, [
+              op((1, 0), 98, vel=2, r=(99, 52, 38, 56), l=(99, 40, 0, 0), osc=A, rs=3),
+              op((1, 0), 46, vel=5, r=(99, 74, 45, 60), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((4, 0), 78, vel=4, r=(99, 68, 45, 58), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((1, 0), 52, vel=5, r=(99, 76, 45, 60), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((10, 0), 64, vel=6, r=(99, 84, 60, 70), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((3, 0), 66, vel=5, r=(99, 86, 60, 70), l=(99, 0, 0, 0), osc=D, rs=3),
+          ], volume=4.0, feedback=0, drift=0.1, keySync=True,
+          **arp("Up", 1, "1/16", 112, "xxx.xx.x.xx.", vel=[100, 70, 82, 0, 92, 70, 0, 86, 0, 95, 72, 0], gate=[40],
+                octave=[0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0]),
+          **reverb(20, 1.6, 45)),
+
+    # 短いはじく音に付点 8 分の左右のディレイ
+    voice("Arp Echo Pluck", "Pluck", ["Bright", "Hard", "Arp"],
+          "Arp, Up/Down over two octaves: tight sixteenth plucks bouncing through a ping-pong echo.",
+          5, [
+              op((1, 0), 97, vel=5, r=(99, 56, 40, 62), l=(99, 36, 0, 0), osc=A, shape=1.5, rs=2),
+              op((1, 0), 78, vel=6, r=(99, 66, 44, 64), l=(99, 0, 0, 0), osc=A, rs=2),
+              op((1, 0), 91, vel=5, r=(99, 56, 40, 62), l=(99, 36, 0, 0), detune=-4, osc=A, shape=1.2, rs=2),
+              op((3, 0), 70, vel=6, r=(99, 70, 46, 64), l=(99, 0, 0, 0), osc=D, rs=2),
+              op((2, 0), 79, vel=6, r=(99, 60, 42, 62), l=(99, 0, 0, 0), osc=A, rs=2),
+              op((1, 0), 70, vel=5, r=(99, 68, 44, 64), l=(99, 0, 0, 0), osc=A, rs=2),
+          ], volume=4.0, feedback=3, drift=0.25, unison=2, uniDetune=7.0, uniSpread=70.0, keySync=False,
+          **arp("Up/Down", 2, "1/16", 120, "xxxxxxxxxxxxxx.x",
+                vel=[100, 62, 76, 62, 92, 62, 80, 66, 100, 62, 76, 88, 62, 80, 0, 72], gate=[35]),
+          **delay("1/8 D", 30, 45, 5000), **reverb(16, 2.0)),
+
+    # ゆっくり 4 オクターブを往復する。Latch で手を離しても続く
+    voice("Arp Slow Harp", "Pluck", ["Soft", "Long Tail", "Arp"],
+          "Arp with Latch: a harp sweeping slowly over four octaves. Press a chord and let go; play another to change it.",
+          5, [
+              op((1, 0), 96, vel=2, r=(99, 40, 28, 38), l=(99, 64, 0, 0), osc=A, shape=0.4, rs=3),
+              op((1, 0), 58, vel=5, r=(99, 56, 34, 44), l=(99, 24, 0, 0), osc=A, rs=3),
+              op((2, 0), 76, vel=3, r=(99, 46, 32, 40), l=(99, 40, 0, 0), detune=2, osc=A, shape=0.3, rs=3),
+              op((3, 0), 48, vel=6, r=(99, 66, 40, 46), l=(99, 0, 0, 0), osc=D, rs=3),
+              op((1, 0), 84, vel=2, r=(99, 42, 28, 38), l=(99, 60, 0, 0), detune=-3, osc=A, rs=3),
+              op((5, 0), 48, vel=6, r=(99, 76, 45, 50), l=(99, 0, 0, 0), osc=D, rs=3),
+          ], volume=3.5, feedback=0, drift=0.25, keySync=False,
+          **arp("Up/Down", 4, "1/8T", 72, "xxxxxx", vel=[92, 68, 74, 84, 68, 76], gate=[90], latch=True),
+          **reverb(34, 3.6, 70, 7000)),
+
+    # どの鍵でも同じハイハット。Fixed の高い周波数とノイズ。強いステップの Gate を長くして「開く」
+    voice("Arp Hat Groove", "Percussion", ["Thin", "Metallic", "Arp"],
+          "Arp: metallic hi-hats in sixteenths. The step lanes make the groove; long steps open the hat. Hold any one key.",
+          5, [
+              op((3, 72), 92, vel=5, r=(99, 62, 40, 80), l=(99, 86, 0, 0), osc=D, mode="Fixed"),
+              op((3, 53), 92, vel=2, l=(99, 96, 92, 0), r=(99, 60, 50, 60), osc=D, mode="Fixed"),
+              op((3, 90), 86, vel=5, r=(99, 62, 40, 80), l=(99, 84, 0, 0), osc=D, mode="Fixed"),
+              op((3, 37), 94, vel=2, l=(99, 96, 92, 0), r=(99, 60, 50, 60), osc=D, mode="Fixed"),
+              op((3, 80), 90, vel=5, r=(99, 64, 42, 80), l=(99, 82, 0, 0), osc=D, mode="Fixed"),
+              op((3, 61), 99, vel=1, l=(99, 98, 96, 0), r=(99, 60, 50, 60), osc=D, mode="Fixed"),
+          ], volume=2.0, feedback=7, drift=0.0, keySync=False,
+          **arp("Up", 1, "1/16", 120, "xxxxxxxxxxxxxxxx",
+                vel=[72, 40, 100, 46, 72, 40, 94, 52, 72, 40, 100, 46, 72, 56, 94, 60],
+                gate=[15, 12, 85, 12, 15, 12, 35, 12, 15, 12, 85, 12, 15, 12, 35, 20], swing=15),
+          **reverb(10, 0.8, 30, 9000, 500)),
+
+    # 4 オクターブを飛び回る 32 分。S&H の LFO が変調の量を揺らす
+    voice("Arp Data Stream", "FX", ["Metallic", "Evolving", "Arp"],
+          "Arp, Random over four octaves in thirty-seconds: chattering machine data.",
+          5, [
+              op((1, 0), 92, vel=3, r=(99, 66, 44, 74), l=(99, 50, 0, 0), osc=D),
+              op((1, 41), 80, vel=4, r=(99, 60, 44, 74), l=(99, 70, 50, 0), osc=D, ams=3),
+              op((3, 0), 78, vel=4, r=(99, 70, 46, 74), l=(99, 30, 0, 0), osc=D),
+              op((2, 77), 78, vel=4, r=(99, 60, 44, 74), l=(99, 70, 50, 0), osc=D, ams=3),
+              op((0, 0), 82, vel=3, r=(99, 64, 44, 74), l=(99, 40, 0, 0), osc=A, shape=1.0),
+              op((4, 20), 68, vel=4, r=(99, 66, 44, 74), l=(99, 40, 0, 0), osc=D, ams=2),
+          ], volume=5.0, feedback=4, drift=0.0, keySync=False,
+          lfoWave="S&H", lfoSpeed=70, lfoAmd=70, lfoPmd=0, pms=0, lfoSync=False,
+          **arp("Random", 4, "1/32", 120, "xxxx.xxxxx.xx.xx", vel=[100, 55, 80, 60, 0, 92, 50, 75, 100, 65, 0, 85, 55, 0, 95, 60],
+                gate=[30, 60, 30, 45]),
+          **delay("1/8 T", 24, 50, 7000), **reverb(20, 2.8)),
+
+    # 7 ステップ。4 拍子の上で頭がずれていく
+    voice("Arp Seven", "Other", ["Punchy", "Evolving", "Arp"],
+          "Arp: a 7-step pattern that keeps shifting against a 4/4 beat.",
+          5, [
+              op((1, 0), 95, vel=3, r=(99, 52, 36, 60), l=(99, 60, 0, 0), osc=A, shape=0.6, rs=2),
+              op((2, 0), 72, vel=6, r=(99, 58, 38, 60), l=(99, 40, 0, 0), osc=D, rs=2),
+              op((1, 0), 84, vel=3, r=(99, 52, 36, 60), l=(99, 56, 0, 0), detune=4, osc=A, shape=1.2, rs=2),
+              op((3, 50), 62, vel=6, r=(99, 64, 40, 60), l=(99, 20, 0, 0), osc=D, rs=2),
+              op((0, 0), 80, vel=2, r=(99, 50, 36, 62), l=(99, 66, 0, 0), osc=A, shape=0.3),
+              op((1, 0), 62, vel=5, r=(99, 60, 40, 60), l=(99, 30, 0, 0), osc=A),
+          ], volume=4.0, feedback=2, drift=0.3, keySync=False,
+          **arp("Up", 2, "1/16", 118, "xx.xxx.", vel=[100, 60, 0, 88, 60, 78, 0], gate=[55, 35, 50, 80, 35, 50, 50],
+                octave=[0, 0, 0, 1, 0, 0, 0]),
+          **delay("1/8", 20, 40, 4500), **reverb(20, 2.2)),
+]
+
+VOICES = VOICES + ROUND11
+
+ROUNDS = {1: ROUND1, 2: ROUND2, 3: ROUND3, 4: ROUND4, 5: ROUND5, 6: ROUND6, 7: ROUND7, 8: ROUND8, 9: ROUND9,
+          10: ROUND10, 11: ROUND11}
 
 
 def main():

@@ -18,9 +18,10 @@ A free and open-source six-operator FM synthesizer for Windows (VST3 / Standalon
 - Analog の波形はサイン波からのこぎり波まで、Digital の波形は 5 種類。Drive で歪みや、オペレーターごとのフィードバックを足せます。
 - DX7 と同じ 32 のアルゴリズム、4 段の EG、キーボード・スケーリング、LFO、ピッチ EG。
 - DX7 の音色ファイル（.syx）を読み込んで鳴らせます。1 音色 1 ファイルの .hfm に取り込むこともできます。
-- 音色をバンク・カテゴリー・タグで整理する Library。同梱の音色は 64 種類。
+- 音色をバンク・カテゴリー・タグで整理する Library。同梱の音色は 80 種類（うち 16 種類はアルペジエーター用）。
+- 最大 32 ステップのアルペジエーター。強さ・長さ・オクターブを画面に描けます。
 - エフェクト（Tremolo、Chorus、Delay、Reverb）、12 平均律以外の音律（.scl / .kbm にも対応）、MPE。
-- 波形とスペクトルの表示、画面の鍵盤と PC キーボードでの演奏。
+- 波形とスペクトルの表示（2D / 3D）、画面の鍵盤と PC キーボードでの演奏。
 - 画面は日本語と英語です。
 
 ### 動く環境
@@ -54,9 +55,10 @@ AD-6 は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公開し
 - Analog waveforms range from sine to saw; Digital has five waveforms. Drive adds saturation, or per-operator feedback.
 - The DX7's 32 algorithms, four-stage EGs, keyboard scaling, LFO and pitch EG.
 - Loads and plays DX7 voice files (.syx), and imports them as one .hfm file per voice.
-- A Library that organizes voices by bank, category and tag. 64 bundled voices.
+- A Library that organizes voices by bank, category and tag. 80 bundled voices, 16 of them for the arpeggiator.
+- An arpeggiator with up to 32 steps; draw the velocity, length and octave of each step.
 - Effects (Tremolo, Chorus, Delay, Reverb), tunings other than 12-tone equal temperament (including .scl / .kbm), and MPE.
-- Waveform and spectrum display; play with the on-screen keyboard or your computer keyboard.
+- Waveform and spectrum display (2D / 3D); play with the on-screen keyboard or your computer keyboard.
 - The interface is in English and Japanese.
 
 ### Requirements

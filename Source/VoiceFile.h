@@ -32,7 +32,7 @@ inline const std::vector<std::pair<const char*, const char*>>& standardTags()
         { "Bright", "明るい" }, { "Dark", "暗い" }, { "Soft", "柔らかい" }, { "Hard", "硬い" },
         { "Fat", "太い" }, { "Thin", "細い" }, { "Metallic", "金属的" }, { "Warm", "温かい" },
         { "Punchy", "アタック強め" }, { "Slow Attack", "ゆっくり立ち上がる" }, { "Long Tail", "余韻長め" },
-        { "Evolving", "変化する" }, { "Mono", "モノ" }, { "Unison", "ユニゾン" }, { "WIP", "作りかけ" },
+        { "Evolving", "変化する" }, { "Mono", "モノ" }, { "Unison", "ユニゾン" }, { "Arp", "アルペジオ" }, { "WIP", "作りかけ" },
     };
     return t;
 }
@@ -86,7 +86,8 @@ inline bool isAddedLater (const juce::String& paramId)
     return paramId == "volume" || paramId == "bendRange"
         || paramId == "atPitch" || paramId == "atAmp" || paramId == "bcPitch" || paramId == "bcAmp"
         || paramId.startsWith ("tremolo") || paramId.startsWith ("chorus") || paramId.startsWith ("delay")
-        || paramId.startsWith ("reverb") || paramId == "lfoTempo" || paramId == "mpeSlide";
+        || paramId.startsWith ("reverb") || paramId == "lfoTempo" || paramId == "mpeSlide"
+        || paramId.startsWith ("arp");
 }
 
 // 確認用ツールで別のフォルダーを使うとき

@@ -4,6 +4,9 @@ project(Diapason VERSION 1.0.0) # Diapason は開発の名前。製品名は AD-
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Visual C++ のランタイムを中に組み込む（MSVCP140.dll などが入っていない PC でも動くように）。JUCE より先に決める
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 add_subdirectory(external/JUCE)
 
 juce_add_plugin(Diapason

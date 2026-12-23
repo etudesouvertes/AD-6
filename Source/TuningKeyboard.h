@@ -74,11 +74,56 @@ inline void drawReadout (juce::Graphics& g, juce::Rectangle<int> area, const juc
 }
 } // namespace TuningKeys
 
-// 今の鍵盤に、12 平均律からのずれの色と、鍵の高さの文字を足したもの
+// 今の鍵盤に、12 平均律からのずれの色と、鍵の高さの文字を足したもの。PC キーボードでも弾ける:
+//   下の段 Z S X D C V G B H N J M , L . ; /  上の段 Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P（1 オクターブ上）
+// 2 つの段は C〜E の 5 つが同じ音になる。JUCE の割り当ては 1 つの音に 1 つのキーしか持てない
+// （下の段の , L . ; / が消える）ので、キーの読み取りは自分で行う（DF-8 の PlayKeyboard と同じ）
 class TunedKeyboard final : public juce::MidiKeyboardComponent
 {
 public:
-    TunedKeyboard (juce::MidiKeyboardState& s, Orientation o) : juce::MidiKeyboardComponent (s, o), state (s) {}
+    TunedKeyboard (juce::MidiKeyboardState& s, Orientation o) : juce::MidiKeyboardComponent (s, o), state (s) { clearKeyMappings(); }
+
+    std::function<bool (juce::juce_wchar)> isKeyDown = [] (juce::juce_wchar c) { return juce::KeyPress ((int) c).isCurrentlyDown(); };  // テストで差し替える
+
+    // Z のキーで鳴る音のオクターブ（ノート = 12 × この値）。鳴らしている音は先に止める
+    void setPcOctave (int octave)
+    {
+        if (octave != pcOctave)
+            releaseAllKeys();
+        pcOctave = octave;
+    }
+
+    bool keyStateChanged (bool) override
+    {
+        juce::BigInteger wanted;
+        for (const auto* row : { &lowerRow(), &upperRow() })
+            for (int i = 0; i < row->length(); ++i)
+                if (const int note = 12 * pcOctave + i + (row == &upperRow() ? 12 : 0); note < 128 && isKeyDown ((*row)[i]))
+                    wanted.setBit (note);
+        if (wanted == pcHeld)
+            return false;
+        const auto before = pcHeld;
+        pcHeld = wanted;
+        for (int n = 0; n < 128; ++n)
+        {
+            if (before[n] && ! wanted[n]) state.noteOff (getMidiChannel(), n, 0.0f);
+            if (wanted[n] && ! before[n]) state.noteOn (getMidiChannel(), n, 1.0f);
+        }
+        return true;
+    }
+    // 弾くキーは受け取ったことにする（DAW のショートカットへ渡さない）
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        if (key.getModifiers().isAnyModifierKeyDown())
+            return false;
+        const auto c = juce::CharacterFunctions::toLowerCase ((juce::juce_wchar) key.getKeyCode());
+        return lowerRow().containsChar (c) || upperRow().containsChar (c);
+    }
+    void focusLost (FocusChangeType type) override
+    {
+        releasePcKeys();
+        juce::MidiKeyboardComponent::focusLost (type);
+    }
 
     void setInfo (const TuningKeys::Info& i)
     {
@@ -88,7 +133,7 @@ public:
     const TuningKeys::Info& getInfo() const { return info; }
 
     // PC キーボードとマウスで押している音をすべて離す（オクターブを変える前に。離したときに古い高さの音が残らないように）
-    void releaseAllKeys() { juce::MidiKeyboardComponent::focusLost (focusChangedDirectly); }
+    void releaseAllKeys() { focusLost (focusChangedDirectly); }
 
     // 隅に出す文字（音律が 12 平均律のときは出さない）。マウスを乗せた鍵、なければ押している鍵
     juce::String readoutText() const
@@ -138,6 +183,17 @@ protected:
     }
 
 private:
+    static const juce::String& lowerRow() { static const juce::String s ("zsxdcvgbhnjm,l.;/"); return s; }
+    static const juce::String& upperRow() { static const juce::String s ("q2w3er5t6y7ui9o0p"); return s; }
+    void releasePcKeys()
+    {
+        const auto before = pcHeld;
+        pcHeld.clear();
+        for (int n = 0; n < 128; ++n)
+            if (before[n])
+                state.noteOff (getMidiChannel(), n, 0.0f);
+    }
+
     void tint (int note, juce::Graphics& g, juce::Rectangle<float> area) const
     {
         if (! info.active())
@@ -162,6 +218,8 @@ private:
     }
 
     juce::MidiKeyboardState& state;
+    juce::BigInteger pcHeld;  // PC キーボードで押している音
+    int pcOctave = 5;
     TuningKeys::Info info;
     int hoverNote = -1;
 };

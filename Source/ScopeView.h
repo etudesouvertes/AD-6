@@ -5,8 +5,67 @@
 #include <juce_dsp/juce_dsp.h>
 #include "AudioTap.h"
 #include "UIComponents.h"
+#include <deque>
 
-// Scope ページ: 出力の波形（上）とスペクトル（下）。
+// 2D / 3D の切り替え。選んでいる側を明るい地にする
+class ViewSwitch final : public juce::Component,
+                         public juce::SettableTooltipClient
+{
+public:
+    ViewSwitch()
+    {
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        setWantsKeyboardFocus (false);
+    }
+
+    std::function<void (int)> onChange;  // クリックで選んだとき（0 = 2D、1 = 3D）
+
+    void setSelected (int i)
+    {
+        if (i != selected)
+        {
+            selected = i;
+            repaint();
+        }
+    }
+    int getSelected() const { return selected; }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto b = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (UIColours::panel);
+        g.fillRoundedRectangle (b, 4.0f);
+        g.setColour (UIColours::panelEdge);
+        g.drawRoundedRectangle (b, 4.0f, 1.0f);
+        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        for (int i = 0; i < 2; ++i)
+        {
+            const auto half = b.withWidth (b.getWidth() * 0.5f).translated (b.getWidth() * 0.5f * (float) i, 0.0f);
+            if (i == selected)
+            {
+                g.setColour (UIColours::widgetOn);
+                g.fillRoundedRectangle (half.reduced (1.5f), 3.0f);
+            }
+            g.setColour (i == selected ? UIColours::text : UIColours::textDim);
+            g.drawText (i == 0 ? "2D" : "3D", half, juce::Justification::centred);
+        }
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        const int i = e.position.x < (float) getWidth() * 0.5f ? 0 : 1;
+        if (i == selected)
+            return;
+        setSelected (i);
+        if (onChange)
+            onChange (i);
+    }
+
+private:
+    int selected = 0;
+};
+
+// Scope ページ: 出力の波形（上）とスペクトル（下）。3D では、過去 3 秒の波形（左）とスペクトル（右）を奥へ重ねる。
 // compact = true は画面下の常時表示用（波形とスペクトルを横に並べ、設定は Auto / Normalize 固定）
 class ScopeView final : public juce::Component,
                         private juce::Timer
@@ -29,6 +88,15 @@ public:
         addChildComponent (freezeButton);
         for (juce::Component* c : { (juce::Component*) &spanBox, (juce::Component*) &spanLabel, (juce::Component*) &normalizeButton, (juce::Component*) &freezeButton })
             c->setVisible (! compact);
+        addChildComponent (viewSwitch);
+        viewSwitch.setVisible (! compact);
+        viewSwitch.onChange = [this] (int i)
+        {
+            setView3D (i == 1);
+            if (onViewChanged)
+                onViewChanged (i == 1);
+        };
+        applyLanguage();
 
         for (int i = 0; i < kFftSize; ++i)
             window[(size_t) i] = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / (float) kFftSize);
@@ -46,6 +114,7 @@ public:
             return;
         }
         auto header = r.removeFromTop (30);
+        viewSwitch.setBounds (header.withTrimmedLeft (130).withWidth (96).reduced (0, 4));
         freezeButton.setBounds (header.removeFromRight (80));
         header.removeFromRight (8);
         normalizeButton.setBounds (header.removeFromRight (100));
@@ -53,9 +122,35 @@ public:
         spanBox.setBounds (header.removeFromRight (140).reduced (0, 3));
         spanLabel.setBounds (header.removeFromRight (50));
         r.removeFromTop (4);
+        if (view3D)  // 3D: 左右に並べる
+        {
+            waveBounds = r.removeFromLeft ((r.getWidth() - 8) / 2);
+            r.removeFromLeft (8);
+            specBounds = r;
+            return;
+        }
         waveBounds = r.removeFromTop ((int) (r.getHeight() * 0.42f));
         r.removeFromTop (6);
         specBounds = r;
+    }
+
+    // 2D / 3D（Scope ページだけ）。onViewChanged はボタンで切り替えたとき
+    void setView3D (bool on)
+    {
+        view3D = on && ! compact;
+        viewSwitch.setSelected (view3D ? 1 : 0);
+        resized();
+        repaint();
+    }
+    bool isView3D() const { return view3D; }
+    std::function<void (bool)> onViewChanged;
+    ViewSwitch& getViewSwitch() { return viewSwitch; }                // 確認用ツール向け
+    int getHistorySize() const { return (int) waveHist.size(); }      // 確認用ツール向け
+
+    void applyLanguage()
+    {
+        viewSwitch.setTooltip (Lang::tr ("2D: 今の波形とスペクトル / 3D: 過去 3 秒（手前が今）", "2D: the waveform and spectrum now / 3D: the last 3 seconds, newest in front"));
+        repaint();
     }
 
     void visibilityChanged() override
@@ -77,6 +172,12 @@ public:
         g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
         if (! compact)
             g.drawText ("OUTPUT SCOPE", getLocalBounds().removeFromTop (30).withTrimmedLeft (4), juce::Justification::centredLeft);
+        if (view3D)
+        {
+            paintWave3D (g);
+            paintSpectrum3D (g);
+            return;
+        }
         paintWave (g);
         paintSpectrum (g);
     }
@@ -107,6 +208,14 @@ private:
     juce::Label spanLabel;
     juce::ToggleButton normalizeButton { "Normalize" }, freezeButton { "Freeze" };
     juce::Rectangle<int> waveBounds, specBounds;
+    ViewSwitch viewSwitch;
+    bool view3D = false;
+
+    // 3D の履歴（新しいものが先頭）。更新のたびに 1 枚（20 回/秒 × 60 = 3 秒）
+    static constexpr int kHistFrames = 60, kHistPoints = 240;
+    using Slice = std::array<float, kHistPoints>;
+    std::deque<Slice> waveHist, specHist;
+    std::deque<float> wavePeakHist, specPeakHist;
 
     juce::dsp::FFT fft { kFftOrder };
     std::array<float, kFftSize> window {};
@@ -161,7 +270,12 @@ private:
         updateSpectrum();
         updatePeriod();
         updateWave();
-        idle = silent && *std::max_element (specDb.begin(), specDb.end()) <= kDbFloor;
+        if (! compact)
+            pushHistory();
+        // 3D は、履歴に残った音が奥へ流れ去るまで続ける
+        idle = silent && *std::max_element (specDb.begin(), specDb.end()) <= kDbFloor
+               && std::all_of (wavePeakHist.begin(), wavePeakHist.end(), [] (float p) { return p < kSilence; })
+               && std::all_of (specPeakHist.begin(), specPeakHist.end(), [] (float p) { return p <= kDbFloor; });
         repaint();
         return true;
     }
@@ -478,6 +592,172 @@ private:
             g.setColour (textDim);
             g.drawText (Lang::tr ("マウスを重ねるとピークの周波数を表示", "Hover to show the peak frequency"), head, juce::Justification::centredRight);
         }
+    }
+
+    //==========================================================================
+    // 3D（滝の図）: 今の波形とスペクトルを履歴の先頭に足す
+    void pushHistory()
+    {
+        Slice w {}, sp {};
+        float peak = 0.0f;
+        for (auto v : wave)
+            peak = juce::jmax (peak, std::abs (v));
+        if (wave.size() > 1)
+            for (int k = 0; k < kHistPoints; ++k)
+            {
+                const float pos = (float) k * (float) (wave.size() - 1) / (float) (kHistPoints - 1);
+                const int i = juce::jmin ((int) pos, (int) wave.size() - 2);
+                w[(size_t) k] = juce::jmap (pos - (float) i, wave[(size_t) i], wave[(size_t) i + 1]);
+            }
+        // スペクトル: 対数の周波数で kHistPoints 点。その幅に入るビンの最大値
+        const float lo = 20.0f, hi = maxFreq(), binHz = (float) sampleRate / (float) kFftSize;
+        for (int k = 0; k < kHistPoints; ++k)
+        {
+            const float fa = lo * std::pow (hi / lo, ((float) k - 0.5f) / (float) (kHistPoints - 1));
+            const float fb = lo * std::pow (hi / lo, ((float) k + 0.5f) / (float) (kHistPoints - 1));
+            const int ba = juce::jmax (1, (int) std::floor (fa / binHz)), bb = juce::jmax (ba, (int) std::ceil (fb / binHz));
+            float db = kDbFloor;
+            for (int b = ba; b <= bb && b < (int) specDb.size(); ++b)
+                db = juce::jmax (db, specDb[(size_t) b]);
+            sp[(size_t) k] = db;
+        }
+        waveHist.push_front (w);
+        specHist.push_front (sp);
+        wavePeakHist.push_front (peak);
+        specPeakHist.push_front (*std::max_element (sp.begin(), sp.end()));
+        while ((int) waveHist.size() > kHistFrames)
+        {
+            waveHist.pop_back();
+            specHist.pop_back();
+            wavePeakHist.pop_back();
+            specPeakHist.pop_back();
+        }
+    }
+
+    // 奥行きの付け方: 手前の 1 枚が plot の左下、古いものほど右上へ
+    struct Depth { juce::Rectangle<float> front; float dx, dy; };
+    static Depth depthFor (juce::Rectangle<float> plot, float sliceHeight)
+    {
+        const float fw = plot.getWidth() * 0.74f, fh = plot.getHeight() * sliceHeight;
+        const float n = (float) (kHistFrames - 1);
+        return { { plot.getX(), plot.getBottom() - fh, fw, fh }, (plot.getWidth() - fw) / n, -(plot.getHeight() - fh) / n };
+    }
+
+    // 1 枚を描く。下を地の色で塗って、奥の線を隠す（隠れ線消去）
+    template <typename ValueToY>
+    static void drawSlice (juce::Graphics& g, const Slice& s, juce::Rectangle<float> frame, juce::Colour line, float alpha, float thickness, ValueToY toY)
+    {
+        // 点の列。まっすぐ続くところ（無音や、音のない帯域）の点は省く（0.1 px より曲がらない）
+        juce::Path p;
+        p.preallocateSpace (3 * kHistPoints + 16);
+        const float step = frame.getWidth() / (float) (kHistPoints - 1);
+        float lastX = frame.getX(), lastY = toY (s[0], frame), prevX = lastX, prevY = lastY, slopeLo = -1.0e9f, slopeHi = 1.0e9f;
+        p.startNewSubPath (lastX, lastY);
+        for (int k = 1; k < kHistPoints; ++k)
+        {
+            const float x = frame.getX() + step * (float) k, y = toY (s[(size_t) k], frame);
+            float dx = x - lastX;
+            if (const float slope = (y - lastY) / dx; slope < slopeLo || slope > slopeHi)
+            {
+                p.lineTo (prevX, prevY);
+                lastX = prevX;
+                lastY = prevY;
+                slopeLo = -1.0e9f;
+                slopeHi = 1.0e9f;
+                dx = x - lastX;
+            }
+            slopeLo = juce::jmax (slopeLo, (y - 0.1f - lastY) / dx);
+            slopeHi = juce::jmin (slopeHi, (y + 0.1f - lastY) / dx);
+            prevX = x;
+            prevY = y;
+        }
+        p.lineTo (prevX, prevY);
+        juce::Path fill (p);
+        fill.lineTo (frame.getRight(), frame.getBottom());
+        fill.lineTo (frame.getX(), frame.getBottom());
+        fill.closeSubPath();
+        g.setColour (UIColours::panel.interpolatedWith (line, alpha * 0.10f));
+        g.fillPath (fill);
+        g.setColour (line.withAlpha (alpha));
+        g.strokePath (p, juce::PathStrokeType (thickness));
+    }
+
+    void paintWave3D (juce::Graphics& g)
+    {
+        using namespace UIColours;
+        const auto r = waveBounds.toFloat();
+        g.setColour (panel);
+        g.fillRoundedRectangle (r, 6.0f);
+        const auto plot = juce::Rectangle<float> (r.getX() + 12.0f, r.getY() + 30.0f, r.getWidth() - 24.0f, r.getHeight() - 40.0f);
+        const auto d = depthFor (plot, 0.42f);
+        float peak = 0.0f;
+        for (auto v : wavePeakHist)
+            peak = juce::jmax (peak, v);
+        const float scale = normalizeButton.getToggleState() && peak > 1.0e-4f ? 0.95f / peak : 1.0f;
+        auto toY = [scale] (float v, juce::Rectangle<float> f) { return f.getCentreY() - juce::jlimit (-1.05f, 1.05f, v * scale) * f.getHeight() * 0.5f; };
+        // 奥行きの目安（手前と奥の枠の角をつなぐ線）
+        g.setColour (track.withAlpha (0.7f));
+        const auto back = d.front.translated (d.dx * (kHistFrames - 1), d.dy * (kHistFrames - 1));
+        g.drawLine ({ d.front.getX(), d.front.getCentreY(), back.getX(), back.getCentreY() }, 1.0f);
+        g.drawLine ({ d.front.getRight(), d.front.getCentreY(), back.getRight(), back.getCentreY() }, 1.0f);
+        for (int i = (int) waveHist.size() - 1; i >= 0; --i)
+        {
+            const float age = (float) i / (float) (kHistFrames - 1);
+            drawSlice (g, waveHist[(size_t) i], d.front.translated (d.dx * (float) i, d.dy * (float) i), carrier,
+                       i == 0 ? 1.0f : 0.15f + 0.6f * (1.0f - age), i == 0 ? 1.8f : 1.0f, toY);
+        }
+        g.setFont (juce::FontOptions (12.0f));
+        auto head = r.reduced (12.0f, 4.0f).removeFromTop (20.0f);
+        g.setColour (text);
+        g.drawText ("WAVEFORM 3D", head, juce::Justification::centredLeft);
+        juce::String info = Lang::tr ("過去 3 秒、手前が今", "Last 3 s, newest in front");
+        if (period > 0.0 && spanBox.getSelectedId() == 1)
+            info << "   " << juce::String (sampleRate / period, 1) << " Hz";
+        g.setColour (textDim);
+        g.drawText (info, head, juce::Justification::centredRight);
+    }
+
+    void paintSpectrum3D (juce::Graphics& g)
+    {
+        using namespace UIColours;
+        const auto r = specBounds.toFloat();
+        g.setColour (panel);
+        g.fillRoundedRectangle (r, 6.0f);
+        const auto plot = juce::Rectangle<float> (r.getX() + 12.0f, r.getY() + 30.0f, r.getWidth() - 24.0f, r.getHeight() - 52.0f);
+        const auto d = depthFor (plot, 0.5f);
+        auto toY = [] (float db, juce::Rectangle<float> f)
+        {
+            return juce::jmap (juce::jlimit (kDbFloor, kDbTop, db), kDbFloor, kDbTop, f.getBottom(), f.getY());
+        };
+        const auto back = d.front.translated (d.dx * (kHistFrames - 1), d.dy * (kHistFrames - 1));
+        g.setColour (track.withAlpha (0.7f));
+        g.drawLine ({ d.front.getX(), d.front.getBottom(), back.getX(), back.getBottom() }, 1.0f);
+        g.drawLine ({ d.front.getRight(), d.front.getBottom(), back.getRight(), back.getBottom() }, 1.0f);
+        for (int i = (int) specHist.size() - 1; i >= 0; --i)
+        {
+            const float age = (float) i / (float) (kHistFrames - 1);
+            drawSlice (g, specHist[(size_t) i], d.front.translated (d.dx * (float) i, d.dy * (float) i), modulator,
+                       i == 0 ? 1.0f : 0.15f + 0.6f * (1.0f - age), i == 0 ? 1.6f : 1.0f, toY);
+        }
+        // 手前の枠の下に周波数の目盛り
+        g.setFont (juce::FontOptions (10.0f));
+        const float lo = 20.0f, hi = maxFreq();
+        for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f, 20000.0f })
+        {
+            if (f > hi) continue;
+            const float x = d.front.getX() + d.front.getWidth() * std::log (f / lo) / std::log (hi / lo);
+            g.setColour (track);
+            g.drawVerticalLine ((int) x, d.front.getBottom(), d.front.getBottom() + 4.0f);
+            g.setColour (textDim);
+            const auto label = f >= 1000.0f ? juce::String ((int) (f / 1000.0f)) + "k" : juce::String ((int) f);
+            g.drawText (label, juce::Rectangle<float> (x - 20.0f, d.front.getBottom() + 5.0f, 40.0f, 14.0f), juce::Justification::centred);
+        }
+        g.setFont (juce::FontOptions (12.0f));
+        auto head = r.reduced (12.0f, 4.0f).removeFromTop (20.0f);
+        g.setColour (text);
+        g.drawText ("SPECTRUM 3D", head, juce::Justification::centredLeft);
+        g.setColour (textDim);
+        g.drawText ("0 to -96 dB, 20 Hz to " + juce::String (hi / 1000.0f, 0) + " kHz", head, juce::Justification::centredRight);
     }
 
     void setHover (juce::Point<int> p)
