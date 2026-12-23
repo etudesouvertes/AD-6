@@ -476,9 +476,9 @@ While the AD-6 window has focus, AD-6 receives the keys above and your DAW does 
 
 With **Latch** on in the Arp page, AD-6 keeps playing after you let go of the keys.
 
-**A warning appears when starting the Standalone version**
+**A warning appears when opening the installer or the Standalone version**
 
-See "Standalone warning" in README.txt.
+See "Windows warnings" in README.txt.
 
 **The Library list is empty or only partly shown**
 
@@ -508,5 +508,5 @@ Please post them in the Issues of https://github.com/etudesouvertes/AD-6.
 
 ## Appendix B. Version history
 
-- 1.1.0: arpeggiator, 3D view in the Scope, 16 arpeggiator voices; fixes, including five PC keyboard keys that did not play
+- 1.1.0: installer, arpeggiator, 3D view in the Scope, 16 arpeggiator voices; fixes, including five PC keyboard keys that did not play
 - 1.0.0: first public release

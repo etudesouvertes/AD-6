@@ -13,16 +13,25 @@ AD-6 は、6 オペレーターの FM シンセサイザーです。
 ■ 動く環境
 - Windows 10 / 11（64 ビット）
 - VST3 プラグインを使える DAW（Reaper、Ableton Live、Cubase、FL Studio、Bitwig など）
-  DAW がなくても、同梱の Standalone 版（AD-6.exe）で単体で鳴らせます。
+  DAW がなくても、Standalone 版（AD-6.exe）で単体で鳴らせます。
 - MIDI キーボード（なくても、画面の鍵盤や PC のキーボードで弾けます）
 
-■ 入れ方
+■ 入れ方（インストーラー: AD-6-@VERSION@-win64-setup.exe）
+1. DAW を閉じます。
+2. インストーラーを開き、画面の案内に沿って進めます。
+   VST3 プラグインと Standalone 版の、片方だけを入れることもできます。
+   Windows の警告が出たときは、下の「Windows の警告」をご覧ください。
+3. DAW を起動して、プラグインを探し直します（DAW によっては「再スキャン」が必要です）。
+   インストゥルメント（音源）の扱いで、「Etudes ouvertes」の「AD-6」として表示されます。
+Standalone 版とマニュアルは、スタートメニューの「Etudes ouvertes」から開けます。
+新しい版は、そのまま上から入れられます。
+
+■ 入れ方（zip: AD-6-@VERSION@-win64.zip）
 zip を展開する前に、zip を右クリック →「プロパティ」→「全般」タブの下にある「セキュリティ」欄の
 「許可する」にチェック →「OK」としてください（この欄がなければ不要です）。
-こうすると、Standalone 版の起動時に Windows の警告が出なくなります（下の「Standalone 版の警告」を参照）。
 
 VST3 プラグイン:
-1. zip を展開します。
+1. DAW を閉じて、zip を展開します。
 2. 「VST3」の中の「Etudes ouvertes」フォルダーを、中身ごと次のフォルダーにコピーします
    （管理者の許可を求められたら許可してください）。
      C:\Program Files\Common Files\VST3
@@ -30,15 +39,16 @@ VST3 プラグイン:
      C:\Program Files\Common Files\VST3\Etudes ouvertes\AD-6.vst3
    「AD-6.vst3」はフォルダーです。中に同じ名前のファイルがありますが、VST3 の決まりの形なので、
    フォルダーのまま動かさずにお使いください。
-3. DAW を起動して、プラグインを探し直します（DAW によっては「再スキャン」が必要です）。
-   インストゥルメント（音源）の扱いで、「Etudes ouvertes」の「AD-6」として表示されます。
+3. DAW を起動して、プラグインを探し直します。
 
 Standalone 版:
 - 「Standalone」の中の AD-6.exe を、好きな場所に置いて起動します。
-- 音の出力と MIDI の入力は、ウィンドウ左上の「Options」→「Audio/MIDI Settings...」で選びます。
+
+■ 音の出力と MIDI（Standalone 版）
+ウィンドウ左上の「Options」→「Audio/MIDI Settings...」で選びます。
 
 ■ 最初に起動したとき
-同梱の音色（64 音色）が、次のフォルダーの「Factory」に書き出されます。
+同梱の音色（80 音色）が、次のフォルダーの「Factory」に書き出されます。
   ドキュメント\Etudes ouvertes\AD-6\Voices\Factory
 「Library」のページで、一覧から選んで鳴らせます。
 
@@ -54,17 +64,19 @@ Standalone 版:
   - Ctrl+Z / Ctrl+Y: 元に戻す / やり直し
   - Esc: 開いている画面を閉じる
 
-■ Standalone 版の警告
+■ Windows の警告
 AD-6 は個人の無料配布のため、コード署名をしていません。
-そのため、Standalone 版を起動すると「Windows によって PC が保護されました」と出ることがあります。
-そのときは「詳細情報」→「実行」で起動できます。
-（入れ方の最初に書いた「許可する」をしておくと、この警告は出ません。）
-ソースは GitHub で公開しています（下の「ソースと問い合わせ」を参照）。
+そのため、インストーラーや Standalone 版を開くと「Windows によって PC が保護されました」と出たり、
+管理者の許可の画面に「不明な発行元」と出たりします。
+下の「ソースと問い合わせ」の GitHub から落としたものであれば、「詳細情報」→「実行」で開けます。
+Windows 11 の「スマート アプリ コントロール」がオンだと、開けないことや、
+DAW がプラグインを読み込めないことがあります。
 
 ■ 外し方
-- VST3: C:\Program Files\Common Files\VST3\Etudes ouvertes から「AD-6.vst3」フォルダーを削除します
-  （Etudes ouvertes フォルダーが空になったら、それも削除して構いません）。
-- Standalone: 置いた AD-6.exe を削除します。
+- インストーラーで入れたとき: Windows の「設定」→「アプリ」→「インストールされているアプリ」で
+  AD-6 をアンインストールします。音色と設定は残ります。
+- zip から入れたとき: C:\Program Files\Common Files\VST3\Etudes ouvertes の「AD-6.vst3」フォルダーと、
+  置いた AD-6.exe を削除します。
 設定も消すときは、次のフォルダーも削除します。
   %APPDATA%\Etudes ouvertes\AD-6
   %APPDATA%\AD-6（Standalone 版の音の出力と MIDI の設定）
@@ -108,16 +120,24 @@ and the same phase modulation as the DX7 (Digital). It can also load DX7 voice f
 ■ Requirements
 - Windows 10 / 11 (64-bit)
 - A DAW that hosts VST3 plug-ins (Reaper, Ableton Live, Cubase, FL Studio, Bitwig, etc.)
-  Without a DAW, you can play it on its own with the included Standalone version (AD-6.exe).
+  Without a DAW, you can play it on its own with the Standalone version (AD-6.exe).
 - A MIDI keyboard (optional; you can also play with the on-screen keyboard or your computer keyboard)
 
-■ Installation
+■ Installation (installer: AD-6-@VERSION@-win64-setup.exe)
+1. Close your DAW.
+2. Open the installer and follow the steps. You can install only the VST3 plug-in or only the Standalone version.
+   If Windows shows a warning, see "Windows warnings" below.
+3. Start your DAW and let it rescan plug-ins (some DAWs need a manual "rescan").
+   It appears as an instrument: "AD-6" by "Etudes ouvertes".
+The Standalone version and the manual are in the Start menu under "Etudes ouvertes".
+Install a new version over the old one.
+
+■ Installation (zip: AD-6-@VERSION@-win64.zip)
 Before extracting the zip, right-click it -> Properties -> on the General tab, tick "Unblock" next to
 "Security" at the bottom -> OK (if there is no such option, skip this step).
-This stops Windows from warning you when you start the Standalone version (see "Standalone warning" below).
 
 VST3 plug-in:
-1. Extract the zip.
+1. Close your DAW and extract the zip.
 2. Copy the "Etudes ouvertes" folder inside "VST3", with its contents, into the folder below
    (allow administrator access if asked).
      C:\Program Files\Common Files\VST3
@@ -125,15 +145,16 @@ VST3 plug-in:
      C:\Program Files\Common Files\VST3\Etudes ouvertes\AD-6.vst3
    "AD-6.vst3" is a folder. It contains a file with the same name; this is the standard VST3 layout,
    so keep the folder as it is.
-3. Start your DAW and let it rescan plug-ins (some DAWs need a manual "rescan").
-   It appears as an instrument: "AD-6" by "Etudes ouvertes".
+3. Start your DAW and let it rescan plug-ins.
 
 Standalone version:
 - Put AD-6.exe from the "Standalone" folder anywhere you like and run it.
-- Choose the audio output and MIDI input under "Options" -> "Audio/MIDI Settings..." at the top left of the window.
+
+■ Audio output and MIDI (Standalone)
+Choose them under "Options" -> "Audio/MIDI Settings..." at the top left of the window.
 
 ■ First launch
-The bundled voices (64) are written to the "Factory" folder here:
+The bundled voices (80) are written to the "Factory" folder here:
   Documents\Etudes ouvertes\AD-6\Voices\Factory
 Pick and play them on the "Library" page.
 
@@ -149,17 +170,18 @@ Pick and play them on the "Library" page.
   - Ctrl+Z / Ctrl+Y: undo / redo
   - Esc: close the open dialog
 
-■ Standalone warning
+■ Windows warnings
 AD-6 is distributed free by an individual and is not code-signed.
-Starting the Standalone version may show "Windows protected your PC".
-Click "More info" -> "Run anyway" to start it.
-(If you used "Unblock" as described at the start of "Installation", this warning does not appear.)
-The source code is public on GitHub (see "Source code and contact" below).
+When you open the installer or the Standalone version, Windows may show "Windows protected your PC",
+and the administrator prompt may show "Unknown publisher".
+If you downloaded it from the GitHub page under "Source code and contact", click "More info" -> "Run anyway".
+With Windows 11 Smart App Control turned on, it may not open, or your DAW may be unable to load the plug-in.
 
 ■ Uninstalling
-- VST3: delete the "AD-6.vst3" folder from C:\Program Files\Common Files\VST3\Etudes ouvertes
-  (you may also delete the Etudes ouvertes folder if it is empty).
-- Standalone: delete AD-6.exe.
+- If you used the installer: uninstall AD-6 in Windows Settings -> Apps -> Installed apps.
+  Your voices and settings are kept.
+- If you used the zip: delete the "AD-6.vst3" folder from
+  C:\Program Files\Common Files\VST3\Etudes ouvertes, and delete AD-6.exe.
 To remove the settings too, delete these folders:
   %APPDATA%\Etudes ouvertes\AD-6
   %APPDATA%\AD-6 (audio and MIDI settings of the Standalone version)

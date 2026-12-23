@@ -1,24 +1,39 @@
 # リリース前の確認（手作業）
 
 自動の検査（DiapasonRender のテスト、`scripts\validate.ps1` の pluginval）では確かめられない、DAW と Standalone での確認です。
-配布用の zip（`scripts\package.ps1` で作る `dist\AD-6-<版>-win64.zip`）から入れて確かめます。
+`scripts\package.ps1` で作る `dist\AD-6-<版>-win64-setup.exe` と `dist\AD-6-<版>-win64.zip` で確かめます。
 
-## 確認用の zip の準備
+## 確認用のファイルの準備
 
-ローカルで作った zip には、ネットから落としたファイルに付く印（Mark of the Web）がないため、「許可する」の欄や Standalone 版の警告を確かめられません。GitHub から落とした zip を使います。
+手元で作ったファイルには、ネットから落としたファイルに付く印（Mark of the Web）がないため、Windows の警告を確かめられません。警告の確認には、GitHub から落としたものを使います。
 
-1. GitHub の Releases で「Draft a new release」を開き、タグ（`v<版>`）と題を入れ、`dist\AD-6-<版>-win64.zip` を上げて「Save draft」で下書きのまま保存します（公開はしない）
-2. ログインしたブラウザーで、下書きの Release から zip を落とします。2 つ用意します（2 回落とすか、エクスプローラーでコピーする）
-   - A: 「許可する」にしてから展開する（「入れる」の確認に使う）
-   - B: そのまま展開する（「Standalone」の警告の確認に使う）
-3. 確認の後で zip を作り直したときは、下書きの zip を差し替えて落とし直します
+1. GitHub の Releases で「Draft a new release」を開き、タグ（`v<版>`）と題を入れ、setup.exe と zip を上げて「Save draft」で下書きのまま保存する（公開はしない）
+2. ログインしたブラウザーで、下書きの Release から落とす
+3. 確認の後で作り直したときは、下書きのファイルを差し替えて落とし直す
 
-## 入れる
+## インストーラー
 
-- [ ] zip A のプロパティの「全般」タブに「セキュリティ」欄と「許可する」がある。「許可する」にしてから展開し、README のとおりに VST3 を入れられる
+- [ ] 落とした setup.exe で警告が出て、「詳細情報 → 実行」で開ける
+- [ ] 日本語の Windows で日本語、英語の Windows で英語の画面になる
+- [ ] 両方を入れると、`C:\Program Files\Common Files\VST3\Etudes ouvertes\AD-6.vst3` と、スタートメニューの「Etudes ouvertes」に AD-6 とマニュアルが入る
+- [ ] VST3 だけ、Standalone だけでも入れられる
+- [ ] 最後の「AD-6 を実行する」で起動し、音色が自分の「ドキュメント」に書き出される
+- [ ] DAW で AD-6 を開いたまま入れ直すと「AD-6 が使われています」と出て、DAW を閉じて「再試行」で進める。「キャンセル」では何も変わらない
+- [ ] 上から入れ直せて、「インストールされているアプリ」に AD-6 が 1 つだけ出る
+- [ ] ウイルス対策ソフトが動いている PC で、DAW と AD-6 を閉じていれば、上書きとアンインストールが「使われています」で止まらない
+- [ ] アンインストールで VST3・Standalone・スタートメニューが消え、音色と設定、同じフォルダーのほかのプラグイン（DF-8 など）は残る
+- [ ] zip から入れた 1.0.0 の上に入れても、VST3 が 1 つだけになり、新しい版で開く
+
+## zip
+
+- [ ] プロパティの「セキュリティ」欄を「許可する」にしてから展開し、README.txt のとおりに VST3 を入れられる。AD-6.exe が警告なしで起動する
+- [ ] 「許可する」をせずに展開した AD-6.exe では警告が出て、「詳細情報 → 実行」で起動できる
+
+## 入れた後
+
 - [ ] DAW の再スキャンで、「Etudes ouvertes」の「AD-6」がインストゥルメントとして出る
 - [ ] About の版が正しく、形式（VST3 / Standalone）が合っている。リンクがブラウザーで開き、「開く」で音色のフォルダーが開く
-- [ ] Standalone の AD-6.exe（エクスプローラーとタスクバー）に Études ouvertes のアイコンが出る
+- [ ] インストーラーと Standalone の AD-6.exe（エクスプローラーとタスクバー）に Études ouvertes のアイコンが出る
 
 ## REAPER（ほかの DAW でも同じ項目）
 
@@ -60,8 +75,6 @@
 
 ## Standalone
 
-- [ ] zip B（「許可する」をしていない）から展開した AD-6.exe で警告が出て、「詳細情報 → 実行」で起動できる
-- [ ] zip A から展開した AD-6.exe では警告が出ない
 - [ ] 起動した直後から、クリックせずに PC キーボードで鳴る
 - [ ] AD-6.exe と AD-6.vst3 が、追加の Visual C++ ランタイムの DLL（`MSVCP140.dll`・`VCRUNTIME140.dll` など）を必要としない（`scripts\package.ps1` が確かめ、必要なら止まる。`dumpbin /dependents` でも見られる）。機会があれば、ランタイムの入っていない PC でも起動を試す
 - [ ] Options → Audio/MIDI Settings で出力と MIDI 入力を選んで鳴る

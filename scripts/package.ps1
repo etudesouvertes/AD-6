@@ -1,8 +1,11 @@
-﻿# AD-6（開発の名前は Diapason）の配布用 zip を作る（VST3 と Standalone）。
-# Release でビルドし、マニュアルの HTML を作り、dist\AD-6 <版>\ に集めて dist\AD-6-<版>-win64.zip にまとめる。
+﻿# AD-6（開発の名前は Diapason）の配布物（インストーラーと zip）を作る。
+# Release でビルドし、マニュアルの HTML を作り、dist\AD-6 <版>\ に集めて、次の 2 つにまとめる。
+#   dist\AD-6-<版>-win64-setup.exe   インストーラー（Packaging\AD-6.iss）
+#   dist\AD-6-<版>-win64.zip         手で入れる人向け
 # 版は CMakeLists.txt の project(Diapason VERSION ...) から取る。
 # 使い方: powershell -ExecutionPolicy Bypass -File scripts\package.ps1
-# 必要なもの: build フォルダー（CMake で構成済み）、Visual Studio の CMake、Python、pandoc
+# 必要なもの: build フォルダー（CMake で構成済み）、Visual Studio の CMake、Python、pandoc、
+#             Inno Setup 6（winget install JRSoftware.InnoSetup）
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $root
@@ -30,6 +33,9 @@ if (-not $cmake) { throw "cmake.exe not found" }
 if (-not (Test-Path "build\CMakeCache.txt")) { throw "build folder is not configured (run CMake first)" }
 
 if (-not (Get-Command pandoc -ErrorAction SilentlyContinue)) { throw "pandoc not found" }  # ビルドのあとで止まらないように
+$iscc = @("$env:LOCALAPPDATA\Programs", ${env:ProgramFiles(x86)}, $env:ProgramFiles) |
+    ForEach-Object { Join-Path $_ "Inno Setup 6\ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $iscc) { throw "Inno Setup 6 not found: winget install JRSoftware.InnoSetup" }
 
 # ビルド
 & $cmake --build build --config Release --target Diapason_VST3 Diapason_Standalone
@@ -95,6 +101,11 @@ foreach ($name in $licences.Keys) {
 }
 Write-Doc "THIRD-PARTY.txt" ($thirdParty + "`n")
 
+# インストーラー
+& $iscc /Qp "/DAppVersion=$version" "/DStage=$stageFull" "/O$root\dist" "Packaging\AD-6.iss"
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+$setup = "dist\AD-6-$version-win64-setup.exe"
+
 # zip。展開すると「AD-6 <版>」のフォルダーが 1 つできるようにする。
 # Windows PowerShell 5.1 の Compress-Archive は区切りを \ で書く（zip の決まりは /）ので、.NET で 1 ファイルずつ入れる。
 # 名前は UTF-8 で書く（マニュアルの名前の「日本語」が化けないように）
@@ -109,5 +120,8 @@ try {
     }
 }
 finally { $archive.Dispose() }
-Write-Host "Created $zip ($([math]::Round((Get-Item $zip).Length / 1MB, 1)) MB)"
 Get-ChildItem $stageFull -Recurse -File | ForEach-Object { "  " + $_.FullName.Substring($stageFull.Length + 1) + "  (" + $_.Length + " bytes)" }
+foreach ($file in $setup, $zip) {
+    Write-Host "Created $file ($([math]::Round((Get-Item $file).Length / 1MB, 1)) MB)"
+    Write-Host "  SHA-256 $((Get-FileHash $file -Algorithm SHA256).Hash.ToLower())"
+}

@@ -26,17 +26,17 @@ A free and open-source six-operator FM synthesizer for Windows (VST3 / Standalon
 
 ### 動く環境
 - Windows 10 / 11（64 ビット）
-- VST3 プラグインを使える DAW（Reaper、Ableton Live、Cubase、FL Studio、Bitwig など）。DAW がなくても、同梱の Standalone 版で鳴らせます。
+- VST3 プラグインを使える DAW（Reaper、Ableton Live、Cubase、FL Studio、Bitwig など）。DAW がなくても、Standalone 版で鳴らせます。
 
 Mac には対応していません。
 
 ### 入れ方
-1. [配布ページ](https://github.com/etudesouvertes/AD-6/releases/latest)から `AD-6-<版>-win64.zip` を落とします。展開する前に、zip を右クリック →「プロパティ」→「全般」タブの下にある「セキュリティ」欄の「許可する」にチェックして「OK」を押してください（Standalone 版の起動時の警告が出なくなります。欄がなければ不要です）。
-2. 展開した「VST3」の中の「Etudes ouvertes」フォルダーを、中身ごと `C:\Program Files\Common Files\VST3` にコピーします（管理者の許可を求められたら許可してください）。
+1. [配布ページ](https://github.com/etudesouvertes/AD-6/releases/latest)から `AD-6-<版>-win64-setup.exe` を落とします。
+2. DAW を閉じてから開き、画面の案内に沿って進めます。VST3 プラグインと Standalone 版の、片方だけを入れることもできます。
 3. DAW を起動して、プラグインを探し直します。インストゥルメント（音源）の扱いで、「Etudes ouvertes」の「AD-6」として表示されます。
 
-Standalone 版は、「Standalone」の中の AD-6.exe を好きな場所に置いて起動します。
-詳しくは、zip の中の README.txt とマニュアル（HTML）をご覧ください。
+コード署名をしていないため、開くときに Windows の警告が出ることがあります。上の配布ページから落としたものであれば、「詳細情報」→「実行」で開けます。
+手で入れたいときは、同じページの `AD-6-<版>-win64.zip` を使います。入れ方は、中の README.txt をご覧ください。
 
 ### 不具合の報告と質問
 [Issues](https://github.com/etudesouvertes/AD-6/issues) にお願いします（GitHub のアカウントが要ります）。日本語でも英語でも構いません。個別のご質問への回答や、修正の時期はお約束できません。
@@ -44,7 +44,7 @@ Standalone 版は、「Standalone」の中の AD-6.exe を好きな場所に置�
 ### ライセンス
 AD-6 は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公開しているフリーソフトウェアです。無料で使え、改変・再配布もできます。改変したものを配るときは、同じ AGPLv3 でソースも公開してください。AD-6 で作った音や音色ファイルは、ご自由にお使いください。
 Études ouvertes のロゴ（[Resources/Icons](Resources/Icons/README.md)）は AGPLv3 の対象外です（© 2026 Études ouvertes. All rights reserved）。改変版を配るときは、ロゴを外すか差し替えてください。
-使っている部品（JUCE、VST3 SDK など）のライセンスは、zip の中の THIRD-PARTY.txt にあります。
+使っている部品（JUCE、VST3 SDK など）のライセンスは、同梱の THIRD-PARTY.txt にあります。
 
 ---
 
@@ -63,17 +63,17 @@ AD-6 は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公開し
 
 ### Requirements
 - Windows 10 / 11 (64-bit)
-- A DAW that hosts VST3 plug-ins (Reaper, Ableton Live, Cubase, FL Studio, Bitwig, ...). Without a DAW, use the included Standalone version.
+- A DAW that hosts VST3 plug-ins (Reaper, Ableton Live, Cubase, FL Studio, Bitwig, ...). Without a DAW, use the Standalone version.
 
 There is no Mac version.
 
 ### Installing
-1. Download `AD-6-<version>-win64.zip` from the [download page](https://github.com/etudesouvertes/AD-6/releases/latest). Before extracting it, right-click the zip → Properties → on the General tab, tick "Unblock" next to "Security" at the bottom and click OK (this avoids the warning when starting the Standalone version; if there is no such option, skip this step).
-2. Copy the "Etudes ouvertes" folder inside "VST3", with its contents, to `C:\Program Files\Common Files\VST3` (allow administrator access if asked).
+1. Download `AD-6-<version>-win64-setup.exe` from the [download page](https://github.com/etudesouvertes/AD-6/releases/latest).
+2. Close your DAW, open the file and follow the steps. You can install only the VST3 plug-in or only the Standalone version.
 3. Start your DAW and rescan plug-ins. AD-6 appears as an instrument from "Etudes ouvertes".
 
-For the Standalone version, put AD-6.exe from the "Standalone" folder anywhere you like and run it.
-See README.txt and the manual (HTML) in the zip for details.
+The release is not code-signed, so Windows may warn you when you open it. If you downloaded it from the page above, click "More info" → "Run anyway".
+To install by hand, use `AD-6-<version>-win64.zip` from the same page and follow the README.txt inside.
 
 ### Bugs and questions
 Please use [Issues](https://github.com/etudesouvertes/AD-6/issues) (a GitHub account is needed). English or Japanese is fine. Individual replies and the timing of fixes cannot be promised.
@@ -81,13 +81,13 @@ Please use [Issues](https://github.com/etudesouvertes/AD-6/issues) (a GitHub acc
 ### Licence
 AD-6 is free software released under the [GNU Affero General Public License v3](LICENSE) (AGPLv3). You may use it free of charge, and modify and redistribute it. If you distribute a modified version, publish its source code under the same AGPLv3. Sounds and voice files you make with AD-6 are yours to use freely.
 The Études ouvertes logo ([Resources/Icons](Resources/Icons/README.md)) is not covered by the AGPLv3 (© 2026 Études ouvertes. All rights reserved). Remove or replace it if you distribute a modified version.
-Licences of the components used (JUCE, VST3 SDK, etc.) are in THIRD-PARTY.txt in the zip.
+Licences of the components used (JUCE, VST3 SDK, etc.) are in the included THIRD-PARTY.txt.
 
 ---
 
 ## Building from source
 
-Requirements: Windows, Visual Studio 2026 with the C++ desktop workload (its bundled CMake is fine), Git. Python 3 and [pandoc](https://pandoc.org/) are needed only for the manual and the release package.
+Requirements: Windows, Visual Studio 2026 with the C++ desktop workload (its bundled CMake is fine), Git. Python 3 and [pandoc](https://pandoc.org/) are needed only for the manual and the release package, which also needs [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 
 ```
 git clone --recursive https://github.com/etudesouvertes/AD-6.git
@@ -105,7 +105,7 @@ The VST3 and Standalone builds are in `build\Diapason_artefacts\Release\`. JUCE 
 | pluginval | `powershell -ExecutionPolicy Bypass -File scripts\validate.ps1 [-Strictness 1-10]` |
 | Manual screenshots | `build\Release\DiapasonRender.exe --manual-shots docs\manual\images` (add `--lang-en` with `docs\manual\images\en`) |
 | Manual (HTML) | `python tools\build_manual.py` |
-| Release zip | `powershell -ExecutionPolicy Bypass -File scripts\package.ps1` |
+| Installer and release zip | `powershell -ExecutionPolicy Bypass -File scripts\package.ps1` |
 
 The CMake project, the code and the voice file format use the development name *Diapason* (for example `DiapasonProcessor`, `build\Diapason_artefacts`, `DiapasonRender.exe`); the product name is AD-6.
 
