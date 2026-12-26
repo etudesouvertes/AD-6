@@ -6342,6 +6342,10 @@ bool multiInstanceTest()
 //   <秒> set <id> <値>              … パラメーターを実際の値で設定
 //   <秒> ramp <id> <始め> <終わり> <長さ秒> … 一定の速さで動かす（ブロックごと）
 //   <秒> on <ノート> <ベロシティ> / <秒> off <ノート>
+//   <秒> page <番号>               … 画面のページ（DiapasonEditor::setPage の番号）
+//   <秒> scope3d <0/1>             … Scope ページを 3D で見るか
+//   <秒> keys <0/1>                … 1 なら Mini Scope の代わりに Mini Keyboard を出す
+//   <秒> snap <倍率>               … 画面の PNG の大きさ（1 = 幅 1200）
 //   <秒> end                       … 全体の長さ
 //   frames を渡すと、f0〜f1 秒の画面（Mini Keyboard を隠し、Mini Scope を出す）を fps ごとに PNG で保存する
 struct VideoFrames { juce::File dir; double t0 = 0, t1 = 0, fps = 30; };
@@ -6352,6 +6356,17 @@ bool renderVideoScript (DiapasonProcessor& fm, const juce::File& script, const j
     std::vector<ScopeView*> scopes;
     int frameNo = 0;
     double nextScope = 0.0;
+    int page = -1;            // 台本の page（なければ今のページのまま）
+    bool showKeys = false;    // 台本の keys
+    float snapScale = 1.0f;   // 台本の snap
+    auto applyView = [&]
+    {
+        auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
+        ed.setMiniKeyboardShown (showKeys);
+        ed.setMiniScopeShown (! showKeys);
+        if (page >= 0)
+            ed.setPage (page);
+    };
     auto captureUpTo = [&] (double tNow)
     {
         if (frames == nullptr)
@@ -6364,17 +6379,16 @@ bool renderVideoScript (DiapasonProcessor& fm, const juce::File& script, const j
             if (editor == nullptr)
             {
                 // 音色を読み込んだ後で画面を作る（名前やつまみが今の音色になる）
-                fm.miniKeyboardShown = false;
-                fm.miniScopeShown = true;
+                fm.miniKeyboardShown = showKeys;
+                fm.miniScopeShown = ! showKeys;
                 editor.reset (fm.createEditorIfNeeded());
                 auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
-                ed.setMiniKeyboardShown (false);
-                ed.setMiniScopeShown (true);
+                applyView();
                 ed.refreshForTest();
                 ed.tickForTest();
                 std::function<void (juce::Component&)> find = [&] (juce::Component& c)
                 {
-                    if (auto* s = dynamic_cast<ScopeView*> (&c); s != nullptr && s->isVisible())
+                    if (auto* s = dynamic_cast<ScopeView*> (&c))
                         scopes.push_back (s);
                     for (auto* child : c.getChildren())
                         find (*child);
@@ -6386,10 +6400,15 @@ bool renderVideoScript (DiapasonProcessor& fm, const juce::File& script, const j
             while (nextScope <= tf)  // スコープは本物と同じ 1 秒 20 回で更新
             {
                 for (auto* s : scopes)
-                    s->refreshForTest();
+                    if (s->isVisible())
+                        s->refreshForTest();
                 nextScope += 1.0 / 20.0;
             }
-            const auto img = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+            // タイマーは動かないので、つまみ・音色名・アルペジエーターの位置もここで合わせる
+            auto& ed = dynamic_cast<DiapasonEditor&> (*editor);
+            ed.tickForTest();
+            ed.getArpView().refreshForTest();
+            const auto img = editor->createComponentSnapshot (editor->getLocalBounds(), true, snapScale);
             auto png = frames->dir.getChildFile (juce::String::formatted ("frame_%05d.png", frameNo));
             png.deleteFile();
             if (auto os = png.createOutputStream())
@@ -6464,6 +6483,19 @@ bool renderVideoScript (DiapasonProcessor& fm, const juce::File& script, const j
             }
             else if (op == "set")
                 setReal (c.a[2], c.a[3].getFloatValue());
+            else if (op == "scope3d")
+                fm.scope3D = c.a[2].getIntValue() != 0;
+            else if (op == "snap")
+                snapScale = c.a[2].getFloatValue();
+            else if (op == "page" || op == "keys")
+            {
+                if (op == "page")
+                    page = c.a[2].getIntValue();
+                else
+                    showKeys = c.a[2].getIntValue() != 0;
+                if (editor != nullptr)
+                    applyView();
+            }
             else if (op == "ramp")
                 ramps.push_back ({ c.a[2], c.t, c.a[5].getDoubleValue(), c.a[3].getFloatValue(), c.a[4].getFloatValue() });
             else if (op == "on")
