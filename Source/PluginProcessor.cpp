@@ -98,6 +98,19 @@ DiapasonProcessor::DiapasonProcessor()
         synth.addVoice (new FMVoice (voiceParams, synth.getFeed(), i));
     synth.addSound (new FMSound());
     setCurrentVoice ({}, {}, false);
+
+    // 画面の鍵盤への最初の知らせで、JUCE がメモリを確保する。音を作る側で起きないよう、ここで済ませておく
+    struct : juce::MidiKeyboardState::Listener
+    {
+        void handleNoteOn (juce::MidiKeyboardState*, int, int, float) override {}
+        void handleNoteOff (juce::MidiKeyboardState*, int, int, float) override {}
+    } listener;
+    keyboardState.addListener (&listener);
+    keyboardState.processNextMidiEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 1));
+    keyboardState.processNextMidiEvent (juce::MidiMessage::noteOff (1, 60));
+    keyboardState.removeListener (&listener);
+
+    startTimer (20);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout DiapasonProcessor::createLayout()
@@ -670,12 +683,11 @@ void DiapasonProcessor::setCurrentProgram (int index)
         applyProgram (index);
     else
     {
-        pendingProgram = index;  // 音を出す処理などから呼ばれたときは、メッセージスレッドで読み込む
-        triggerAsyncUpdate();
+        pendingProgram = index;  // 音を出す処理などから呼ばれたときは、メッセージスレッドで読み込む（timerCallback）
     }
 }
 
-void DiapasonProcessor::handleAsyncUpdate()
+void DiapasonProcessor::applyPending()
 {
     if (const int mpe = pendingMpe.exchange (-1); mpe >= 0)
         setParam ("mpe", (float) mpe);
@@ -853,6 +865,7 @@ void DiapasonProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         keys.reset();
     arpStepShown = -1;
     arpMidi.ensureSize (8192);
+    shortMidi.ensureSize (8192);
     outGainStep = (float) (1.0 / (0.01 * sampleRate));  // 10 ms
 }
 
@@ -948,9 +961,22 @@ bool DiapasonProcessor::isBusesLayoutSupported (const BusesLayout& layouts) cons
 void DiapasonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) { process (buffer, midi, false); }
 void DiapasonProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) { process (buffer, midi, true); }
 
-void DiapasonProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, bool bypassed)
+// 3 バイトより長いメッセージ（SysEx）を除く。AD-6 は使わないが、JUCE が読むたびにメモリを確保して複製してしまう
+juce::MidiBuffer& DiapasonProcessor::withoutLongMessages (juce::MidiBuffer& midi)
+{
+    if (std::none_of (midi.begin(), midi.end(), [] (const auto& meta) { return meta.numBytes > 3; }))
+        return midi;
+    shortMidi.clear();
+    for (const auto meta : midi)
+        if (meta.numBytes <= 3)
+            shortMidi.addEvent (meta.data, meta.numBytes, meta.samplePosition);
+    return shortMidi;
+}
+
+void DiapasonProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& hostMidi, bool bypassed)
 {
     juce::ScopedNoDenormals noDenormals;
+    auto& midi = withoutLongMessages (hostMidi);
     buffer.clear();
     // MIDI のプログラムチェンジ: 読み込みはメッセージスレッドで
     for (const auto meta : midi)
@@ -958,7 +984,6 @@ void DiapasonProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         if (meta.numBytes >= 2 && (meta.data[0] & 0xf0) == 0xc0 && (int) meta.data[1] < getNumPrograms())
         {
             pendingProgram = (int) meta.data[1];
-            triggerAsyncUpdate();
         }
         // MPE の設定のメッセージ（MCM）: チャンネル 1 の RPN 6 のデータ。1 音ずつ用チャンネルの数が 0 なら Off、それ以外は On
         if (meta.numBytes >= 3 && (meta.data[0] & 0xf0) == 0xb0)
@@ -970,10 +995,7 @@ void DiapasonProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             else if (cc == 100)
                 rpnLsb[ch] = value;
             else if (cc == 6 && ch == 1 && rpnMsb[ch] == 0 && rpnLsb[ch] == 6)
-            {
                 pendingMpe = value > 0 ? 1 : 0;
-                triggerAsyncUpdate();
-            }
         }
     }
     keyboardState.processNextMidiBuffer (midi, 0, buffer.getNumSamples(), true);
@@ -1332,8 +1354,8 @@ void DiapasonProcessor::setStateInformation (const void* data, int sizeInBytes)
             if (state.hasProperty ("uiScale"))
                 uiScale = (float) state.getProperty ("uiScale");
             // 番号だけ戻す（音は保存した値のまま）。後回しの切り替えは取り消す
-            cancelPendingUpdate();
             pendingProgram = -1;
+            pendingMpe = -1;
             currentProgram = juce::jlimit (0, getNumPrograms() - 1, (int) state.getProperty ("factoryProgram", 0));
             {
                 juce::String tuningError;
@@ -1404,7 +1426,7 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 // 元に戻す / やり直し
 DiapasonProcessor::~DiapasonProcessor()
 {
-    cancelPendingUpdate();
+    stopTimer();
     for (auto* p : getParameters())
         p->removeListener (this);
 }

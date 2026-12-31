@@ -100,7 +100,7 @@ The VST3 and Standalone builds are in `build\Diapason_artefacts\Release\`. JUCE 
 
 | Task | Command |
 |---|---|
-| Tests (DiapasonRender) | `build\Release\DiapasonRender.exe --voice <out>`, `--library <out>`, `--lang-switch <out>`, `--review` |
+| Tests (DiapasonRender) | `build\Release\DiapasonRender.exe --voice <out>`, `--library <out>`, `--lang-switch <out>`, `--review`, `--realtime` (no memory allocation while processing audio) |
 | CPU benchmark | `build\Release\DiapasonRender.exe --bench` |
 | pluginval | `powershell -ExecutionPolicy Bypass -File scripts\validate.ps1 [-Strictness 1-10]` |
 | Manual screenshots | `build\Release\DiapasonRender.exe --manual-shots docs\manual\images` (add `--lang-en` with `docs\manual\images\en`) |

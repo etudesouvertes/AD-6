@@ -10,6 +10,7 @@
 //   DiapasonRender.exe --scope <出力フォルダ> [file.syx 音色番号 ノート,...] … Scope ページの画面（押鍵したまま）
 //   --syx の最後に --as-digital を付けると、音色をすべて Digital のオペレーターで鳴らす
 //   DiapasonRender.exe --review                                 … レビューで見つかった不具合の再現テスト
+//   DiapasonRender.exe --realtime                               … 音声処理の中でメモリを確保・解放しないかの検査
 //   DiapasonRender.exe --arp <出力フォルダ>                     … アルペジエーターと、Scope の 3D の検査
 //   DiapasonRender.exe --voice <出力フォルダ>                   … 音色ファイル（.hfm）の検査
 //   DiapasonRender.exe --library <出力フォルダ>                 … ライブラリー（一覧・絞り込み・Library ページ）の検査
@@ -26,6 +27,7 @@
 #include "../Source/FactoryVoices.h"
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
+bool realtimeTest();  // RealtimeTest.cpp
 
 namespace
 {
@@ -6742,6 +6744,13 @@ int main (int argc, char** argv)
     if (argc >= 2 && juce::String (argv[1]) == "--review")
     {
         const bool ok = reviewTest (fm) & hostTest() & multiInstanceTest() & aboutTest (fm);
+        std::cout << (ok ? "OK" : "NG") << "\n";
+        return ok ? 0 : 1;
+    }
+
+    if (argc >= 2 && juce::String (argv[1]) == "--realtime")
+    {
+        const bool ok = realtimeTest();
         std::cout << (ok ? "OK" : "NG") << "\n";
         return ok ? 0 : 1;
     }

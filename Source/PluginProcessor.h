@@ -14,7 +14,7 @@
 
 class DiapasonProcessor final : public juce::AudioProcessor,
                                 private juce::AudioProcessorParameter::Listener,
-                                private juce::AsyncUpdater
+                                private juce::Timer
 {
 public:
     DiapasonProcessor();
@@ -46,7 +46,7 @@ public:
     void setCurrentProgram (int index) override;
     const juce::String getProgramName (int index) override;
     void changeProgramName (int, const juce::String&) override {}
-    void applyPendingProgram() { handleUpdateNowIfNeeded(); }  // 検査用: 後回しにした切り替え（プログラム・MCM の MPE）をすぐ行う
+    void applyPendingProgram() { applyPending(); }  // 検査用: 後回しにした切り替え（プログラム・MCM の MPE）をすぐ行う
 
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
@@ -237,7 +237,11 @@ private:
     std::array<int, 17> rpnMsb {}, rpnLsb {};  // チャンネルごとに選んでいる RPN（MCM を見分ける）
     void loadFactoryPrograms();
     void applyProgram (int index);
-    void handleAsyncUpdate() override;
+    // 音を作る側から頼まれた切り替えを、メッセージスレッドで行う。triggerAsyncUpdate は音を作る側でメモリを確保するので、こちらから見に行く
+    void timerCallback() override { applyPending(); }
+    void applyPending();
+    juce::MidiBuffer& withoutLongMessages (juce::MidiBuffer& midi);
+    juce::MidiBuffer shortMidi;  // 長いメッセージ（SysEx）を除いた MIDI
     std::vector<float> currentVoiceValues() const;  // 音色に含むパラメーターの 0〜1 の値
     juce::CriticalSection voiceLock;
     VoiceFile::Info voiceInfo;

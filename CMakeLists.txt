@@ -83,9 +83,11 @@ target_link_libraries(Diapason
 # 確認用: 全プリセットをオフラインで鳴らしてWAVに書き出すツール
 option(DIAPASON_BUILD_TOOLS "Build offline render tool" ON)
 if(DIAPASON_BUILD_TOOLS)
-    add_executable(DiapasonRender tools/RenderPresets.cpp)
+    add_executable(DiapasonRender tools/RenderPresets.cpp tools/RealtimeTest.cpp tools/AllocationWatch.cpp)
     target_link_libraries(DiapasonRender PRIVATE Diapason juce::juce_audio_formats)
     if(MSVC)
         target_compile_options(DiapasonRender PRIVATE /utf-8)
+        # --realtime が、見つけた所を関数の名前で示せるように PDB を作る
+        target_link_options(DiapasonRender PRIVATE /DEBUG /OPT:REF /OPT:NOICF)
     endif()
 endif()
