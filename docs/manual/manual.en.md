@@ -508,5 +508,6 @@ Please post them in the Issues of https://github.com/etudesouvertes/AD-6.
 
 ## Appendix B. Version history
 
+- 1.1.1: fixes for work during playback that could cause dropouts (on MIDI program changes, MPE configuration messages, SysEx and the like)
 - 1.1.0: installer, arpeggiator, 3D view in the Scope, 16 arpeggiator voices; fixes, including five PC keyboard keys that did not play
 - 1.0.0: first public release
