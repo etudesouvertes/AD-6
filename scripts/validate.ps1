@@ -5,7 +5,7 @@ param(
     [ValidateSet("debug", "release")]
     [string]$Config = "release",
     [ValidateRange(1, 10)]
-    [int]$Strictness = 5
+    [int]$Strictness = 10
 )
 $ErrorActionPreference = "Stop"
 
@@ -28,7 +28,12 @@ New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 
 # pluginval は画面を持つアプリとして作られているので、そのまま起動すると PowerShell は終わりを待たず、出力も捨ててしまう。
 # 出力をパイプで受け取ると、終わるまで待って表示する。結果は logs にも残す
-& $pluginval --strictness-level $Strictness --output-dir $logDir --validate $plugin 2>&1 | ForEach-Object { "$_" }
+# Steinberg の VST3 validator (VST3 SDK で組む) が build\tools\pluginval\validator.exe にあれば一緒に走らせる
+# 順番と乱数を変えて 3 回: 1 回だけでは見つからない不具合がある（BZ-16 で実際にあった）
+$extra = @("--repeat", "3", "--randomise")
+$validator = Join-Path $toolDir "validator.exe"
+if (Test-Path $validator) { $extra += @("--vst3validator", $validator) } else { Write-Host "validator.exe not found: the VST3 validator is skipped" }
+& $pluginval --strictness-level $Strictness @extra --output-dir $logDir --validate $plugin 2>&1 | ForEach-Object { "$_" }
 $code = $LASTEXITCODE
 Write-Host ""
 Write-Host ("AD-6.vst3 (strictness {0}): {1}" -f $Strictness, $(if ($code -eq 0) { "passed" } else { "FAILED" }))
