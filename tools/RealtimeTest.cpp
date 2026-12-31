@@ -308,6 +308,11 @@ bool realtimeTest()
                if (b % 20 == 15) midi.addEvent (Midi::controllerEvent (1, b / 20 % 3 == 0 ? 120 : b / 20 % 3 == 1 ? 121 : 123, 0), 40);
            } });
     add ({ .name = "DAW bypass on / off", .setup = allFx, .bypass = true });
+    add ({ .name = "host stops processing (reset)", .setup = allFx, .each = [] (auto& fm, int b, auto& midi, auto& rng)
+           {
+               if (b % 40 == 0) { set (fm, "arpOn", (float) (b / 40 % 2)); fm.reset(); }
+               play (fm, b, midi, rng);
+           } });
     add ({ .name = "editor open", .editor = true });
     add ({ .name = "keys played on the screen", .onMessageThread = [] (auto& fm, int round)
            {

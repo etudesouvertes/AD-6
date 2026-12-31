@@ -973,9 +973,28 @@ juce::MidiBuffer& DiapasonProcessor::withoutLongMessages (juce::MidiBuffer& midi
     return shortMidi;
 }
 
+void DiapasonProcessor::silenceAll()
+{
+    synth.silence();
+    arp.releaseAll ([] (int, bool, int, float, int) {});
+    for (auto& keys : directKeys)
+        keys.reset();
+    fxChain.clear();
+    oversampling->reset();
+}
+
 void DiapasonProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& hostMidi, bool bypassed)
 {
     juce::ScopedNoDenormals noDenormals;
+    // ホストが処理を止めた（REAPER で FX のチェックを外したときなど）。止まっている間に離した鍵は知らされず、鳴り続けてしまうので、
+    // 鍵とペダルを離したことにする。Latch の和音は残す（REAPER は再生を始めるときにも呼ぶので、並びが止まらないように）
+    if (stopRequested.exchange (false))
+    {
+        silenceAll();
+        keyboardState.reset();
+        arp.releaseKeys();
+        arpPedal.fill (false);
+    }
     auto& midi = withoutLongMessages (hostMidi);
     buffer.clear();
     // MIDI のプログラムチェンジ: 読み込みはメッセージスレッドで
@@ -1101,14 +1120,7 @@ void DiapasonProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 buffer.getWritePointer (ch)[i] *= outGain;
         }
         if (outGain <= 0.0f)
-        {
-            synth.silence();
-            arp.releaseAll ([] (int, bool, int, float, int) {});
-            for (auto& keys : directKeys)
-                keys.reset();
-            fxChain.clear();
-            oversampling->reset();
-        }
+            silenceAll();
     }
 
     if (buffer.getNumChannels() > 0)

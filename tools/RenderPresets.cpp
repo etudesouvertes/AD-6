@@ -5476,6 +5476,31 @@ bool hostTest()
         report ("バイパス: 入れたときにプチッと鳴らない", sw < normal * 1.3f, juce::String (sw / normal, 2));
     }
 
+    // 1b) ホストが処理を止めている間（REAPER で FX のチェックを外したときなど。processBlock は呼ばれず、reset だけが来る）に
+    //     離した鍵とペダルは、戻したときに残らない。次の音は鳴る
+    for (const bool pedal : { false, true })
+    {
+        auto proc = make();
+        juce::AudioBuffer<float> all (2, 80 * kBlock), buf (2, kBlock);
+        for (int b = 0; b < 80; ++b)
+        {
+            juce::MidiBuffer midi;
+            if (b == 0 && pedal) midi.addEvent (juce::MidiMessage::controllerEvent (1, 64, 127), 0);
+            if (b == 0)  midi.addEvent (on (69), 0);
+            if (b == 20) proc->reset();  // ここで止まり、離した知らせは届かない
+            if (b == 50) midi.addEvent (on (69), 0);
+            if (b == 55) midi.addEvent (off (69), 0);
+            buf.clear();
+            proc->processBlock (buf, midi);
+            for (int ch = 0; ch < 2; ++ch)
+                all.copyFrom (ch, b * kBlock, buf, ch, 0, kBlock);
+        }
+        const float before = peak (all, 10, 10), after = peak (all, 21, 28), next = peak (all, 51, 4), end = peak (all, 75, 5);
+        report (pedal ? "ホストが止めた間に離した鍵とペダルが残らない" : "ホストが止めた間に離した鍵が残らない",
+                before > 0.05f && after < 1.0e-4f && next > 0.05f && end < 0.01f,
+                juce::String (before, 4) + " / " + juce::String (after, 5) + " / " + juce::String (next, 4) + " / " + juce::String (end, 5));
+    }
+
     // 2) 鍵とペダルを押したまま準備し直しても、鳴り続けない
     {
         auto proc = make();
@@ -5964,6 +5989,17 @@ bool arpTest (const juce::File& outDir)
                 if (b >= 145) after = juce::jmax (after, buf.getMagnitude (0, kBlock));
             }
             report (releaseIt ? U ("バイパス: あいだに離した鍵は残らない") : U ("バイパス: 押さえていた鍵は続く"), stopped == 0.0f && (after > 0.02f) != releaseIt, juce::String (after, 4));
+        }
+        // ホストが処理を止めたとき（reset）: 鍵は離したことになり、Latch の並びは続く（REAPER は再生を始めるときにも呼ぶ）
+        for (const bool latch : { false, true })
+        {
+            auto proc = make();
+            auto& fm = get (proc);
+            setParamValue (fm, "arpOn", 1.0f);
+            setParamValue (fm, "arpLatch", latch ? 1.0f : 0.0f);
+            const auto a = runMidi (fm, { { 0, 0, on (60) } }, 240, [&] (int b) { if (b == 100) fm.reset(); });
+            const float before = a.getMagnitude (60 * kBlock, 40 * kBlock), after = a.getMagnitude (110 * kBlock, 130 * kBlock);
+            report (latch ? U ("ホストが止めたとき: Latch の並びは続く") : U ("ホストが止めたとき: 押さえていた鍵は残らない"), before > 0.02f && (after > 0.02f) == latch, juce::String (after, 5));
         }
         // 準備し直しで、Latch の並びも忘れる
         auto proc = make();

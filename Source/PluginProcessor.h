@@ -22,6 +22,7 @@ public:
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
+    void reset() override { stopRequested = true; }  // ホストが処理を止めた。片付けは次に音を作るときに（どのスレッドから呼ばれてもよいように）
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -126,6 +127,8 @@ public:
 
 private:
     void process (juce::AudioBuffer<float>&, juce::MidiBuffer&, bool bypassed);
+    void silenceAll();  // 音・余韻・押さえている鍵をなくす（音を作る側から呼ぶ）
+    std::atomic<bool> stopRequested { false };
     float outGain = 1.0f, outGainStep = 0.01f;  // バイパスのフェード（0 で止まっている）
     void setParam (const juce::String& id, float value);
     void resetToDefaults();
