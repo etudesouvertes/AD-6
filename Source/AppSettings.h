@@ -2,7 +2,9 @@
 
 #include <juce_core/juce_core.h>
 
-// アプリの設定（音色とは別。%APPDATA%\Etudes ouvertes\AD-6\settings.json、UTF-8 の JSON）
+// アプリの設定（音色とは別。UTF-8 の JSON）
+//   Windows: %APPDATA%\Etudes ouvertes\AD-6\settings.json
+//   Mac:     ~/Library/Application Support/Etudes ouvertes/AD-6/settings.json
 //   知らないキーは残したまま書き換える
 namespace AppSettings
 {
@@ -17,8 +19,11 @@ inline juce::File file()
 {
     if (fileOverride() != juce::File())
         return fileOverride();
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-        .getChildFile ("Etudes ouvertes").getChildFile ("AD-6").getChildFile ("settings.json");
+    auto root = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory);
+   #if JUCE_MAC
+    root = root.getChildFile ("Application Support");  // JUCE は ~/Library を返す
+   #endif
+    return root.getChildFile ("Etudes ouvertes").getChildFile ("AD-6").getChildFile ("settings.json");
 }
 
 inline juce::var read()

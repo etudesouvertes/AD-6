@@ -433,9 +433,9 @@ void DiapasonEditor::applyLanguage()
     shownLangVersion = Lang::version();
 
     initButton.setTooltip (tr ("音色を初期状態に戻す", "Reset to the initial voice"));
-    undoButton.setTooltip (tr ("元に戻す（Ctrl+Z）。つまみの操作、音色の読み込み・Init・.syx の音色の切り替え",
-                               "Undo (Ctrl+Z): knob changes, loading a voice, Init, choosing a .syx voice"));
-    redoButton.setTooltip (tr ("やり直し（Ctrl+Y / Ctrl+Shift+Z）", "Redo (Ctrl+Y / Ctrl+Shift+Z)"));
+    undoButton.setTooltip (Lang::forThisSystem (tr ("元に戻す（Ctrl+Z）。つまみの操作、音色の読み込み・Init・.syx の音色の切り替え",
+                               "Undo (Ctrl+Z): knob changes, loading a voice, Init, choosing a .syx voice")));
+    redoButton.setTooltip (Lang::forThisSystem (tr ("やり直し（Ctrl+Y / Ctrl+Shift+Z）", "Redo (Ctrl+Y / Ctrl+Shift+Z)")));
     openVoiceButton.setTooltip (tr ("音色ファイル（.hfm）を開く", "Open a voice file (.hfm)"));
     saveVoiceButton.setTooltip (tr ("開いている音色ファイルに上書き保存", "Overwrite the open voice file"));
     saveVoiceAsButton.setTooltip (tr ("名前・カテゴリー・タグを付けて保存", "Save with a name, category and tags"));

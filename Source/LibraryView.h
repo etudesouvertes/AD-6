@@ -142,7 +142,7 @@ public:
         rescanButton.setButtonText (tr ("再読込", "Rescan"));
         changeFolderButton.setButtonText (tr ("フォルダーを変更", "Change Folder"));
         changeFolderButton.setTooltip (tr ("音色のフォルダーを選ぶ、または既定の場所に戻す", "Choose the voice folder, or go back to the default"));
-        rescanButton.setTooltip (tr ("フォルダーを読み直す（エクスプローラーで動かした分を反映）", "Read the folder again (picks up changes made in Explorer)"));
+        rescanButton.setTooltip (Lang::forThisSystem (tr ("フォルダーを読み直す（エクスプローラーで動かした分を反映）", "Read the folder again (picks up changes made in Explorer)")));
         organizeButton.setButtonText (tr ("整理", "Organize"));
         organizeButton.setTooltip (tr ("2 列の整理画面へ（バンク間の移動・コピー、タグの一括設定、タグ候補の管理）",
                                        "Two-column organizer: move or copy between banks, set tags in bulk, manage tag list"));

@@ -4126,6 +4126,18 @@ bool voiceFolderTest (DiapasonProcessor& fm, const juce::File& outDir)
     fm.editorBeingDeleted (editor.get());
     editor.reset();
     AppSettings::fileOverride() = juce::File();
+    {
+        // 設定の場所と、キーやアプリの名前が、この OS のものになっている
+        const auto path = AppSettings::file().getFullPathName().replaceCharacter ('\\', '/');
+        const auto words = Lang::forThisSystem (U ("Ctrl+Z / Explorer / エクスプローラー"));
+       #if JUCE_MAC
+        report (U ("設定の場所"), path.endsWith ("/Library/Application Support/Etudes ouvertes/AD-6/settings.json"), path);
+        report (U ("キーとアプリの名前"), words == "Cmd+Z / Finder / Finder", words);
+       #else
+        report (U ("設定の場所"), path.endsWith ("/AppData/Roaming/Etudes ouvertes/AD-6/settings.json"), path);
+        report (U ("キーとアプリの名前"), words == U ("Ctrl+Z / Explorer / エクスプローラー"), words);
+       #endif
+    }
     return ok;
 }
 

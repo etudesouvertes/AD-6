@@ -60,4 +60,14 @@ inline juce::String tr (const char* ja, const char* en)
 {
     return juce::String::fromUTF8 (isJapanese() ? ja : en);  // 英語にも → や – がある
 }
+
+// キーやアプリの名前を、この OS のものにする（文言は Windows の名前で書いておく）
+inline juce::String forThisSystem (const juce::String& text)
+{
+   #if JUCE_MAC
+    return text.replace ("Ctrl+", "Cmd+").replace (juce::String::fromUTF8 ("エクスプローラー"), "Finder").replace ("Explorer", "Finder");
+   #else
+    return text;
+   #endif
+}
 } // namespace Lang
