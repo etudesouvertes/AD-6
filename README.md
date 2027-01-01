@@ -100,12 +100,14 @@ The VST3 and Standalone builds are in `build\Diapason_artefacts\Release\`. JUCE 
 
 | Task | Command |
 |---|---|
-| Tests (DiapasonRender) | `build\Release\DiapasonRender.exe --voice <out>`, `--library <out>`, `--lang-switch <out>`, `--review`, `--realtime` (no memory allocation while processing audio) |
+| All tests | `powershell -ExecutionPolicy Bypass -File scripts\test.ps1` |
+| Single tests (DiapasonRender) | `build\Release\DiapasonRender.exe --voice <out>`, `--library <out>`, `--lang-switch <out>`, `--review`, `--realtime` (no memory allocation while processing audio) |
 | CPU benchmark | `build\Release\DiapasonRender.exe --bench` |
 | pluginval | `powershell -ExecutionPolicy Bypass -File scripts\validate.ps1 [-Strictness 1-10]` |
 | Manual screenshots | `build\Release\DiapasonRender.exe --manual-shots docs\manual\images` (add `--lang-en` with `docs\manual\images\en`) |
 | Manual (HTML) | `python tools\build_manual.py` |
 | Installer and release zip | `powershell -ExecutionPolicy Bypass -File scripts\package.ps1` |
+| Draft release on GitHub | Actions → "Release draft" → "Run workflow" (builds, tests and packages on GitHub; see `docs/release-checklist.md`) |
 
 The CMake project, the code and the voice file format use the development name *Diapason* (for example `DiapasonProcessor`, `build\Diapason_artefacts`, `DiapasonRender.exe`); the product name is AD-6.
 

@@ -1,15 +1,22 @@
 # リリース前の確認（手作業）
 
-自動の検査（DiapasonRender のテスト、`scripts\validate.ps1` の pluginval）では確かめられない、DAW と Standalone での確認です。
-`scripts\package.ps1` で作る `dist\AD-6-<版>-win64-setup.exe` と `dist\AD-6-<版>-win64.zip` で確かめます。
+自動の検査（`scripts\test.ps1` の DiapasonRender のテスト、`scripts\validate.ps1` の pluginval）では確かめられない、DAW と Standalone での確認です。
+GitHub で自動で作る、リリースの下書きの `AD-6-<版>-win64-setup.exe` と `AD-6-<版>-win64.zip` で確かめます。
 
 ## 確認用のファイルの準備
 
 手元で作ったファイルには、ネットから落としたファイルに付く印（Mark of the Web）がないため、Windows の警告を確かめられません。警告の確認には、GitHub から落としたものを使います。
 
-1. GitHub の Releases で「Draft a new release」を開き、タグ（`v<版>`）と題を入れ、setup.exe と zip を上げて「Save draft」で下書きのまま保存する（公開はしない）
-2. ログインしたブラウザーで、下書きの Release から落とす
-3. 確認の後で作り直したときは、下書きのファイルを差し替えて落とし直す
+1. `CMakeLists.txt` の版を上げ、`docs/release-notes/<版>.md` と、マニュアル（日英）の版の履歴を書いて、`main` にプッシュする（足りなければ、2 の初めに止まる。手元では `scripts\check-release.ps1` で確かめられる）
+2. GitHub の Actions → 「Release draft」→「Run workflow」を押す。ビルド、全部のテスト、pluginval、配布物の作成を行い、全部通ると、リリースノートを付けた下書きができる（`.github/workflows/release.yml`）
+3. ログインしたブラウザーで、Releases の下書きから落とす
+4. 直したときは、`main` にプッシュして 2 からやり直す。下書きのファイル・本文・題は、新しいものに入れ替わる（本文は GitHub の画面ではなく、`docs/release-notes/<版>.md` を直す）
+
+「リリースの下書きを作る」のチェックを外すか、`main` 以外のブランチで始めると、ビルドと検査だけを行い、下書きは作らない。
+
+## 公開
+
+下の確認が全部済んだら、下書きの「Publish release」を押す。タグ `v<版>` は、このとき、下書きを作ったコミットに付く。公開した版は作り直せない（直すときは版を上げる）。
 
 ## インストーラー
 
