@@ -7,6 +7,7 @@
 #include "DX7Envelope.h"
 #include "Modulation.h"
 #include "ParamHelp.h"
+#include "UIFont.h"
 
 namespace UIColours
 {
@@ -69,10 +70,13 @@ public:
         if (range.getStart() < 0.0 && range.getEnd() > 0.0)
             fromAngle = startAngle + (float) s.valueToProportionOfLength (0.0) * (endAngle - startAngle);
 
-        juce::Path arc;
-        arc.addCentredArc (centre.x, centre.y, arcR, arcR, 0.0f, juce::jmin (fromAngle, angle), juce::jmax (fromAngle, angle), true);
-        g.setColour (s.findColour (juce::Slider::rotarySliderFillColourId));
-        g.strokePath (arc, juce::PathStrokeType (lineW, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        if (std::abs (angle - fromAngle) > 0.001f)  // 長さ 0 の弧は描かない（Mac では丸い点が残る）
+        {
+            juce::Path arc;
+            arc.addCentredArc (centre.x, centre.y, arcR, arcR, 0.0f, juce::jmin (fromAngle, angle), juce::jmax (fromAngle, angle), true);
+            g.setColour (s.findColour (juce::Slider::rotarySliderFillColourId));
+            g.strokePath (arc, juce::PathStrokeType (lineW, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
 
         const auto tip = centre.getPointOnCircumference (arcR - lineW * 1.2f, angle);
         g.setColour (UIColours::text);
@@ -156,8 +160,67 @@ public:
     // 既定は 12px。プロパティ "ownFont" を付けたラベルは setFont の大きさを使う
     juce::Font getLabelFont (juce::Label& label) override
     {
-        return label.getProperties().getWithDefault ("ownFont", false) ? label.getFont() : juce::Font (juce::FontOptions (12.0f));
+        return label.getProperties().getWithDefault ("ownFont", false) ? label.getFont() : uiFont (12.0f);
     }
+
+    // JUCE の標準の部品の文字も、日本語の書体をそろえる（大きさは標準のまま）
+    juce::Font getTextButtonFont (juce::TextButton& b, int buttonHeight) override
+    {
+        auto font = withJapanese (LookAndFeel_V4::getTextButtonFont (b, buttonHeight));
+       #if JUCE_MAC
+        if (hasJapanese (b.getButtonText()))
+            font.setHeight (font.getHeight() * 0.88f);  // Mac のかなは幅が広いので、ボタンに収まる大きさに
+       #endif
+        return font;
+    }
+    juce::Font getComboBoxFont (juce::ComboBox& box) override { return withJapanese (LookAndFeel_V4::getComboBoxFont (box)); }
+    juce::Font getPopupMenuFont() override { return withJapanese (LookAndFeel_V4::getPopupMenuFont()); }
+
+   #if JUCE_MAC
+    // 一覧の見出しと説明（ツールチップ）は、標準の部品が書体を直接決めているので、同じ形で描き直す
+    void drawTableHeaderColumn (juce::Graphics& g, juce::TableHeaderComponent& header, const juce::String& columnName, int columnId,
+                                int width, int height, bool isMouseOver, bool isMouseDown, int columnFlags) override
+    {
+        LookAndFeel_V4::drawTableHeaderColumn (g, header, {}, columnId, width, height, isMouseOver, isMouseDown, columnFlags);
+        juce::Rectangle<int> area (width, height);
+        area.reduce (4, 0);
+        if ((columnFlags & (juce::TableHeaderComponent::sortedForwards | juce::TableHeaderComponent::sortedBackwards)) != 0)
+            area.removeFromRight (height / 2);
+        g.setColour (header.findColour (juce::TableHeaderComponent::textColourId));
+        g.setFont (uiFont ((float) height * 0.5f, juce::Font::bold));
+        g.drawFittedText (columnName, area, juce::Justification::centredLeft, 1);
+    }
+
+    juce::Rectangle<int> getTooltipBounds (const juce::String& tip, juce::Point<int> pos, juce::Rectangle<int> parent) override
+    {
+        const auto layout = tooltipLayout (tip);
+        const int w = (int) (layout.getWidth() + 14.0f), h = (int) (layout.getHeight() + 6.0f);
+        return juce::Rectangle<int> (pos.x > parent.getCentreX() ? pos.x - (w + 12) : pos.x + 24,
+                                     pos.y > parent.getCentreY() ? pos.y - (h + 6) : pos.y + 6, w, h).constrainedWithin (parent);
+    }
+
+    void drawTooltip (juce::Graphics& g, const juce::String& tip, int width, int height) override
+    {
+        const auto r = juce::Rectangle<int> (width, height).toFloat();
+        g.setColour (findColour (juce::TooltipWindow::backgroundColourId));
+        g.fillRoundedRectangle (r, 5.0f);
+        g.setColour (findColour (juce::TooltipWindow::outlineColourId));
+        g.drawRoundedRectangle (r.reduced (0.5f), 5.0f, 1.0f);
+        tooltipLayout (tip).draw (g, r);
+    }
+
+private:
+    juce::TextLayout tooltipLayout (const juce::String& tip)
+    {
+        juce::AttributedString s;
+        s.setWordWrap (juce::AttributedString::byChar);
+        s.setJustification (juce::Justification::centred);
+        s.append (tip, uiFont (13.0f, juce::Font::bold), findColour (juce::TooltipWindow::textColourId));
+        juce::TextLayout layout;
+        layout.createLayoutWithBalancedLineLengths (s, 400.0f);
+        return layout;
+    }
+   #endif
 };
 
 //==============================================================================
@@ -194,7 +257,7 @@ public:
 
         // 今の値（ノブの値表示と同じ位置）
         g.setColour (textCol);
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (uiFont (12.0f));
         g.drawText (on ? right : left, b.withTop (track.getBottom() + 4.0f).withHeight (16.0f), juce::Justification::centred);
     }
 
@@ -305,7 +368,7 @@ public:
         label.setText (title, juce::dontSendNotification);
         label.setJustificationType (juce::Justification::centred);
         label.setColour (juce::Label::textColourId, UIColours::textDim);
-        label.setFont (juce::FontOptions (11.0f));
+        label.setFont (uiFont (11.0f));
         addAndMakeVisible (label);
         updateHelp();
     }
@@ -396,7 +459,7 @@ public:
         const auto left = b.withWidth (b.getWidth() * 0.5f), right = b.withTrimmedLeft (b.getWidth() * 0.5f);
         g.setColour (UIColours::widgetOn);
         g.fillRoundedRectangle ((ja ? left : right).reduced (1.5f), 3.0f);
-        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        g.setFont (uiFont (11.0f, juce::Font::bold));
         g.setColour (ja ? UIColours::text : UIColours::textDim);
         g.drawText ("JA", left, juce::Justification::centred);
         g.setColour (ja ? UIColours::textDim : UIColours::text);
@@ -466,7 +529,7 @@ public:
         auto area = getLocalBounds().toFloat().reduced (6.0f);
 
         g.setColour (UIColours::textDim);
-        g.setFont (juce::FontOptions (11.0f));
+        g.setFont (uiFont (11.0f));
         g.drawText ("ALG " + juce::String (algorithm + 1), area.removeFromTop (14.0f), juce::Justification::centredLeft);
 
         // 段（キャリア = 0、その変調元 = 1、…）を求める
@@ -578,7 +641,7 @@ public:
             const bool isCarrier = (alg.carrierMask >> i) & 1u;
             const bool on = (enabledMask >> i) & 1u;
             const auto colour = isCarrier ? UIColours::carrier : UIColours::modulator;
-            g.setFont (juce::FontOptions (box * 0.55f, juce::Font::bold));
+            g.setFont (uiFont (box * 0.55f, juce::Font::bold));
             if (on)
             {
                 g.setColour (colour);
@@ -598,7 +661,7 @@ public:
             // デジタルのオペレーターは右上に小さく「D」
             if ((digitalMask >> i) & 1u)
             {
-                g.setFont (juce::FontOptions (box * 0.32f, juce::Font::bold));
+                g.setFont (uiFont (box * 0.32f, juce::Font::bold));
                 g.drawText ("D", rects[i].withTrimmedLeft (rects[i].getWidth() * 0.55f).withTrimmedBottom (rects[i].getHeight() * 0.5f),
                             juce::Justification::centred);
             }
@@ -697,7 +760,7 @@ public:
         g.setColour (UIColours::track.withAlpha (0.5f));
         for (const float db : { -20.0f, -40.0f })
             g.drawHorizontalLine ((int) std::round (yOf (db)), r.getX(), r.getRight());
-        g.setFont (juce::FontOptions (9.0f));
+        g.setFont (uiFont (9.0f));
         for (int c = 24; c <= 96; c += 12)
         {
             const float x = xOf ((float) c);
@@ -876,7 +939,7 @@ public:
                 step = s;
                 break;
             }
-        g.setFont (juce::FontOptions (9.0f));
+        g.setFont (uiFont (9.0f));
         for (int i = 1; i * step <= span + 1.0e-9; ++i)
         {
             const double t = i * step;
@@ -1094,7 +1157,7 @@ public:
         if (settings.digital)
         {
             g.setColour (UIColours::textDim);
-            g.setFont (juce::FontOptions (9.0f));
+            g.setFont (uiFont (9.0f));
             g.drawText ("Digital", box.reduced (5.0f, 2.0f).removeFromTop (11.0f), juce::Justification::topRight);
         }
     }
@@ -1207,7 +1270,7 @@ public:
             }
             const float db = levelDb (settings.sens, v);
             g.setColour (UIColours::textDim);
-            g.setFont (juce::FontOptions (9.0f));
+            g.setFont (uiFont (9.0f));
             g.drawText ("v" + juce::String (v) + ": " + (db > 0.0f ? "+" : "") + juce::String (db, 1) + " dB",
                         box.reduced (4.0f, 0.0f).removeFromTop (12.0f), juce::Justification::centredLeft);
         }
@@ -1310,7 +1373,7 @@ public:
 
         // 押鍵中・離鍵後の長さ
         g.setColour (UIColours::textDim);
-        g.setFont (juce::FontOptions (9.0f));
+        g.setFont (uiFont (9.0f));
         g.drawText (formatTime (onTime, onCapped), labels.withRight (xOff).withTrimmedLeft (4.0f), juce::Justification::centredLeft);
         g.drawText (formatTime (offTime, offCapped), labels.withLeft (xOff + 2.0f).withTrimmedRight (2.0f), juce::Justification::centredLeft);
     }

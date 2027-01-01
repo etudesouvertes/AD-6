@@ -60,7 +60,7 @@ public:
         g.setColour (panelEdge);
         g.drawRoundedRectangle (box.reduced (0.5f), 8.0f, 1.0f);
         g.setColour (UIColours::text);
-        g.setFont (juce::FontOptions (13.0f));
+        g.setFont (uiFont (13.0f));
         g.drawText (text, box.reduced (16.0f, 0.0f).removeFromTop (52.0f), juce::Justification::centredLeft);
     }
 

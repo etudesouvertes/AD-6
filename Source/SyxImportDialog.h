@@ -24,7 +24,7 @@ public:
         nameEditor.setColour (juce::TextEditor::backgroundColourId, UIColours::background);
         nameEditor.setColour (juce::TextEditor::textColourId, UIColours::text);
         nameEditor.setColour (juce::TextEditor::outlineColourId, UIColours::panelEdge);
-        nameEditor.setFont (juce::FontOptions (13.0f));
+        nameEditor.setFont (uiFont (13.0f));
         nameEditor.onReturnKey = [this] { unfocusAllComponents(); };
         addChildComponent (nameEditor);
         oscBox.addItem ("As Analog", 1);
@@ -199,19 +199,19 @@ public:
         g.setColour (panel);
         g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.0f);
         g.setColour (text);
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.setFont (uiFont (13.0f, juce::Font::bold));
         g.drawText (Lang::tr ("取り込み: ", "Import: ") + sourceName + ".syx", titleBounds, juce::Justification::centredLeft);
-        g.setFont (juce::FontOptions (11.0f));
+        g.setFont (uiFont (11.0f));
         g.setColour (textDim);
         g.drawText (juce::String (checkedIndices().size()) + " / " + juce::String ((int) voices.size()) + Lang::tr (" 音色", " voices")
                         + (checksumOk ? juce::String() : Lang::tr ("（チェックサム不一致: データが壊れている可能性があります）",
                                                                    "  (checksum mismatch: the data may be damaged)")),
                     titleBounds, juce::Justification::centredRight);
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (uiFont (12.0f));
         for (const auto& [r, s] : labels)
             g.drawText (s, r, juce::Justification::centredLeft);
         g.setColour (textDim);
-        g.setFont (juce::FontOptions (11.0f));
+        g.setFont (uiFont (11.0f));
         g.drawFittedText (Lang::isJapanese() ? juce::String::fromUTF8 ("タグに「") + sourceName + juce::String::fromUTF8 ("」を付けます。カテゴリーは空のままです（整理画面でまとめて設定できます）")
                                              : "Voices get the tag \"" + sourceName + "\". Category is left empty (you can set it in bulk in the organizer)",
                           noteBounds, juce::Justification::topLeft, 3, 1.0f);

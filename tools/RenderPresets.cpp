@@ -4137,6 +4137,23 @@ bool voiceFolderTest (DiapasonProcessor& fm, const juce::File& outDir)
         report (U ("設定の場所"), path.endsWith ("/AppData/Roaming/Etudes ouvertes/AD-6/settings.json"), path);
         report (U ("キーとアプリの名前"), words == U ("Ctrl+Z / Explorer / エクスプローラー"), words);
        #endif
+       #if JUCE_MAC
+        // 漢字とかなが同じ書体・英字と同じ大きさになり、英字の大きさは書体を決める前と変わらない
+        for (const int style : { (int) juce::Font::plain, (int) juce::Font::bold })
+        {
+            const auto font = uiFont (14.0f, style);
+            const juce::Font before { juce::FontOptions (14.0f, style) };
+            const auto kanji = font.findSuitableFontForText (U ("漢")), kana = font.findSuitableFontForText (U ("あ"));
+            const auto a = kanji.getTypefacePtr(), b = kana.getTypefacePtr();
+            const bool pass = a != nullptr && b != nullptr && a->getName() == b->getName() && a->getName().startsWith ("Hiragino")
+                              && std::abs (kanji.getHeightInPoints() - font.getHeightInPoints()) < 0.01f
+                              && std::abs (kana.getHeightInPoints() - font.getHeightInPoints()) < 0.01f
+                              && std::abs (font.getHeightInPoints() - before.getHeightInPoints()) < 0.01f;
+            report (U ("日本語の書体"), pass, (a != nullptr ? a->getName() + " " + a->getStyle() : juce::String ("-")) + " / "
+                        + (b != nullptr ? b->getName() + " " + b->getStyle() : juce::String ("-")) + ", "
+                        + juce::String (font.getHeightInPoints(), 2) + " / " + juce::String (kanji.getHeightInPoints(), 2) + " pt");
+        }
+       #endif
     }
     return ok;
 }

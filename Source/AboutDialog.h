@@ -28,6 +28,7 @@ public:
         for (auto* l : { &repoLink, &licenseLink })
         {
             l->setColour (juce::HyperlinkButton::textColourId, UIColours::modulator);
+            l->setFont (uiFont (14.0f, juce::Font::underlined), true);
             l->setWantsKeyboardFocus (false);
             addAndMakeVisible (*l);
         }
@@ -90,18 +91,18 @@ public:
             logo->drawWithin (g, head.removeFromLeft (64).toFloat(), juce::RectanglePlacement::centred, 1.0f);
         head.removeFromLeft (14);
         g.setColour (carrier);
-        g.setFont (juce::FontOptions (24.0f, juce::Font::bold));
+        g.setFont (uiFont (24.0f, juce::Font::bold));
         g.drawText ("AD-6", head.removeFromTop (30), juce::Justification::bottomLeft);
         g.setColour (text);
-        g.setFont (juce::FontOptions (13.0f));
+        g.setFont (uiFont (13.0f));
         g.drawText (versionText(), head.removeFromTop (18), juce::Justification::centredLeft);
         g.setColour (textDim);
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (uiFont (12.0f));
         g.drawText (Lang::tr ("Bimetal 音源の 6 オペレーター FM シンセサイザー", "Six-operator FM synthesizer with the Bimetal engine"),
                     head, juce::Justification::centredLeft);
 
         g.setColour (text);
-        g.setFont (juce::FontOptions (13.0f));
+        g.setFont (uiFont (13.0f));
         for (const auto& [area, s, dim] : lines)
         {
             g.setColour (dim ? textDim : text);

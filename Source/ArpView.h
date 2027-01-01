@@ -61,7 +61,7 @@ public:
             g.setColour (background);
             g.fillRect (a);
             g.setColour (textDim);
-            g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+            g.setFont (uiFont (12.0f, juce::Font::bold));
             g.drawText (names[lane], 0, a.getY(), kLabelW - 8, a.getHeight(), juce::Justification::centredRight);
         }
         // 今の拍
@@ -72,7 +72,7 @@ public:
         }
 
         // 拍の番号
-        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.setFont (uiFont (12.0f, juce::Font::bold));
         for (int k = 0; k < ArpParam::kSteps; ++k)
         {
             g.setColour (k == playing ? carrier : k < len ? text : textDim.withAlpha (0.5f));
@@ -293,10 +293,10 @@ public:
         for (const auto& r : { settingsPanel, stepsPanel })
             g.fillRoundedRectangle (r.toFloat(), 6.0f);
         g.setColour (text);
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.setFont (uiFont (13.0f, juce::Font::bold));
         g.drawText ("ARPEGGIATOR", settingsPanel.withTrimmedLeft (14).withHeight (24), juce::Justification::centredLeft);
         g.setColour (textDim);
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (uiFont (12.0f));
         g.drawFittedText (Lang::tr ("段の中をなぞって描く。ダブルクリックで初期値に。\nGATE のいちばん上は Tie（次のステップへつながる）。\n番号をクリックすると、そこまでの長さに。",
                                     "Drag in the lanes to draw; double-click resets a step.\nTop of GATE = Tie (joined to the next step).\nClick a step number to set the length."),
                           hintArea, juce::Justification::centredLeft, 3);

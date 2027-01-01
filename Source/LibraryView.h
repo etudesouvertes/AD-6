@@ -53,7 +53,7 @@ public:
         searchBox.setColour (juce::TextEditor::backgroundColourId, UIColours::background);
         searchBox.setColour (juce::TextEditor::textColourId, UIColours::text);
         searchBox.setColour (juce::TextEditor::outlineColourId, UIColours::panelEdge);
-        searchBox.setFont (juce::FontOptions (13.0f));
+        searchBox.setFont (uiFont (13.0f));
         searchBox.onTextChange = [this] { filter.text = searchBox.getText(); applyFilter(); };
         searchBox.onEscapeKey = [this] { searchBox.setText ({}); unfocusAllComponents(); };
         searchBox.onReturnKey = [this] { unfocusAllComponents(); };
@@ -381,12 +381,12 @@ public:
             g.fillRoundedRectangle (r.toFloat(), 6.0f);
         }
         g.setColour (text);
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.setFont (uiFont (13.0f, juce::Font::bold));
         g.drawText ("BANK", bankPanel.withTrimmedLeft (12).removeFromTop (26), juce::Justification::centredLeft);
         g.drawText ("VOICES", listPanel.withTrimmedLeft (12).removeFromTop (26), juce::Justification::centredLeft);
         g.drawText ("FILTER", filterPanel.withTrimmedLeft (12).removeFromTop (26), juce::Justification::centredLeft);
 
-        g.setFont (juce::FontOptions (11.0f));
+        g.setFont (uiFont (11.0f));
         g.setColour (textDim);
         g.drawText (juce::String ((int) shown.size()) + " / " + juce::String ((int) contents.entries.size())
                         + (contents.unreadable <= 0 ? juce::String()
@@ -401,7 +401,7 @@ public:
             g.drawFittedText (caption, listPanel.reduced (12, 0).removeFromTop (26).withTrimmedLeft (64).withTrimmedRight (110),
                               juce::Justification::centredLeft, 1, 1.0f);
         }
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (uiFont (12.0f));
         for (const auto& [r, s] : sectionLabels)
             g.drawText (s, r, juce::Justification::centredLeft);
 
@@ -415,11 +415,11 @@ public:
             const bool modified = e == nullptr && isCurrentModified && isCurrentModified();
             auto r = detailBounds;
             g.setColour (text);
-            g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+            g.setFont (uiFont (12.0f, juce::Font::bold));
             g.drawText ((e == nullptr ? Lang::tr ("今の音色: ", "Current voice: ") : juce::String()) + info.name + (modified ? " *" : "")
                             + (info.category.isNotEmpty() ? "   [" + info.category + "]" : juce::String()),
                         r.removeFromTop (18), juce::Justification::centredLeft);
-            g.setFont (juce::FontOptions (11.0f));
+            g.setFont (uiFont (11.0f));
             g.setColour (textDim);
             if (info.comment.isNotEmpty())
                 g.drawFittedText (info.comment, r.removeFromTop (30), juce::Justification::topLeft, 2, 1.0f);
@@ -515,7 +515,7 @@ private:
             if (selected)
                 g.fillAll (panelEdge);
             g.setColour (selected ? text : textDim);
-            g.setFont (juce::FontOptions (13.0f));
+            g.setFont (uiFont (13.0f));
             const auto [all, bank] = view.bankForRow (row);
             int count = 0;
             for (const auto& e : view.contents.entries)
@@ -554,7 +554,7 @@ private:
             const bool current = view.getCurrentFile && e.file == view.getCurrentFile();
             using namespace UIColours;
             g.setColour (selected || current ? text : textDim);
-            g.setFont (juce::FontOptions (13.0f, current && column == 1 ? juce::Font::bold : juce::Font::plain));
+            g.setFont (uiFont (13.0f, current && column == 1 ? juce::Font::bold : juce::Font::plain));
             juce::String s;
             switch ((VoiceLibrary::SortColumn) column)
             {
@@ -568,7 +568,7 @@ private:
             if ((VoiceLibrary::SortColumn) column == VoiceLibrary::SortColumn::osc)
                 g.drawText (s, 0, 0, w, h, juce::Justification::centred, true);
             else
-                g.drawText (s, 6, 0, w - 8, h, juce::Justification::centredLeft, true);
+                drawRowText (g, s, { 6, 0, w - 8, h });
         }
         void sortOrderChanged (int column, bool forwards) override
         {
@@ -614,7 +614,7 @@ private:
             g.setColour (modulator);
             g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 6.0f, 1.0f);
             g.setColour (UIColours::text);
-            g.setFont (juce::FontOptions (13.0f));
+            g.setFont (uiFont (13.0f));
             g.drawText (text, getLocalBounds().reduced (12, 0).removeFromTop (28), juce::Justification::centredLeft);
         }
     };

@@ -62,7 +62,7 @@ inline void drawReadout (juce::Graphics& g, juce::Rectangle<int> area, const juc
 {
     if (text.isEmpty())
         return;
-    const juce::Font f { juce::FontOptions (12.0f) };
+    const juce::Font f { uiFont (12.0f) };
     const int w = juce::roundToInt (juce::GlyphArrangement::getStringWidth (f, text)) + 14;
     auto box = area.reduced (4).withHeight (18);
     box = mouseOnRight ? box.withWidth (w) : box.withLeft (box.getRight() - w);
@@ -292,7 +292,7 @@ public:
                 g.setColour (UIColours::background);
                 g.fillRect (r.withWidth (2.0f));
                 g.setColour (UIColours::background.withAlpha (0.8f));
-                g.setFont (juce::FontOptions (10.0f));
+                g.setFont (uiFont (10.0f));
                 g.drawText (juce::String (info.period (n)), r.withTrimmedTop (r.getHeight() - 14.0f), juce::Justification::centred);
             }
         }

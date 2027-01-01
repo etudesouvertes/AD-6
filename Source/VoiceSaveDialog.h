@@ -45,10 +45,10 @@ public:
         cancelButton.onClick = [this] { cancel(); };
 
         warningLabel.setColour (juce::Label::textColourId, UIColours::modulator);
-        warningLabel.setFont (juce::FontOptions (11.0f));
+        warningLabel.setFont (uiFont (11.0f));
         addAndMakeVisible (warningLabel);
         folderLabel.setColour (juce::Label::textColourId, UIColours::textDim);
-        folderLabel.setFont (juce::FontOptions (11.0f));
+        folderLabel.setFont (uiFont (11.0f));
         addAndMakeVisible (folderLabel);
         applyLanguage();
     }
@@ -146,9 +146,9 @@ public:
         g.drawRoundedRectangle (box.reduced (0.5f), 8.0f, 1.0f);
 
         g.setColour (text);
-        g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+        g.setFont (uiFont (14.0f, juce::Font::bold));
         g.drawText (Lang::tr ("名前を付けて保存", "Save As"), box.reduced (16.0f, 0.0f).removeFromTop (40.0f), juce::Justification::centredLeft);
-        g.setFont (juce::FontOptions (13.0f));
+        g.setFont (uiFont (13.0f));
         g.setColour (textDim);
         for (const auto& [r, s] : labels)
             g.drawText (s, r, juce::Justification::centredLeft);
@@ -236,7 +236,7 @@ private:
         e.setColour (juce::TextEditor::backgroundColourId, UIColours::background);
         e.setColour (juce::TextEditor::textColourId, UIColours::text);
         e.setColour (juce::TextEditor::outlineColourId, UIColours::panelEdge);
-        e.setFont (juce::FontOptions (14.0f));
+        e.setFont (uiFont (14.0f));
     }
 
 public:

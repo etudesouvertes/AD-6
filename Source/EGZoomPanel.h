@@ -151,11 +151,11 @@ public:
         g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 6.0f, 1.0f);
 
         g.setColour (text);
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.setFont (uiFont (13.0f, juce::Font::bold));
         g.drawText ("EG EDIT", getLocalBounds().reduced (14, 0).removeFromTop (kHeaderH), juce::Justification::centredLeft);
 
         // つまみの区切りの見出し
-        g.setFont (juce::FontOptions (11.0f));
+        g.setFont (uiFont (11.0f));
         g.setColour (textDim);
         for (const auto& [r, s] : sectionLabels)
             g.drawText (s, r, juce::Justification::centredLeft);
@@ -170,7 +170,7 @@ public:
                                       tr ("横軸は時間の平方根、点線より右が離鍵後", "Time axis is square-root; right of the dotted line = after release") };
             if (target == kPitch)
                 lines.add (tr ("Level 50 が元の音程", "Level 50 = original pitch"));
-            g.setFont (juce::FontOptions (11.0f));
+            g.setFont (uiFont (11.0f));
             auto hb = helpBounds;
             for (const auto& line : lines)
                 g.drawText (line, hb.removeFromTop (15), juce::Justification::centredLeft);

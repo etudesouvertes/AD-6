@@ -91,7 +91,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
 
     // 音色ファイル（.hfm）
     voiceNameLabel.setColour (juce::Label::textColourId, UIColours::text);
-    voiceNameLabel.setFont (juce::FontOptions (16.0f, juce::Font::bold));
+    voiceNameLabel.setFont (uiFont (16.0f, juce::Font::bold));
     voiceNameLabel.getProperties().set ("ownFont", true);
     content.addAndMakeVisible (voiceNameLabel);
     openVoiceButton.onClick = [this] { openVoiceFile(); };
@@ -199,7 +199,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
     syxOscBox.onChange = [this] { processor.setSyxOscDigital (syxOscBox.getSelectedId() == 2); };
     content.addAndMakeVisible (syxOscBox);
     statusLabel.setColour (juce::Label::textColourId, UIColours::textDim);
-    statusLabel.setFont (juce::FontOptions (11.0f));
+    statusLabel.setFont (uiFont (11.0f));
     content.addAndMakeVisible (statusLabel);
 
     // FMモード / キーシンク
@@ -271,9 +271,9 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
 
     // 音律
     tuningTitle.setText ("TUNING", juce::dontSendNotification);
-    tuningTitle.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+    tuningTitle.setFont (uiFont (12.0f, juce::Font::bold));
     tuningTitle.setColour (juce::Label::textColourId, UIColours::text);
-    tuningInfo.setFont (juce::FontOptions (12.0f));
+    tuningInfo.setFont (uiFont (12.0f));
     tuningInfo.setColour (juce::Label::textColourId, UIColours::textDim);
     tuningBox.onChange = [this]
     {
@@ -356,7 +356,7 @@ DiapasonEditor::DiapasonEditor (DiapasonProcessor& p)
 
     pcKeyLabel.setText ("PC Key", juce::dontSendNotification);
     pcKeyLabel.setColour (juce::Label::textColourId, UIColours::textDim);
-    pcKeyLabel.setFont (juce::FontOptions (11.0f));
+    pcKeyLabel.setFont (uiFont (11.0f));
     pcKeyLabel.setJustificationType (juce::Justification::centred);
     content.addAndMakeVisible (pcKeyLabel);
     for (int oct = 2; oct <= 8; ++oct)
@@ -1243,13 +1243,13 @@ void DiapasonEditor::paintContent (juce::Graphics& g)
 
     // タイトル（Radio Gaya と同じく、色付き）
     g.setColour (carrier);
-    const juce::Font titleFont (juce::FontOptions (22.0f, juce::Font::bold));
+    const juce::Font titleFont (uiFont (22.0f, juce::Font::bold));
     g.setFont (titleFont);
     const auto titleArea = globalPanel.withTrimmedLeft (14).removeFromTop (44);
     g.drawText ("AD-6", titleArea, juce::Justification::centredLeft);
     // 音源の方式の名前を小さく添える
     g.setColour (textDim);
-    g.setFont (juce::FontOptions (11.0f));
+    g.setFont (uiFont (11.0f));
     g.drawText ("Bimetal", titleArea.withTrimmedLeft (juce::roundToInt (juce::GlyphArrangement::getStringWidth (titleFont, "AD-6")) + 6).withTrimmedTop (6),
                 juce::Justification::centredLeft);
 
@@ -1262,7 +1262,7 @@ void DiapasonEditor::paintContent (juce::Graphics& g)
             g.setColour (panel);
             g.fillRoundedRectangle (r.toFloat(), 6.0f);
             g.setColour (text);
-            g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+            g.setFont (uiFont (13.0f, juce::Font::bold));
             g.drawText (kFxPage[sec].title, r.withTrimmedLeft (14).removeFromTop (24), juce::Justification::centredLeft);
         }
         return;
@@ -1280,7 +1280,7 @@ void DiapasonEditor::paintContent (juce::Graphics& g)
             g.setColour (panel);
             g.fillRoundedRectangle (r.toFloat(), 6.0f);
             g.setColour (text);
-            g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+            g.setFont (uiFont (13.0f, juce::Font::bold));
             g.drawText (kModPage[sec].title, r.withTrimmedLeft (14).removeFromTop (24), juce::Justification::centredLeft);
         }
         return;
@@ -1301,14 +1301,14 @@ void DiapasonEditor::paintContent (juce::Graphics& g)
         g.fillRoundedRectangle (labelArea.removeFromLeft (4.0f).reduced (0.0f, 8.0f), 2.0f);
 
         g.setColour (on ? text : textDim);
-        g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
+        g.setFont (uiFont (16.0f, juce::Font::bold));
         g.drawText ("OP" + juce::String ((int) op + 1), labelArea.withTrimmedTop (14.0f).removeFromTop (22.0f), juce::Justification::centred);
         g.setColour (textDim);
-        g.setFont (juce::FontOptions (10.0f));
+        g.setFont (uiFont (10.0f));
         g.drawText (on ? (isCarrier ? "CARRIER" : "MOD") : "OFF", labelArea.withTrimmedTop (36.0f).removeFromTop (14.0f), juce::Justification::centred);
         // 周波数（Ratio は倍率、Fixed は Hz）
         g.setColour (on ? text.withAlpha (0.8f) : textDim.withAlpha (0.6f));
-        g.setFont (juce::FontOptions (10.0f));
+        g.setFont (uiFont (10.0f));
         g.drawText (operatorFreqLabel ((int) op), operatorFreqArea ((int) op).toFloat(), juce::Justification::centred);
     }
 }

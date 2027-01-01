@@ -69,12 +69,12 @@ public:
         // 見出しと凡例
         auto header = bounds.reduced (12.0f, 0.0f).removeFromTop (26.0f);
         g.setColour (text);
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.setFont (uiFont (13.0f, juce::Font::bold));
         g.drawText ("ALL OPERATORS", header, juce::Justification::centredLeft);
         legendBounds.clear();
         {
             auto lg = header.withTrimmedLeft (130.0f);
-            g.setFont (juce::FontOptions (11.0f));
+            g.setFont (uiFont (11.0f));
             for (int op = 0; op < 6; ++op)
             {
                 auto item = lg.removeFromLeft (92.0f);
@@ -100,7 +100,7 @@ public:
         const auto L = layout();
 
         // 目盛り
-        g.setFont (juce::FontOptions (9.0f));
+        g.setFont (uiFont (9.0f));
         for (int db = -12; db >= -72; db -= 12)
         {
             const float y = yOf ((float) db);
@@ -172,7 +172,7 @@ public:
 
         // 強調中のオペレーターの値
         g.setColour (text);
-        g.setFont (juce::FontOptions (11.0f));
+        g.setFont (uiFont (11.0f));
         if (hoverOp >= 0)
         {
             const auto& c = curves[(size_t) hoverOp];

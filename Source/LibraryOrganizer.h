@@ -29,7 +29,7 @@ public:
             input.setColour (juce::TextEditor::backgroundColourId, UIColours::background);
             input.setColour (juce::TextEditor::textColourId, UIColours::text);
             input.setColour (juce::TextEditor::outlineColourId, UIColours::panelEdge);
-            input.setFont (juce::FontOptions (13.0f));
+            input.setFont (uiFont (13.0f));
             input.onReturnKey = [this] { press (0); };
             input.onEscapeKey = [this] { press (lastButton()); };
             addChildComponent (input);
@@ -91,7 +91,7 @@ public:
             g.setColour (panelEdge);
             g.drawRoundedRectangle (box.reduced (0.5f), 8.0f, 1.0f);
             g.setColour (UIColours::text);
-            g.setFont (juce::FontOptions (13.0f));
+            g.setFont (uiFont (13.0f));
             g.drawFittedText (text, boxBounds().reduced (16, 0).removeFromTop (56).withTrimmedTop (10), juce::Justification::topLeft, 3, 1.0f);
         }
 
@@ -280,13 +280,13 @@ public:
             const auto& e = *shown[(size_t) row];
             const bool current = owner.getCurrentFile && e.file == owner.getCurrentFile();
             g.setColour (selected || current ? text : textDim);
-            g.setFont (juce::FontOptions (13.0f, current ? juce::Font::bold : juce::Font::plain));
+            g.setFont (uiFont (13.0f, current ? juce::Font::bold : juce::Font::plain));
             const int nameW = juce::jmin (170, w / 2);
             g.drawText ((current ? juce::String::fromUTF8 ("▶ ") : juce::String ("   ")) + e.info.name, 4, 0, nameW, h, juce::Justification::centredLeft, true);
-            g.setFont (juce::FontOptions (11.0f));
+            g.setFont (uiFont (11.0f));
             g.setColour (textDim);
-            g.drawText (e.info.category + (e.info.tags.isEmpty() ? juce::String() : "  " + VoiceFile::tagLabels (e.info.tags)),
-                        nameW + 8, 0, w - nameW - 12, h, juce::Justification::centredLeft, true);
+            drawRowText (g, e.info.category + (e.info.tags.isEmpty() ? juce::String() : "  " + VoiceFile::tagLabels (e.info.tags)),
+                         { nameW + 8, 0, w - nameW - 12, h });
         }
         void listBoxItemClicked (int, const juce::MouseEvent&) override { owner.setActive (*this); }
         void backgroundClicked (const juce::MouseEvent&) override { list.deselectAllRows(); owner.setActive (*this); }
@@ -340,7 +340,7 @@ public:
         tagInput.setColour (juce::TextEditor::backgroundColourId, UIColours::background);
         tagInput.setColour (juce::TextEditor::textColourId, UIColours::text);
         tagInput.setColour (juce::TextEditor::outlineColourId, UIColours::panelEdge);
-        tagInput.setFont (juce::FontOptions (13.0f));
+        tagInput.setFont (uiFont (13.0f));
         tagInput.onReturnKey = [this] { unfocusAllComponents(); };
         tagInput.onEscapeKey = [this] { unfocusAllComponents(); };
         addAndMakeVisible (tagInput);
@@ -740,15 +740,15 @@ public:
         if (left.bank == right.bank)
         {
             g.setColour (carrier);
-            g.setFont (juce::FontOptions (12.0f));
+            g.setFont (uiFont (12.0f));
             g.drawFittedText (Lang::tr ("同じバンクです。" "\n" "送り先のバンクを" "\n" "選んでください", "Same bank." "\n" "Choose a different" "\n" "destination bank"), sameBankNote, juce::Justification::centred, 3, 1.0f);
         }
 
         g.setColour (text);
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.setFont (uiFont (13.0f, juce::Font::bold));
         g.drawText ("SELECTED", selectedTitle, juce::Justification::centredLeft);
         g.drawText ("TAGS", tagsTitle, juce::Justification::centredLeft);
-        g.setFont (juce::FontOptions (11.0f));
+        g.setFont (uiFont (11.0f));
         g.setColour (textDim);
         const int n = active->selectedFiles().size();
         g.drawText (ja() ? (active == &left ? U ("左の列で ") : U ("右の列で ")) + juce::String (n) + U (" 個")
@@ -756,7 +756,7 @@ public:
                     selectedTitle, juce::Justification::centredRight);
         g.drawText (ja() ? U ("候補 ") + juce::String (candidates.size()) + U (" 個") : juce::String (candidates.size()) + " in list",
                     tagsTitle, juce::Justification::centredRight);
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (uiFont (12.0f));
         for (const auto& [r, s] : labels)
             g.drawText (s, r, juce::Justification::centredLeft);
     }
@@ -843,11 +843,11 @@ private:
             if (selected)
                 g.fillAll (panelEdge);
             const auto& t = owner.tagRows[(size_t) row];
-            g.setFont (juce::FontOptions (13.0f));
+            g.setFont (uiFont (13.0f));
             g.setColour (t.candidate ? (selected ? text : text.withAlpha (0.85f)) : textDim);
             g.drawText (VoiceFile::tagLabel (t.name) + (t.candidate ? juce::String() : Lang::tr ("（候補外）", " (not in list)")), 6, 0, w - 50, h, juce::Justification::centredLeft, true);
             g.setColour (textDim);
-            g.setFont (juce::FontOptions (11.0f));
+            g.setFont (uiFont (11.0f));
             g.drawText (juce::String (t.count), w - 44, 0, 38, h, juce::Justification::centredRight);
         }
         void selectedRowsChanged (int row) override

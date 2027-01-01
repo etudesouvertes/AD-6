@@ -37,7 +37,7 @@ public:
         g.fillRoundedRectangle (b, 4.0f);
         g.setColour (UIColours::panelEdge);
         g.drawRoundedRectangle (b, 4.0f, 1.0f);
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.setFont (uiFont (13.0f, juce::Font::bold));
         for (int i = 0; i < 2; ++i)
         {
             const auto half = b.withWidth (b.getWidth() * 0.5f).translated (b.getWidth() * 0.5f * (float) i, 0.0f);
@@ -169,7 +169,7 @@ public:
     {
         using namespace UIColours;
         g.setColour (text);
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.setFont (uiFont (13.0f, juce::Font::bold));
         if (! compact)
             g.drawText ("OUTPUT SCOPE", getLocalBounds().removeFromTop (30).withTrimmedLeft (4), juce::Justification::centredLeft);
         if (view3D)
@@ -442,7 +442,7 @@ private:
             g.strokePath (p, juce::PathStrokeType (1.5f));
         }
 
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (uiFont (12.0f));
         auto head = r.reduced (12.0f, 4.0f).removeFromTop (20.0f);
         g.setColour (text);
         g.drawText ("WAVEFORM", head, juce::Justification::centredLeft);
@@ -493,7 +493,7 @@ private:
         const auto plot = specPlot();
 
         // 目盛り
-        g.setFont (juce::FontOptions (10.0f));
+        g.setFont (uiFont (10.0f));
         for (float db = kDbTop; db >= kDbFloor; db -= (compact ? 24.0f : 12.0f))
         {
             const float y = dbToY (db, plot);
@@ -550,7 +550,7 @@ private:
         g.setColour (modulator);
         g.strokePath (line, juce::PathStrokeType (1.4f));
 
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (uiFont (12.0f));
         auto head = r.reduced (12.0f, 4.0f).removeFromTop (20.0f);
         g.setColour (text);
         g.drawText ("SPECTRUM", head, juce::Justification::centredLeft);
@@ -706,7 +706,7 @@ private:
             drawSlice (g, waveHist[(size_t) i], d.front.translated (d.dx * (float) i, d.dy * (float) i), carrier,
                        i == 0 ? 1.0f : 0.15f + 0.6f * (1.0f - age), i == 0 ? 1.8f : 1.0f, toY);
         }
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (uiFont (12.0f));
         auto head = r.reduced (12.0f, 4.0f).removeFromTop (20.0f);
         g.setColour (text);
         g.drawText ("WAVEFORM 3D", head, juce::Justification::centredLeft);
@@ -740,7 +740,7 @@ private:
                        i == 0 ? 1.0f : 0.15f + 0.6f * (1.0f - age), i == 0 ? 1.6f : 1.0f, toY);
         }
         // 手前の枠の下に周波数の目盛り
-        g.setFont (juce::FontOptions (10.0f));
+        g.setFont (uiFont (10.0f));
         const float lo = 20.0f, hi = maxFreq();
         for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f, 20000.0f })
         {
@@ -752,7 +752,7 @@ private:
             const auto label = f >= 1000.0f ? juce::String ((int) (f / 1000.0f)) + "k" : juce::String ((int) f);
             g.drawText (label, juce::Rectangle<float> (x - 20.0f, d.front.getBottom() + 5.0f, 40.0f, 14.0f), juce::Justification::centred);
         }
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (uiFont (12.0f));
         auto head = r.reduced (12.0f, 4.0f).removeFromTop (20.0f);
         g.setColour (text);
         g.drawText ("SPECTRUM 3D", head, juce::Justification::centredLeft);

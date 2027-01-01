@@ -71,11 +71,11 @@ public:
         // 見出し
         auto header = bounds.reduced (12.0f, 0.0f).removeFromTop (26.0f);
         g.setColour (text);
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.setFont (uiFont (13.0f, juce::Font::bold));
         g.drawText (name, header, juce::Justification::centredLeft);
-        const float nameW = juce::GlyphArrangement::getStringWidth (juce::Font (juce::FontOptions (13.0f, juce::Font::bold)), name);
+        const float nameW = juce::GlyphArrangement::getStringWidth (juce::Font (uiFont (13.0f, juce::Font::bold)), name);
         g.setColour (textDim);
-        g.setFont (juce::FontOptions (10.0f));
+        g.setFont (uiFont (10.0f));
         g.drawText (subtitle, header.withTrimmedLeft (nameW + 8.0f), juce::Justification::centredLeft);
         juce::String values = "R";
         for (auto v : rates) values << " " << juce::String (v).paddedLeft (' ', 2);
@@ -91,7 +91,7 @@ public:
         const auto L = layout();
 
         // 目盛り（縦）
-        g.setFont (juce::FontOptions (9.0f));
+        g.setFont (uiFont (9.0f));
         if (kind == Kind::amp)
         {
             for (int db = -12; db >= -72; db -= 12)
@@ -185,7 +185,7 @@ public:
             g.setColour (background);
             g.drawEllipse (juce::Rectangle<float> (rad * 2.0f, rad * 2.0f).withCentre (p), 1.5f);
             g.setColour (active ? text : textDim);
-            g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+            g.setFont (uiFont (9.0f, juce::Font::bold));
             const float labelDy = p.y - 14.0f < plot.getY() ? 12.0f : -12.0f; // 上端では点の下に
             g.drawText (juce::String (i + 1), juce::Rectangle<float> (12.0f, 10.0f).withCentre (p.translated (0.0f, labelDy)), juce::Justification::centred);
         }
@@ -201,7 +201,7 @@ public:
             g.setColour (panelEdge);
             g.fillRoundedRectangle (box, 3.0f);
             g.setColour (text);
-            g.setFont (juce::FontOptions (11.0f));
+            g.setFont (uiFont (11.0f));
             g.drawText (tip, box, juce::Justification::centred);
         }
     }
