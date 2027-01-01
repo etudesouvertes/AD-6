@@ -236,10 +236,10 @@ private:
     // EG のコピー内容（パネルを開き直しても残す）
     struct Clip
     {
-        bool valid = false, pitch = false;
-        std::array<float, 4> rates {}, levels {};
+        bool valid, pitch;
+        std::array<float, 4> rates, levels;
     };
-    inline static Clip clip;
+    inline static Clip clip {};  // 全部 0（メンバーごとの初期値を書くと、Mac の Clang が受け付けない）
 
     juce::AudioProcessorValueTreeState& state;
     std::array<Target, kPitch + 1> targets;
