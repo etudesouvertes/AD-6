@@ -39,6 +39,9 @@ inline bool hasJapanese (const juce::String& s)
 inline void drawRowText (juce::Graphics& g, const juce::String& s, juce::Rectangle<int> area)
 {
    #if JUCE_MAC
+    // drawFittedText は行頭の空白を捨てるので、その幅だけ右へずらす（一覧の音色名は空白で字下げしている）
+    const auto indent = s.substring (0, s.length() - s.trimStart().length());
+    area.removeFromLeft (juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), indent));
     g.drawFittedText (s, area, juce::Justification::centredLeft, 1, 0.75f);
    #else
     g.drawText (s, area, juce::Justification::centredLeft, true);
