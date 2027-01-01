@@ -126,23 +126,23 @@ void pumpMessages()
 #include <CoreFoundation/CoreFoundation.h>
 #include <cstdint>
 #include <cstdlib>
+#include <dlfcn.h>
 #include <execinfo.h>
+#include <new>
 
-// macOS の malloc は、確保と解放のたびに、この関数（あれば）を呼ぶ。Apple の記録の道具（MallocStackLogging）が使う入口
-extern "C" void (*malloc_logger) (uint32_t type, uintptr_t, uintptr_t, uintptr_t, uintptr_t result, uint32_t skip);
-
+// この実行ファイルに同じ名前の関数を置くと、実行ファイルの中からの呼び出しはこちらに来る（OS のライブラリーの中からのものは来ない）。
+// 数えてから、本物を呼ぶ。operator new / delete は、標準ライブラリーの中からの呼び出しもここに来る
 namespace AllocationWatch
 {
 static thread_local Record* current = nullptr;
 
-static void logged (uint32_t type, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uint32_t)
+static void note (int Record::* counter) noexcept
 {
-    constexpr uint32_t allocated = 2, freed = 4;  // realloc は両方が立つ
     auto* r = current;
-    if (r == nullptr || (type & (allocated | freed)) == 0)
+    if (r == nullptr)
         return;
     current = nullptr;  // 記録の途中で呼ばれても数えない
-    ++((type & allocated) != 0 ? r->allocations : r->frees);
+    ++(r->*counter);
     Record::Site s;
     s.depth = backtrace (s.frames.data(), Record::kFrames);
     for (int f = 2; f < s.depth; ++f)
@@ -161,11 +161,74 @@ static void logged (uint32_t type, uintptr_t, uintptr_t, uintptr_t, uintptr_t, u
     current = r;
 }
 
+template <typename Fn>
+static Fn* real (const char* name) { return reinterpret_cast<Fn*> (dlsym (RTLD_NEXT, name)); }
+
+static void* realMalloc (size_t n)               { static auto* f = real<void* (size_t)> ("malloc"); return f (n); }
+static void* realCalloc (size_t c, size_t n)     { static auto* f = real<void* (size_t, size_t)> ("calloc"); return f (c, n); }
+static void* realRealloc (void* p, size_t n)     { static auto* f = real<void* (void*, size_t)> ("realloc"); return f (p, n); }
+static void realFree (void* p)                   { static auto* f = real<void (void*)> ("free"); f (p); }
+static int realAligned (void** p, size_t a, size_t n) { static auto* f = real<int (void**, size_t, size_t)> ("posix_memalign"); return f (p, a, n); }
+
+static void* create (size_t n, size_t align, bool canThrow)
+{
+    note (&Record::allocations);
+    void* p = nullptr;
+    if (align <= 16)
+        p = realMalloc (n > 0 ? n : 1);
+    else if (realAligned (&p, align, n > 0 ? n : 1) != 0)
+        p = nullptr;
+    if (p == nullptr && canThrow)
+        throw std::bad_alloc();
+    return p;
+}
+
+static void destroy (void* p) noexcept
+{
+    if (p == nullptr)
+        return;
+    note (&Record::frees);
+    realFree (p);
+}
+}
+
+namespace watch = AllocationWatch;
+extern "C"
+{
+void* malloc (size_t n)                                  { watch::note (&watch::Record::allocations); return watch::realMalloc (n); }
+void* calloc (size_t c, size_t n)                        { watch::note (&watch::Record::allocations); return watch::realCalloc (c, n); }
+void* realloc (void* p, size_t n)                        { watch::note (&watch::Record::allocations); return watch::realRealloc (p, n); }
+int posix_memalign (void** p, size_t a, size_t n)        { watch::note (&watch::Record::allocations); return watch::realAligned (p, a, n); }
+void free (void* p)                                      { watch::destroy (p); }
+}
+
+void* operator new (size_t n)                                                      { return watch::create (n, 0, true); }
+void* operator new[] (size_t n)                                                    { return watch::create (n, 0, true); }
+void* operator new (size_t n, const std::nothrow_t&) noexcept                      { return watch::create (n, 0, false); }
+void* operator new[] (size_t n, const std::nothrow_t&) noexcept                    { return watch::create (n, 0, false); }
+void* operator new (size_t n, std::align_val_t a)                                  { return watch::create (n, (size_t) a, true); }
+void* operator new[] (size_t n, std::align_val_t a)                                { return watch::create (n, (size_t) a, true); }
+void* operator new (size_t n, std::align_val_t a, const std::nothrow_t&) noexcept  { return watch::create (n, (size_t) a, false); }
+void* operator new[] (size_t n, std::align_val_t a, const std::nothrow_t&) noexcept { return watch::create (n, (size_t) a, false); }
+void operator delete (void* p) noexcept                                            { watch::destroy (p); }
+void operator delete[] (void* p) noexcept                                          { watch::destroy (p); }
+void operator delete (void* p, size_t) noexcept                                    { watch::destroy (p); }
+void operator delete[] (void* p, size_t) noexcept                                  { watch::destroy (p); }
+void operator delete (void* p, const std::nothrow_t&) noexcept                     { watch::destroy (p); }
+void operator delete[] (void* p, const std::nothrow_t&) noexcept                   { watch::destroy (p); }
+void operator delete (void* p, std::align_val_t) noexcept                          { watch::destroy (p); }
+void operator delete[] (void* p, std::align_val_t) noexcept                        { watch::destroy (p); }
+void operator delete (void* p, size_t, std::align_val_t) noexcept                  { watch::destroy (p); }
+void operator delete[] (void* p, size_t, std::align_val_t) noexcept                { watch::destroy (p); }
+void operator delete (void* p, std::align_val_t, const std::nothrow_t&) noexcept   { watch::destroy (p); }
+void operator delete[] (void* p, std::align_val_t, const std::nothrow_t&) noexcept { watch::destroy (p); }
+
+namespace AllocationWatch
+{
 bool install()
 {
     void* warmUp[4];
     backtrace (warmUp, 4);  // 最初の 1 回だけ、中でメモリを確保することがある
-    malloc_logger = logged;
     return true;            // 本当に数えられるかは、テストの「the watch itself」が確かめる
 }
 
@@ -183,7 +246,7 @@ std::vector<std::string> describe (const Record& r)
         {
             for (int f = 2; f < site.depth && f < 10; ++f)
                 line += (f > 2 ? " < " : "") + std::string (names[f]);
-            std::free (names);
+            realFree (names);
         }
         lines.push_back (line);
     }
