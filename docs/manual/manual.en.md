@@ -17,6 +17,7 @@ AD-6 is an FM synthesizer that builds sounds from six operators.
 - Hover over a knob to see what it does. Check there first for the meaning of individual values; this manual focuses on concepts and how to use them.
 - Switch the display between Japanese and English with "JA / EN" at the top right.
 - Installation and uninstallation are covered in the included README.txt.
+- Keys and folders are given as on Windows. On a Mac, use Cmd for Ctrl, and Finder for File Explorer.
 
 ## 2. Overview of the window
 
@@ -379,7 +380,7 @@ Tags are stored in files by their English names and shown in the display languag
 
 - Choose a bank in each column and copy or move voices between them.
 - Set or remove a category or tags on the selected voices at once.
-- Delete the selected voices (they go to the Windows Recycle Bin).
+- Delete the selected voices (they go to the Recycle Bin, or the Trash on a Mac).
 - Create, rename and delete banks (only empty banks can be deleted).
 - Add, rename and delete tags in the tag list. Renaming also rewrites the tags inside the voice files.
 - "Back to List" returns to the Library list.
@@ -476,9 +477,9 @@ While the AD-6 window has focus, AD-6 receives the keys above and your DAW does 
 
 With **Latch** on in the Arp page, AD-6 keeps playing after you let go of the keys.
 
-**A warning appears when opening the installer or the Standalone version**
+**A warning appears when opening AD-6, or it does not open on a Mac**
 
-See "Windows warnings" in README.txt.
+See "Windows warnings" in README.txt, or "Installation" on a Mac.
 
 **The Library list is empty or only partly shown**
 
@@ -492,11 +493,11 @@ The reason is shown to the right of Save As. A .kbm whose reference frequency is
 
 **Where settings and voices are stored**
 
-| What | Where |
-|---|---|
-| Voices (default) | `Documents\Etudes ouvertes\AD-6\Voices` |
-| Settings (voice folder, language, window size, etc.) | `%APPDATA%\Etudes ouvertes\AD-6\settings.json` |
-| Standalone audio and MIDI settings | `%APPDATA%\AD-6` |
+| What | Windows | Mac |
+|---|---|---|
+| Voices (default) | `Documents\Etudes ouvertes\AD-6\Voices` | `Documents/Etudes ouvertes/AD-6/Voices` |
+| Settings (voice folder, language, window size, etc.) | `%APPDATA%\Etudes ouvertes\AD-6\settings.json` | `~/Library/Application Support/Etudes ouvertes/AD-6/settings.json` |
+| Standalone audio and MIDI settings | `%APPDATA%\AD-6` | `~/Library/Application Support/AD-6.settings` |
 
 **Bug reports and requests**
 
@@ -508,6 +509,7 @@ Please post them in the Issues of https://github.com/etudesouvertes/AD-6.
 
 ## Appendix B. Version history
 
+- 1.2.0: a Mac version (AU / VST3 / Standalone); on Windows, the features and the sound are the same as in 1.1.1
 - 1.1.1: fixes for notes that could keep sounding after turning AD-6 off and on in the DAW, and for work during playback that could cause dropouts (on MIDI program changes, MPE configuration messages, SysEx and the like)
 - 1.1.0: installer, arpeggiator, 3D view in the Scope, 16 arpeggiator voices; fixes, including five PC keyboard keys that did not play
 - 1.0.0: first public release

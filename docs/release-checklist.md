@@ -1,14 +1,14 @@
 # リリース前の確認（手作業）
 
 自動の検査（`scripts\test.ps1` の DiapasonRender のテスト、`scripts\validate.ps1` の pluginval）では確かめられない、DAW と Standalone での確認です。
-GitHub で自動で作る、リリースの下書きの `AD-6-<版>-win64-setup.exe` と `AD-6-<版>-win64.zip` で確かめます。
+GitHub で自動で作る、リリースの下書きの `AD-6-<版>-win64-setup.exe`、`AD-6-<版>-win64.zip`、`AD-6-<版>-mac.zip` で確かめます。
 
 ## 確認用のファイルの準備
 
 手元で作ったファイルには、ネットから落としたファイルに付く印（Mark of the Web）がないため、Windows の警告を確かめられません。警告の確認には、GitHub から落としたものを使います。
 
 1. `CMakeLists.txt` の版を上げ、`docs/release-notes/<版>.md` と、マニュアル（日英）の版の履歴を書いて、`main` にプッシュする（足りなければ、2 の初めに止まる。手元では `scripts\check-release.ps1` で確かめられる）
-2. GitHub の Actions → 「Release draft」→「Run workflow」を押す。ビルド、全部のテスト、pluginval、配布物の作成を行い、全部通ると、リリースノートを付けた下書きができる（`.github/workflows/release.yml`）
+2. GitHub の Actions → 「Release draft」→「Run workflow」を押す。ビルド、全部のテスト、pluginval、配布物の作成を行い、全部通ると、リリースノートを付けた下書きができる（`.github/workflows/release.yml`。Mac 版は `mac.yml`。どちらかが落ちると、下書きは作らない）
 3. ログインしたブラウザーで、Releases の下書きから落とす
 4. 直したときは、`main` にプッシュして 2 からやり直す。下書きのファイル・本文・題は、新しいものに入れ替わる（本文は GitHub の画面ではなく、`docs/release-notes/<版>.md` を直す）
 
@@ -35,6 +35,17 @@ GitHub で自動で作る、リリースの下書きの `AD-6-<版>-win64-setup.
 
 - [ ] プロパティの「セキュリティ」欄を「許可する」にしてから展開し、README.txt のとおりに VST3 を入れられる。AD-6.exe が警告なしで起動する
 - [ ] 「許可する」をせずに展開した AD-6.exe では警告が出て、「詳細情報 → 実行」で起動できる
+
+## Mac（実際の Mac で）
+
+zip の中身、README.txt の 5 行でのインストール、pluginval、auval は、GitHub で確かめてある。
+
+- [ ] ブラウザーで落とした zip を、README.txt の「入れ方」のとおりに入れられる
+- [ ] Logic Pro か GarageBand（AU）と、VST3 の DAW で、「Etudes ouvertes」の「AD-6」が音源として出て鳴る
+- [ ] AD-6.app が開いて鳴る
+- [ ] 日本語と英語の文字が、切れたり重なったりしていない
+- [ ] プロジェクトを保存して開き直すと、同じ音色に戻る
+- [ ] README.txt の「外し方」で消え、音色は残る
 
 ## 入れた後
 

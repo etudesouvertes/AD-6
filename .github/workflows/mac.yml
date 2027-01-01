@@ -1,17 +1,18 @@
-# AD-6 の Mac 版の試し。ビルドと検査だけを行い、リリースは作らない（署名もしていない）。
-# 名前が mac/ で始まるブランチにプッシュしたときと、手で始めたときに動く
-name: Mac trial
+# AD-6 の Mac 版のビルド、検査、配布物（zip）の作成。リリースは作らない。
+# 「Release draft」（release.yml）から使う。名前が mac/ で始まるブランチにプッシュしたときと、手で始めたときは、これだけが動く
+name: Mac
 
 on:
   push:
     branches: ['mac/**']
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: mac-trial-${{ github.ref }}
+  group: mac-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -54,17 +55,42 @@ jobs:
           arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license
           bash scripts/test.sh x86_64
 
-      - name: pluginval (VST3 and AU)
-        if: ${{ !cancelled() && steps.tests.conclusion != 'skipped' }}
+      - name: Get pandoc
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/pandoc.zip" https://github.com/jgm/pandoc/releases/download/3.15/pandoc-3.15-arm64-macOS.zip
+          echo "71b87dae3a842e217588afcc2a263562eed7e97c262b15793721d7a687f17903  $RUNNER_TEMP/pandoc.zip" | shasum -a 256 -c
+          ditto -x -k "$RUNNER_TEMP/pandoc.zip" "$RUNNER_TEMP/pandoc"
+          dirname "$(find "$RUNNER_TEMP/pandoc" -name pandoc -type f -path '*/bin/*')" >>"$GITHUB_PATH"
+
+      - name: Package
+        run: bash scripts/package-mac.sh
+
+      # ネットから落とした印を付けて展開し、README.txt に書いた行をそのまま走らせる。この後は、入れたものを検査する
+      - name: Install it the way README.txt says
+        run: |
+          zip=$(ls dist/AD-6-*-mac.zip)
+          mkdir -p "$RUNNER_TEMP/try"
+          ditto -x -k "$zip" "$RUNNER_TEMP/try"
+          cd "$RUNNER_TEMP/try/"AD-6\ *
+          xattr -wr com.apple.quarantine "0081;00000000;Safari;" AD-6.vst3 AD-6.component AD-6.app
+          grep -E '^    (xattr|mkdir|ditto|ls) ' README.txt | awk '!seen[$0]++' >"$RUNNER_TEMP/install.sh"
+          cat "$RUNNER_TEMP/install.sh"
+          [ "$(wc -l <"$RUNNER_TEMP/install.sh")" -eq 5 ] || { echo "::error::README.txt should have five lines to install"; exit 1; }
+          bash -e "$RUNNER_TEMP/install.sh"
+          for p in ~/Library/Audio/Plug-Ins/VST3/AD-6.vst3 ~/Library/Audio/Plug-Ins/Components/AD-6.component "$PWD/AD-6.app"; do
+            if xattr -lr "$p" | grep -q com.apple.quarantine; then echo "::error::$p is still quarantined"; exit 1; fi
+            codesign --verify --deep --strict "$p"
+          done
+
+      - name: pluginval (VST3 and AU, as installed)
         run: |
           curl -sSfL --retry 3 -o "$RUNNER_TEMP/pluginval.zip" https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip
           echo "3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f  $RUNNER_TEMP/pluginval.zip" | shasum -a 256 -c
           ditto -x -k "$RUNNER_TEMP/pluginval.zip" "$RUNNER_TEMP"
-          mkdir -p ~/Library/Audio/Plug-Ins/Components build/pluginval
-          ditto build/Diapason_artefacts/Release/AU/AD-6.component ~/Library/Audio/Plug-Ins/Components/AD-6.component
+          mkdir -p build/pluginval
           killall -9 AudioComponentRegistrar 2>/dev/null || true
           bad=0
-          for p in "$PWD/build/Diapason_artefacts/Release/VST3/AD-6.vst3" "$HOME/Library/Audio/Plug-Ins/Components/AD-6.component"; do
+          for p in "$HOME/Library/Audio/Plug-Ins/VST3/AD-6.vst3" "$HOME/Library/Audio/Plug-Ins/Components/AD-6.component"; do
             name=${p##*.}
             if "$RUNNER_TEMP/pluginval.app/Contents/MacOS/pluginval" --strictness-level 10 --repeat 3 --randomise --validate "$p" >"build/pluginval/$name.txt" 2>&1; then
               echo "passed  $name"
@@ -76,36 +102,36 @@ jobs:
           exit $bad
 
       - name: auval (Apple's AU check, used by Logic Pro)
-        if: ${{ !cancelled() && steps.tests.conclusion != 'skipped' }}
         run: |
           auval -v aumu Dpsn Tyos >build/auval.txt 2>&1 && grep -i 'validation succeeded' build/auval.txt || {
             text=$(grep -iE 'error|fail|warn' build/auval.txt | head -20; tail -n 10 build/auval.txt)
             text=${text//'%'/%25}; echo "::error title=auval::${text//$'\n'/%0A}"; exit 1; }
 
       - name: Screenshots
-        if: ${{ !cancelled() && steps.tests.conclusion != 'skipped' }}
         continue-on-error: true
         run: |
           mkdir -p build/shots/ja build/shots/en
           build/DiapasonRender --manual-shots "$PWD/build/shots/ja"
           build/DiapasonRender --manual-shots "$PWD/build/shots/en" --lang-en
 
-      - name: Collect the plug-ins
-        if: ${{ !cancelled() && steps.tests.conclusion != 'skipped' }}
+      - name: Collect the release file
         run: |
-          mkdir -p "build/trial/AD-6 Mac trial"
-          for b in VST3/AD-6.vst3 AU/AD-6.component Standalone/AD-6.app; do
-            codesign --force --deep --sign - "build/Diapason_artefacts/Release/$b"   # 仮の署名（公証はしていない）
-            ditto "build/Diapason_artefacts/Release/$b" "build/trial/AD-6 Mac trial/${b##*/}"
-          done
-          ditto -c -k --keepParent "build/trial/AD-6 Mac trial" build/trial/AD-6-mac-trial.zip
+          mkdir release && cp dist/AD-6-*-mac.zip release/
+          cd release && for f in *; do printf '| File | SHA-256 |\n|---|---|\n| %s | %s |\n' "$f" "$(shasum -a 256 "$f" | cut -d' ' -f1)"; done >>"$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-mac
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Keep the logs and the screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: mac-trial
+          name: mac-logs
           path: |
-            build/trial/AD-6-mac-trial.zip
             build/shots/
             build/build.log
             build/auval.txt

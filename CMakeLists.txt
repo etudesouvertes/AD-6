@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Oldest macOS the plug-in runs on")
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Mac CPU types to build for")
 
-project(Diapason VERSION 1.1.1) # Diapason は開発の名前。製品名は AD-6（PRODUCT_NAME）
+project(Diapason VERSION 1.2.0) # Diapason は開発の名前。製品名は AD-6（PRODUCT_NAME）
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

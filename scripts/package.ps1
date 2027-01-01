@@ -54,7 +54,6 @@ foreach ($binary in $exe, "$vst3\Contents\x86_64-win\AD-6.vst3") {
 & python -X utf8 tools\build_manual.py build\manual
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-$juce = "external\JUCE\modules"
 $docs = "Packaging"
 
 # 集める
@@ -83,23 +82,10 @@ function Read-Text([string]$path) { [IO.File]::ReadAllText((Resolve-Path $path))
 Write-Doc "README.txt" ((Read-Text "$docs\README.txt").Replace("@VERSION@", $version))
 Write-Doc "LICENSE.txt" (Read-Text "LICENSE")
 
-# 部品のライセンス: 一覧のあとに、各部品のライセンスの全文を並べる（JUCE のソースに入っているものをそのまま使う）
-$licences = [ordered]@{
-    "zlib"                                   = "$juce\juce_core\zip\zlib\LICENSE"
-    "HarfBuzz"                               = "$juce\juce_graphics\fonts\harfbuzz\COPYING"
-    "SheenBidi"                              = "$juce\juce_graphics\unicode\sheenbidi\LICENSE"
-    "LunaSVG"                                = "$juce\juce_graphics\drawables\lunasvg\LICENSE"
-    "PlutoVG"                                = "$juce\juce_graphics\drawables\lunasvg\plutovg\LICENSE"
-    "libpng"                                 = "$juce\juce_graphics\image_formats\pnglib\LICENSE"
-    "Independent JPEG Group's JPEG software" = "$juce\juce_graphics\image_formats\jpglib\README"
-    "VST3 SDK"                               = "$juce\juce_audio_processors_headless\format_types\VST3_SDK\LICENSE.txt"
-}
-$thirdParty = (Read-Text "$docs\THIRD-PARTY-header.txt").Replace("@VERSION@", $version)
-foreach ($name in $licences.Keys) {
-    $line = "=" * 78
-    $thirdParty += "`n`n$line`n$name`n$line`n`n" + (Read-Text $licences[$name]).Trim()
-}
-Write-Doc "THIRD-PARTY.txt" ($thirdParty + "`n")
+# 部品の一覧とライセンスの全文
+& python -X utf8 tools\build_third_party.py win build\THIRD-PARTY.txt
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+Write-Doc "THIRD-PARTY.txt" (Read-Text "build\THIRD-PARTY.txt")
 
 # インストーラー
 & $iscc /Qp "/DAppVersion=$version" "/DStage=$stageFull" "/O$root\dist" "Packaging\AD-6.iss"

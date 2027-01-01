@@ -112,15 +112,19 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: logs
+          name: win-logs
           path: |
             build/test-logs/*.txt
             build/tools/pluginval/logs/
           retention-days: 14
 
+  # Mac 版（Windows と同時に動く）
+  mac:
+    uses: ./.github/workflows/mac.yml
+
   # 書き込みの権限は、ここだけに渡す。リポジトリの中身は動かさない
   draft:
-    needs: build
+    needs: [build, mac]
     if: inputs.draft && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -133,7 +137,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release
+          pattern: release*
+          merge-multiple: true
           path: release
 
       - name: Make or replace the draft
@@ -141,6 +146,7 @@ jobs:
           set -euo pipefail
           tag="v$VERSION"
           title="Études ouvertes AD-6 $VERSION"
+          for f in win64-setup.exe win64.zip mac.zip; do [ -f "release/AD-6-$VERSION-$f" ] || { echo "::error::AD-6-$VERSION-$f is missing"; exit 1; }; done
           state=$(gh release list --limit 100 --json tagName,isDraft --jq ".[] | select(.tagName == \"$tag\") | .isDraft")
           case "$state" in
             "")   gh release create "$tag" release/AD-6-* --draft --target "$GITHUB_SHA" --title "$title" --notes-file release/notes.md ;;

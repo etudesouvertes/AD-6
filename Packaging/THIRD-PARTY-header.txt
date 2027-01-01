@@ -14,6 +14,7 @@ AD-6 は、次のソフトウェアを含んでいます。各ライセンスの
     This software is based in part on the work of the Independent JPEG Group.
 - VST3 SDK (MIT licence), Copyright (c) 2025, Steinberg Media Technologies GmbH.
   VST is a registered trademark of Steinberg Media Technologies GmbH.
+@MAC@- AudioUnitSDK (Apache License 2.0), Copyright 2000-2021 Apple Inc. Used by the AU plug-in.
 
 The Études ouvertes logo (the Standalone icon and the About window) is not covered by the AGPLv3.
 (C) 2026 Études ouvertes. All rights reserved.
