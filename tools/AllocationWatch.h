@@ -2,6 +2,7 @@
 // malloc・new・realloc・free は、どれも最後に HeapAlloc / HeapReAlloc / HeapFree を呼ぶ。この実行ファイルから
 // それらへの呼び出しを差し替えて数える（JUCE の HeapBlock は malloc を使うので、operator new を見るだけでは足りない）。
 // Windows の DLL の中で起きる確保は数えない。
+// macOS では malloc の記録の入口を使う（OS のライブラリーの中で起きる確保も数える）。
 #pragma once
 #include <array>
 #include <string>

@@ -1,4 +1,5 @@
 #include "AllocationWatch.h"
+#if defined (_WIN32)
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -120,3 +121,78 @@ void pumpMessages()
     }
 }
 }
+
+#elif defined (__APPLE__)
+#include <CoreFoundation/CoreFoundation.h>
+#include <cstdint>
+#include <cstdlib>
+#include <execinfo.h>
+
+// macOS の malloc は、確保と解放のたびに、この関数（あれば）を呼ぶ。Apple の記録の道具（MallocStackLogging）が使う入口
+extern "C" void (*malloc_logger) (uint32_t type, uintptr_t, uintptr_t, uintptr_t, uintptr_t result, uint32_t skip);
+
+namespace AllocationWatch
+{
+static thread_local Record* current = nullptr;
+
+static void logged (uint32_t type, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uint32_t)
+{
+    constexpr uint32_t allocated = 2, freed = 4;  // realloc は両方が立つ
+    auto* r = current;
+    if (r == nullptr || (type & (allocated | freed)) == 0)
+        return;
+    current = nullptr;  // 記録の途中で呼ばれても数えない
+    ++((type & allocated) != 0 ? r->allocations : r->frees);
+    Record::Site s;
+    s.depth = backtrace (s.frames.data(), Record::kFrames);
+    for (int f = 2; f < s.depth; ++f)
+        s.hash = s.hash * 31 + (unsigned long) reinterpret_cast<uintptr_t> (s.frames[(size_t) f]);
+    int i = 0;
+    while (i < r->numSites && r->sites[(size_t) i].hash != s.hash)
+        ++i;
+    if (i < r->numSites)
+        ++r->sites[(size_t) i].count;
+    else if (i < Record::kSites)
+    {
+        s.count = 1;
+        r->sites[(size_t) i] = s;
+        ++r->numSites;
+    }
+    current = r;
+}
+
+bool install()
+{
+    void* warmUp[4];
+    backtrace (warmUp, 4);  // 最初の 1 回だけ、中でメモリを確保することがある
+    malloc_logger = logged;
+    return true;            // 本当に数えられるかは、テストの「the watch itself」が確かめる
+}
+
+Scope::Scope (Record& r) noexcept { current = &r; }
+Scope::~Scope() { current = nullptr; }
+
+std::vector<std::string> describe (const Record& r)
+{
+    std::vector<std::string> lines;
+    for (int i = 0; i < r.numSites; ++i)
+    {
+        const auto& site = r.sites[(size_t) i];
+        std::string line = std::to_string (site.count) + "x ";
+        if (char** names = backtrace_symbols (site.frames.data(), site.depth))
+        {
+            for (int f = 2; f < site.depth && f < 10; ++f)
+                line += (f > 2 ? " < " : "") + std::string (names[f]);
+            std::free (names);
+        }
+        lines.push_back (line);
+    }
+    return lines;
+}
+
+void pumpMessages()
+{
+    while (CFRunLoopRunInMode (kCFRunLoopDefaultMode, 0.0, true) == kCFRunLoopRunHandledSource) {}
+}
+}
+#endif

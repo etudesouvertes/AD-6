@@ -251,7 +251,7 @@ bool realtimeTest()
 {
     if (! AllocationWatch::install())
     {
-        std::cout << "NG  could not watch HeapAlloc\n";
+        std::cout << "NG  could not watch memory allocation\n";
         return false;
     }
     if (! watchWorks())

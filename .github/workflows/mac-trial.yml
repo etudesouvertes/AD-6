@@ -1,0 +1,114 @@
+# AD-6 の Mac 版の試し。ビルドと検査だけを行い、リリースは作らない（署名もしていない）。
+# 名前が mac/ で始まるブランチにプッシュしたときと、手で始めたときに動く
+name: Mac trial
+
+on:
+  push:
+    branches: ['mac/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Configure
+        run: |
+          xcodebuild -version
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: |
+          set -o pipefail
+          cmake --build build --target Diapason_VST3 Diapason_AU Diapason_Standalone DiapasonRender -- -k 0 2>&1 | tee build/build.log || {
+            text=$(grep -E 'error:|ld: |Undefined symbols|^  "' build/build.log | sort -u | head -40)
+            text=${text//'%'/%25}; echo "::error title=Build::${text//$'\n'/%0A}"; exit 1; }
+
+      - name: Check the built files
+        run: |
+          cd build/Diapason_artefacts/Release
+          for b in VST3/AD-6.vst3/Contents/MacOS/AD-6 AU/AD-6.component/Contents/MacOS/AD-6 Standalone/AD-6.app/Contents/MacOS/AD-6; do
+            echo "$b: $(lipo -archs "$b")"
+            [ "$(lipo -archs "$b" | tr ' ' '\n' | sort | xargs)" = "arm64 x86_64" ] || { echo "::error::$b is not built for both CPU types"; exit 1; }
+          done
+
+      - name: Test (Apple silicon)
+        id: tests
+        run: bash scripts/test.sh arm64
+
+      - name: Test (Intel, through Rosetta)
+        if: ${{ !cancelled() && steps.tests.conclusion != 'skipped' }}
+        run: |
+          arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license
+          bash scripts/test.sh x86_64
+
+      - name: pluginval (VST3 and AU)
+        if: ${{ !cancelled() && steps.tests.conclusion != 'skipped' }}
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/pluginval.zip" https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip
+          echo "3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f  $RUNNER_TEMP/pluginval.zip" | shasum -a 256 -c
+          ditto -x -k "$RUNNER_TEMP/pluginval.zip" "$RUNNER_TEMP"
+          mkdir -p ~/Library/Audio/Plug-Ins/Components build/pluginval
+          ditto build/Diapason_artefacts/Release/AU/AD-6.component ~/Library/Audio/Plug-Ins/Components/AD-6.component
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          bad=0
+          for p in "$PWD/build/Diapason_artefacts/Release/VST3/AD-6.vst3" "$HOME/Library/Audio/Plug-Ins/Components/AD-6.component"; do
+            name=${p##*.}
+            if "$RUNNER_TEMP/pluginval.app/Contents/MacOS/pluginval" --strictness-level 10 --repeat 3 --randomise --validate "$p" >"build/pluginval/$name.txt" 2>&1; then
+              echo "passed  $name"
+            else
+              bad=1; text=$(grep -E '!!!|FAILED|rror' "build/pluginval/$name.txt" | head -20; tail -n 15 "build/pluginval/$name.txt")
+              text=${text//'%'/%25}; echo "::error title=pluginval $name::${text//$'\n'/%0A}"
+            fi
+          done
+          exit $bad
+
+      - name: auval (Apple's AU check, used by Logic Pro)
+        if: ${{ !cancelled() && steps.tests.conclusion != 'skipped' }}
+        run: |
+          auval -v aumu Dpsn Tyos >build/auval.txt 2>&1 && grep -i 'validation succeeded' build/auval.txt || {
+            text=$(grep -iE 'error|fail|warn' build/auval.txt | head -20; tail -n 10 build/auval.txt)
+            text=${text//'%'/%25}; echo "::error title=auval::${text//$'\n'/%0A}"; exit 1; }
+
+      - name: Screenshots
+        if: ${{ !cancelled() && steps.tests.conclusion != 'skipped' }}
+        continue-on-error: true
+        run: |
+          mkdir -p build/shots/ja build/shots/en
+          build/DiapasonRender --manual-shots "$PWD/build/shots/ja"
+          build/DiapasonRender --manual-shots "$PWD/build/shots/en" --lang-en
+
+      - name: Collect the plug-ins
+        if: ${{ !cancelled() && steps.tests.conclusion != 'skipped' }}
+        run: |
+          mkdir -p "build/trial/AD-6 Mac trial"
+          for b in VST3/AD-6.vst3 AU/AD-6.component Standalone/AD-6.app; do
+            codesign --force --deep --sign - "build/Diapason_artefacts/Release/$b"   # 仮の署名（公証はしていない）
+            ditto "build/Diapason_artefacts/Release/$b" "build/trial/AD-6 Mac trial/${b##*/}"
+          done
+          ditto -c -k --keepParent "build/trial/AD-6 Mac trial" build/trial/AD-6-mac-trial.zip
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: mac-trial
+          path: |
+            build/trial/AD-6-mac-trial.zip
+            build/shots/
+            build/build.log
+            build/auval.txt
+            build/pluginval/
+            build/test-logs/**/*.txt
+          retention-days: 14

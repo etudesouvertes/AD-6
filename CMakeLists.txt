@@ -1,4 +1,9 @@
 cmake_minimum_required(VERSION 3.22)
+
+# Mac: Apple シリコンと Intel の両方で動くものを作る（ほかの環境では使われない）。project より先に決める
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Oldest macOS the plug-in runs on")
+set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Mac CPU types to build for")
+
 project(Diapason VERSION 1.1.1) # Diapason は開発の名前。製品名は AD-6（PRODUCT_NAME）
 
 set(CMAKE_CXX_STANDARD 20)
@@ -9,12 +14,18 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_subdirectory(external/JUCE)
 
+# Logic Pro と GarageBand は VST3 を読めないので、Mac では AU も作る
+set(DIAPASON_FORMATS VST3 Standalone)
+if(APPLE)
+    list(APPEND DIAPASON_FORMATS AU)
+endif()
+
 juce_add_plugin(Diapason
     COMPANY_NAME "Etudes ouvertes" # DAW が化けないよう、アクセントなしの英字（Radio Gaya と同じ）
     BUNDLE_ID "com.etudesouvertes.AD6"
     PLUGIN_MANUFACTURER_CODE Tyos # Études ouvertes の作品で共通
     PLUGIN_CODE Dpsn
-    FORMATS VST3 Standalone
+    FORMATS ${DIAPASON_FORMATS}
     PRODUCT_NAME "AD-6" # DAW では「AD-6 (Etudes ouvertes)」と出る。正式名は「Études ouvertes AD-6」
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
